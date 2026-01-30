@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/contexts/auth-context"
 
 const navItems = [
   { href: "/dashboard", label: "Panel Principal", icon: Home },
@@ -50,6 +51,7 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
   const pathname = usePathname()
   const router = useRouter()
   const { theme, setTheme, resolvedTheme } = useTheme()
+  const { user, logout } = useAuth()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
   const [isMobileOpen, setIsMobileOpen] = useState(false)
@@ -60,8 +62,18 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
   })
 
   const handleLogout = () => {
+    logout()
     router.push("/")
   }
+  
+  // Filter nav items based on user role
+  const filteredNavItems = navItems.filter(item => {
+    // Only admins can access user management and configuration
+    if (item.href === "/dashboard/usuarios" || item.href === "/dashboard/configuracion") {
+      return user?.rol === "Administrador"
+    }
+    return true
+  })
 
   const toggleTheme = () => {
     setTheme(resolvedTheme === "dark" ? "light" : "dark")
@@ -122,7 +134,7 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
         </Button>
       </div>
 
-      {/* Logged In User Info */}
+{/* Logged In User Info */}
       <div className={cn("px-3 py-3 border-b border-sidebar-border", !isExpanded && !isMobile && "px-2")}>
         <div className={cn(
           "flex items-center gap-3 p-2 rounded-lg bg-sidebar-accent/30",
@@ -130,14 +142,18 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
         )}>
           <div className="relative flex-shrink-0">
             <div className="w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center overflow-hidden">
-              <Users className="h-5 w-5 text-primary" />
+              {user?.foto ? (
+                <Image src={user.foto || "/placeholder.svg"} alt={user.nombre} fill className="object-cover" />
+              ) : (
+                <Users className="h-5 w-5 text-primary" />
+              )}
             </div>
             <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-sidebar rounded-full" />
           </div>
           {(isExpanded || isMobile) && (
             <div className="flex flex-col min-w-0">
-              <span className="font-medium text-sidebar-foreground text-sm truncate">María García</span>
-              <span className="text-xs text-muted-foreground truncate">Administrador</span>
+              <span className="font-medium text-sidebar-foreground text-sm truncate">{user?.nombre || "Usuario"}</span>
+              <span className="text-xs text-muted-foreground truncate">{user?.rol || "Rol"}</span>
             </div>
           )}
         </div>
@@ -145,7 +161,7 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
 
       {/* Navigation */}
       <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
+        {filteredNavItems.map((item) => {
           const isActive = pathname === item.href
           const Icon = item.icon
           return (
