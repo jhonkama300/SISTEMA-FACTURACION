@@ -84,6 +84,8 @@ export default function UsuariosPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
+  const [confirmCreateOpen, setConfirmCreateOpen] = useState(false)
+  const [confirmEditOpen, setConfirmEditOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   
   const [formData, setFormData] = useState({
@@ -238,6 +240,7 @@ export default function UsuariosPage() {
       await addDoc(collection(db, "usuarios"), nuevoUsuario)
       
       setSuccessMessage("Usuario creado exitosamente")
+      setConfirmCreateOpen(false)
       setIsCreateOpen(false)
       resetForm()
       loadUsers()
@@ -303,6 +306,7 @@ export default function UsuariosPage() {
       await updateDoc(userRef, updateData)
       
       setSuccessMessage("Usuario actualizado exitosamente")
+      setConfirmEditOpen(false)
       setIsEditOpen(false)
       setSelectedUser(null)
       resetForm()
@@ -410,8 +414,16 @@ export default function UsuariosPage() {
     return nombre.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2)
   }
 
+  const handleFormKeyDown = (e: React.KeyboardEvent) => {
+    // Prevent form submission on Enter key and stop propagation to dialog
+    if (e.key === "Enter") {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+
   const UserForm = ({ isEdit = false }: { isEdit?: boolean }) => (
-    <div className="space-y-6">
+    <div className="space-y-6" onKeyDown={handleFormKeyDown}>
       {errorMessage && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
@@ -470,8 +482,9 @@ export default function UsuariosPage() {
           <Input
             id="identificacion"
             value={formData.identificacion}
-            onChange={(e) => setFormData({ ...formData, identificacion: e.target.value })}
+            onChange={(e) => setFormData(prev => ({ ...prev, identificacion: e.target.value }))}
             placeholder="Número de identificación"
+            autoComplete="off"
           />
         </div>
         <div className="space-y-2">
@@ -479,8 +492,9 @@ export default function UsuariosPage() {
           <Input
             id="nombre"
             value={formData.nombre}
-            onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
+            onChange={(e) => setFormData(prev => ({ ...prev, nombre: e.target.value }))}
             placeholder="Nombre del usuario"
+            autoComplete="off"
           />
         </div>
         <div className="space-y-2">
@@ -489,8 +503,9 @@ export default function UsuariosPage() {
             id="email"
             type="email"
             value={formData.email}
-            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+            onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
             placeholder="correo@empresa.com"
+            autoComplete="off"
           />
         </div>
         <div className="space-y-2">
@@ -498,8 +513,9 @@ export default function UsuariosPage() {
           <Input
             id="telefono"
             value={formData.telefono}
-            onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
+            onChange={(e) => setFormData(prev => ({ ...prev, telefono: e.target.value }))}
             placeholder="+1 234 567 8900"
+            autoComplete="off"
           />
         </div>
         <div className="space-y-2">
@@ -511,9 +527,10 @@ export default function UsuariosPage() {
               id="password"
               type={showPassword ? "text" : "password"}
               value={formData.password}
-              onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+              onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
               placeholder={isEdit ? "Nueva contraseña (opcional)" : "Contraseña"}
               className="pr-10"
+              autoComplete="new-password"
             />
             <button
               type="button"
@@ -526,7 +543,7 @@ export default function UsuariosPage() {
         </div>
         <div className="space-y-2">
           <Label htmlFor="rol">Rol</Label>
-          <Select value={formData.rol} onValueChange={(value: UserRole) => setFormData({ ...formData, rol: value })}>
+          <Select value={formData.rol} onValueChange={(value: UserRole) => setFormData(prev => ({ ...prev, rol: value }))}>
             <SelectTrigger>
               <SelectValue placeholder="Seleccionar rol" />
             </SelectTrigger>
@@ -538,7 +555,7 @@ export default function UsuariosPage() {
         </div>
         <div className="space-y-2 md:col-span-2">
           <Label htmlFor="estado">Estado</Label>
-          <Select value={formData.estado} onValueChange={(value: "Activo" | "Inactivo") => setFormData({ ...formData, estado: value })}>
+          <Select value={formData.estado} onValueChange={(value: "Activo" | "Inactivo") => setFormData(prev => ({ ...prev, estado: value }))}>
             <SelectTrigger>
               <SelectValue placeholder="Seleccionar estado" />
             </SelectTrigger>
@@ -797,7 +814,29 @@ export default function UsuariosPage() {
               <Button variant="outline" onClick={() => setIsCreateOpen(false)} className="bg-transparent" disabled={saving}>
                 Cancelar
               </Button>
-              <Button onClick={handleCreate} className="transition-all duration-200 hover:scale-105" disabled={saving}>
+              <Button onClick={() => setConfirmCreateOpen(true)} className="transition-all duration-200 hover:scale-105" disabled={saving}>
+                Crear Usuario
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Confirm Create Dialog */}
+        <AlertDialog open={confirmCreateOpen} onOpenChange={setConfirmCreateOpen}>
+          <AlertDialogContent className="animate-in zoom-in-95 duration-200">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Confirmar Creación</AlertDialogTitle>
+              <AlertDialogDescription>
+                ¿Está seguro de que desea crear el usuario <strong>{formData.nombre || "sin nombre"}</strong> con identificación <strong>{formData.identificacion || "sin identificación"}</strong>?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="bg-transparent" disabled={saving}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction 
+                onClick={handleCreate} 
+                className="bg-primary text-primary-foreground hover:bg-primary/90 transition-all duration-200"
+                disabled={saving}
+              >
                 {saving ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -806,10 +845,10 @@ export default function UsuariosPage() {
                 ) : (
                   "Crear Usuario"
                 )}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* Edit Dialog */}
         <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
@@ -828,7 +867,29 @@ export default function UsuariosPage() {
               <Button variant="outline" onClick={() => setIsEditOpen(false)} className="bg-transparent" disabled={saving}>
                 Cancelar
               </Button>
-              <Button onClick={handleEdit} className="transition-all duration-200 hover:scale-105" disabled={saving}>
+              <Button onClick={() => setConfirmEditOpen(true)} className="transition-all duration-200 hover:scale-105" disabled={saving}>
+                Guardar Cambios
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Confirm Edit Dialog */}
+        <AlertDialog open={confirmEditOpen} onOpenChange={setConfirmEditOpen}>
+          <AlertDialogContent className="animate-in zoom-in-95 duration-200">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Confirmar Modificación</AlertDialogTitle>
+              <AlertDialogDescription>
+                ¿Está seguro de que desea guardar los cambios del usuario <strong>{selectedUser?.nombre}</strong>?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="bg-transparent" disabled={saving}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction 
+                onClick={handleEdit} 
+                className="bg-primary text-primary-foreground hover:bg-primary/90 transition-all duration-200"
+                disabled={saving}
+              >
                 {saving ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -837,10 +898,10 @@ export default function UsuariosPage() {
                 ) : (
                   "Guardar Cambios"
                 )}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* Delete Confirmation */}
         <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
