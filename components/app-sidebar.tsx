@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import {
@@ -12,9 +13,11 @@ import {
   BarChart3,
   Package,
   FileText,
-  Truck,
   Sun,
   Moon,
+  FolderTree,
+  Settings,
+  ShoppingCart,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -32,11 +35,13 @@ import { cn } from "@/lib/utils"
 
 const navItems = [
   { href: "/dashboard", label: "Panel Principal", icon: Home },
+  { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart },
   { href: "/dashboard/facturacion", label: "Facturación", icon: FileText },
   { href: "/dashboard/inventario", label: "Inventario", icon: Package },
-  { href: "/dashboard/proveedores", label: "Proveedores", icon: Truck },
+  { href: "/dashboard/categorias-proveedores", label: "Gestión Comercial", icon: FolderTree },
   { href: "/dashboard/reportes", label: "Reportes", icon: BarChart3 },
   { href: "/dashboard/usuarios", label: "Usuarios", icon: Users },
+  { href: "/dashboard/configuracion", label: "Configuración", icon: Settings },
 ]
 
 export function AppSidebar() {
@@ -65,22 +70,68 @@ export function AppSidebar() {
   const NavigationContent = ({ isMobile = false }: { isMobile?: boolean }) => (
     <>
       {/* Logo */}
-      <div className={cn("p-6 border-b border-sidebar-border", !isExpanded && !isMobile && "px-3 pb-4")}>
+      <div className={cn("p-4 border-b border-sidebar-border", !isExpanded && !isMobile && "px-2 py-3")}>
         <Link
           href="/dashboard"
           className="flex items-center gap-3 group"
           onClick={() => isMobile && setIsMobileOpen(false)}
         >
-          <div className="w-10 h-10 rounded-lg bg-primary flex items-center justify-center flex-shrink-0">
-            <span className="text-primary-foreground font-bold text-xl">A</span>
+          <div className={cn(
+            "relative flex-shrink-0 transition-all duration-300",
+            isExpanded || isMobile ? "w-full h-16" : "w-12 h-12"
+          )}>
+            <Image
+              src="/images/logo.jpeg"
+              alt="Aseo Colombia - Distribuciones y Suministro"
+              fill
+              className="object-contain"
+              priority
+            />
+          </div>
+        </Link>
+        {(isExpanded || isMobile) && (
+          <p className="text-xs text-muted-foreground mt-2 text-center">Sistema de Gestión</p>
+        )}
+      </div>
+
+      {/* Dark Mode Toggle */}
+      <div className={cn("px-3 py-3 border-b border-sidebar-border", !isExpanded && !isMobile && "px-2")}>
+        <Button
+          variant="outline"
+          className={cn(
+            "w-full bg-transparent border-sidebar-border hover:bg-sidebar-accent transition-all text-sidebar-foreground",
+            !isExpanded && !isMobile && "px-2"
+          )}
+          onClick={toggleTheme}
+        >
+          {resolvedTheme === "dark" ? (
+            <Sun className={cn("h-5 w-5 flex-shrink-0 text-amber-500", !isExpanded && !isMobile && "h-6 w-6")} />
+          ) : (
+            <Moon className={cn("h-5 w-5 flex-shrink-0 text-primary", !isExpanded && !isMobile && "h-6 w-6")} />
+          )}
+          {(isExpanded || isMobile) && <span className="ml-2">{resolvedTheme === "dark" ? "Modo Claro" : "Modo Oscuro"}</span>}
+        </Button>
+      </div>
+
+      {/* Logged In User Info */}
+      <div className={cn("px-3 py-3 border-b border-sidebar-border", !isExpanded && !isMobile && "px-2")}>
+        <div className={cn(
+          "flex items-center gap-3 p-2 rounded-lg bg-sidebar-accent/30",
+          !isExpanded && !isMobile && "justify-center p-1"
+        )}>
+          <div className="relative flex-shrink-0">
+            <div className="w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center overflow-hidden">
+              <Users className="h-5 w-5 text-primary" />
+            </div>
+            <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-sidebar rounded-full" />
           </div>
           {(isExpanded || isMobile) && (
-            <div className="flex flex-col">
-              <span className="font-bold text-sidebar-foreground text-lg">FacturaFácil</span>
-              <span className="text-xs text-muted-foreground">Sistema de Facturación</span>
+            <div className="flex flex-col min-w-0">
+              <span className="font-medium text-sidebar-foreground text-sm truncate">María García</span>
+              <span className="text-xs text-muted-foreground truncate">Administrador</span>
             </div>
           )}
-        </Link>
+        </div>
       </div>
 
       {/* Navigation */}
@@ -118,23 +169,8 @@ export function AppSidebar() {
         })}
       </nav>
 
-      {/* Theme Toggle & Logout */}
-      <div className={cn("p-4 border-t border-sidebar-border space-y-2", !isExpanded && !isMobile && "px-2")}>
-        <Button
-          variant="outline"
-          className={cn(
-            "w-full bg-transparent border-sidebar-border hover:bg-sidebar-accent transition-all",
-            !isExpanded && !isMobile && "px-2",
-          )}
-          onClick={toggleTheme}
-        >
-          {resolvedTheme === "dark" ? (
-            <Sun className={cn("h-5 w-5 flex-shrink-0 text-amber-500", !isExpanded && !isMobile && "h-6 w-6")} />
-          ) : (
-            <Moon className={cn("h-5 w-5 flex-shrink-0 text-primary", !isExpanded && !isMobile && "h-6 w-6")} />
-          )}
-          {(isExpanded || isMobile) && <span className="ml-2">{resolvedTheme === "dark" ? "Modo Claro" : "Modo Oscuro"}</span>}
-        </Button>
+      {/* Logout */}
+      <div className={cn("p-4 border-t border-sidebar-border", !isExpanded && !isMobile && "px-2")}>
         <Button
           className={cn(
             "w-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all shadow-sm",

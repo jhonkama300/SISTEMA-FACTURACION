@@ -2,13 +2,13 @@
 
 import React from "react"
 
-import { useState, useCallback } from "react"
+import { useState, useRef } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Label } from "@/components/ui/label"
 import {
   Table,
   TableBody,
@@ -36,40 +36,28 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
-import {
-  Search,
-  UserPlus,
-  Mail,
-  MoreHorizontal,
-  Edit,
-  Trash2,
-  Shield,
-  ShoppingCart,
-  Users,
-  UserCheck,
-  UserX,
-  Eye,
+import { 
+  Users, 
+  Plus, 
+  Search, 
+  Edit, 
+  Trash2, 
+  Mail, 
   Phone,
   Calendar,
-  Key,
-  FileText,
-  Package,
-  Truck,
-  BarChart3,
+  Shield,
+  ShieldCheck,
+  Upload,
+  X,
+  UserCheck,
+  UserX,
+  Crown
 } from "lucide-react"
 
 interface Usuario {
@@ -77,18 +65,10 @@ interface Usuario {
   nombre: string
   email: string
   telefono: string
-  rol: "Administrador" | "Vendedor"
-  estado: "activo" | "inactivo"
-  fechaCreacion: string
+  rol: string
+  estado: string
   ultimoAcceso: string
-  avatar?: string
-  permisos: {
-    facturacion: boolean
-    inventario: boolean
-    proveedores: boolean
-    reportes: boolean
-    usuarios: boolean
-  }
+  foto?: string
 }
 
 const usuariosIniciales: Usuario[] = [
@@ -96,13 +76,11 @@ const usuariosIniciales: Usuario[] = [
     id: 1,
     nombre: "María García",
     email: "maria.garcia@empresa.com",
-    telefono: "+1 234 567 8901",
+    telefono: "+1 234 567 6501",
     rol: "Administrador",
-    estado: "activo",
-    fechaCreacion: "2024-01-15",
+    estado: "Activo",
     ultimoAcceso: "2026-01-29 10:30",
-    avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&fit=crop",
-    permisos: { facturacion: true, inventario: true, proveedores: true, reportes: true, usuarios: true },
+    foto: ""
   },
   {
     id: 2,
@@ -110,11 +88,9 @@ const usuariosIniciales: Usuario[] = [
     email: "juan.perez@empresa.com",
     telefono: "+1 234 567 8902",
     rol: "Vendedor",
-    estado: "activo",
-    fechaCreacion: "2024-03-20",
-    ultimoAcceso: "2026-01-28 16:45",
-    avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&fit=crop",
-    permisos: { facturacion: true, inventario: true, proveedores: false, reportes: false, usuarios: false },
+    estado: "Activo",
+    ultimoAcceso: "2026-01-23 16:45",
+    foto: ""
   },
   {
     id: 3,
@@ -122,11 +98,9 @@ const usuariosIniciales: Usuario[] = [
     email: "ana.lopez@empresa.com",
     telefono: "+1 234 567 8903",
     rol: "Vendedor",
-    estado: "activo",
-    fechaCreacion: "2024-05-10",
+    estado: "Activo",
     ultimoAcceso: "2026-01-29 09:15",
-    avatar: "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=100&h=100&fit=crop",
-    permisos: { facturacion: true, inventario: true, proveedores: false, reportes: true, usuarios: false },
+    foto: ""
   },
   {
     id: 4,
@@ -134,290 +108,393 @@ const usuariosIniciales: Usuario[] = [
     email: "carlos.ruiz@empresa.com",
     telefono: "+1 234 567 8904",
     rol: "Administrador",
-    estado: "inactivo",
-    fechaCreacion: "2024-02-01",
+    estado: "Inactivo",
     ultimoAcceso: "2026-01-15 14:20",
-    avatar: "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&h=100&fit=crop",
-    permisos: { facturacion: true, inventario: true, proveedores: true, reportes: true, usuarios: true },
+    foto: ""
   },
   {
     id: 5,
-    nombre: "Laura Sánchez",
-    email: "laura.sanchez@empresa.com",
+    nombre: "Laura Martínez",
+    email: "laura.martinez@empresa.com",
     telefono: "+1 234 567 8905",
-    rol: "Vendedor",
-    estado: "activo",
-    fechaCreacion: "2024-06-15",
-    ultimoAcceso: "2026-01-29 11:00",
-    permisos: { facturacion: true, inventario: false, proveedores: false, reportes: false, usuarios: false },
+    rol: "Contador",
+    estado: "Activo",
+    ultimoAcceso: "2026-01-28 11:00",
+    foto: ""
   },
   {
     id: 6,
-    nombre: "Pedro Martínez",
-    email: "pedro.martinez@empresa.com",
+    nombre: "Pedro Sánchez",
+    email: "pedro.sanchez@empresa.com",
     telefono: "+1 234 567 8906",
     rol: "Vendedor",
-    estado: "activo",
-    fechaCreacion: "2024-07-20",
-    ultimoAcceso: "2026-01-28 17:30",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&h=100&fit=crop",
-    permisos: { facturacion: true, inventario: true, proveedores: false, reportes: true, usuarios: false },
+    estado: "Activo",
+    ultimoAcceso: "2026-01-29 08:45",
+    foto: ""
   },
 ]
 
-const getInitials = (name: string) => {
-  return name.split(" ").map((n) => n[0]).join("").toUpperCase()
-}
-
 export default function UsuariosPage() {
   const [usuarios, setUsuarios] = useState<Usuario[]>(usuariosIniciales)
-  const [searchTerm, setSearchTerm] = useState("")
-  const [filterRole, setFilterRole] = useState<string>("todos")
-  const [addDialogOpen, setAddDialogOpen] = useState(false)
-  const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [viewDialogOpen, setViewDialogOpen] = useState(false)
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
+  const [busqueda, setBusqueda] = useState("")
+  const [filtroRol, setFiltroRol] = useState("todos")
+  const [isCreateOpen, setIsCreateOpen] = useState(false)
+  const [isEditOpen, setIsEditOpen] = useState(false)
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [selectedUser, setSelectedUser] = useState<Usuario | null>(null)
-
-  // Individual form state variables to prevent focus loss
-  const [formNombre, setFormNombre] = useState("")
-  const [formEmail, setFormEmail] = useState("")
-  const [formTelefono, setFormTelefono] = useState("")
-  const [formRol, setFormRol] = useState<"Administrador" | "Vendedor" | "">("")
-  const [formPassword, setFormPassword] = useState("")
-  const [formPermisoFacturacion, setFormPermisoFacturacion] = useState(true)
-  const [formPermisoInventario, setFormPermisoInventario] = useState(false)
-  const [formPermisoProveedores, setFormPermisoProveedores] = useState(false)
-  const [formPermisoReportes, setFormPermisoReportes] = useState(false)
-  const [formPermisoUsuarios, setFormPermisoUsuarios] = useState(false)
-
-  const totalUsuarios = usuarios.length
-  const administradores = usuarios.filter((u) => u.rol === "Administrador").length
-  const vendedores = usuarios.filter((u) => u.rol === "Vendedor").length
-  const activos = usuarios.filter((u) => u.estado === "activo").length
-
-  const filteredUsers = usuarios.filter((u) => {
-    const matchesSearch =
-      u.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesRole = filterRole === "todos" || u.rol === filterRole
-    return matchesSearch && matchesRole
+  const [fotoPreview, setFotoPreview] = useState<string>("")
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  
+  const [formData, setFormData] = useState({
+    nombre: "",
+    email: "",
+    telefono: "",
+    rol: "Vendedor",
+    estado: "Activo",
+    foto: ""
   })
 
-  const resetForm = useCallback(() => {
-    setFormNombre("")
-    setFormEmail("")
-    setFormTelefono("")
-    setFormRol("")
-    setFormPassword("")
-    setFormPermisoFacturacion(true)
-    setFormPermisoInventario(false)
-    setFormPermisoProveedores(false)
-    setFormPermisoReportes(false)
-    setFormPermisoUsuarios(false)
-  }, [])
+  const totalUsuarios = usuarios.length
+  const administradores = usuarios.filter(u => u.rol === "Administrador").length
+  const vendedores = usuarios.filter(u => u.rol === "Vendedor").length
+  const usuariosActivos = usuarios.filter(u => u.estado === "Activo").length
 
-  const handleRoleChange = useCallback((rol: "Administrador" | "Vendedor") => {
-    setFormRol(rol)
-    if (rol === "Administrador") {
-      setFormPermisoFacturacion(true)
-      setFormPermisoInventario(true)
-      setFormPermisoProveedores(true)
-      setFormPermisoReportes(true)
-      setFormPermisoUsuarios(true)
-    } else {
-      setFormPermisoFacturacion(true)
-      setFormPermisoInventario(false)
-      setFormPermisoProveedores(false)
-      setFormPermisoReportes(false)
-      setFormPermisoUsuarios(false)
-    }
-  }, [])
+  const usuariosFiltrados = usuarios.filter(usuario => {
+    const matchBusqueda = usuario.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
+                          usuario.email.toLowerCase().includes(busqueda.toLowerCase())
+    const matchRol = filtroRol === "todos" || usuario.rol === filtroRol
+    return matchBusqueda && matchRol
+  })
 
-  const handleAdd = useCallback((e: React.FormEvent) => {
-    e.preventDefault()
-    if (!formNombre || !formEmail || !formRol) return
-    
-    const newUser: Usuario = {
-      id: Math.max(...usuarios.map((u) => u.id), 0) + 1,
-      nombre: formNombre,
-      email: formEmail,
-      telefono: formTelefono,
-      rol: formRol as "Administrador" | "Vendedor",
-      estado: "activo",
-      fechaCreacion: new Date().toISOString().split("T")[0],
-      ultimoAcceso: "-",
-      permisos: {
-        facturacion: formPermisoFacturacion,
-        inventario: formPermisoInventario,
-        proveedores: formPermisoProveedores,
-        reportes: formPermisoReportes,
-        usuarios: formPermisoUsuarios,
-      },
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      const reader = new FileReader()
+      reader.onloadend = () => {
+        const result = reader.result as string
+        setFotoPreview(result)
+        setFormData(prev => ({ ...prev, foto: result }))
+      }
+      reader.readAsDataURL(file)
     }
-    setUsuarios((prev) => [...prev, newUser])
-    setAddDialogOpen(false)
+  }
+
+  const removeFoto = () => {
+    setFotoPreview("")
+    setFormData(prev => ({ ...prev, foto: "" }))
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ""
+    }
+  }
+
+  const resetForm = () => {
+    setFormData({
+      nombre: "",
+      email: "",
+      telefono: "",
+      rol: "Vendedor",
+      estado: "Activo",
+      foto: ""
+    })
+    setFotoPreview("")
+  }
+
+  const handleCreate = () => {
+    const nuevoUsuario: Usuario = {
+      id: Math.max(...usuarios.map(u => u.id)) + 1,
+      ...formData,
+      ultimoAcceso: new Date().toISOString().slice(0, 16).replace("T", " ")
+    }
+    setUsuarios([...usuarios, nuevoUsuario])
+    setIsCreateOpen(false)
     resetForm()
-  }, [formNombre, formEmail, formTelefono, formRol, formPermisoFacturacion, formPermisoInventario, formPermisoProveedores, formPermisoReportes, formPermisoUsuarios, usuarios, resetForm])
+  }
 
-  const handleEdit = useCallback((e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedUser || !formNombre || !formEmail || !formRol) return
-    
-    const updatedUser: Usuario = {
-      ...selectedUser,
-      nombre: formNombre,
-      email: formEmail,
-      telefono: formTelefono,
-      rol: formRol as "Administrador" | "Vendedor",
-      permisos: {
-        facturacion: formPermisoFacturacion,
-        inventario: formPermisoInventario,
-        proveedores: formPermisoProveedores,
-        reportes: formPermisoReportes,
-        usuarios: formPermisoUsuarios,
-      },
+  const handleEdit = () => {
+    if (selectedUser) {
+      setUsuarios(usuarios.map(u => 
+        u.id === selectedUser.id 
+          ? { ...u, ...formData }
+          : u
+      ))
+      setIsEditOpen(false)
+      setSelectedUser(null)
+      resetForm()
     }
-    setUsuarios((prev) => prev.map((u) => (u.id === selectedUser.id ? updatedUser : u)))
-    setEditDialogOpen(false)
-    setSelectedUser(null)
-    resetForm()
-  }, [selectedUser, formNombre, formEmail, formTelefono, formRol, formPermisoFacturacion, formPermisoInventario, formPermisoProveedores, formPermisoReportes, formPermisoUsuarios, resetForm])
+  }
 
-  const openEditDialog = useCallback((user: Usuario) => {
-    setSelectedUser(user)
-    setFormNombre(user.nombre)
-    setFormEmail(user.email)
-    setFormTelefono(user.telefono)
-    setFormRol(user.rol)
-    setFormPassword("")
-    setFormPermisoFacturacion(user.permisos.facturacion)
-    setFormPermisoInventario(user.permisos.inventario)
-    setFormPermisoProveedores(user.permisos.proveedores)
-    setFormPermisoReportes(user.permisos.reportes)
-    setFormPermisoUsuarios(user.permisos.usuarios)
-    setEditDialogOpen(true)
-  }, [])
+  const handleDelete = () => {
+    if (selectedUser) {
+      setUsuarios(usuarios.filter(u => u.id !== selectedUser.id))
+      setIsDeleteOpen(false)
+      setSelectedUser(null)
+    }
+  }
 
-  const openViewDialog = useCallback((user: Usuario) => {
-    setSelectedUser(user)
-    setViewDialogOpen(true)
-  }, [])
+  const openEdit = (usuario: Usuario) => {
+    setSelectedUser(usuario)
+    setFormData({
+      nombre: usuario.nombre,
+      email: usuario.email,
+      telefono: usuario.telefono,
+      rol: usuario.rol,
+      estado: usuario.estado,
+      foto: usuario.foto || ""
+    })
+    setFotoPreview(usuario.foto || "")
+    setIsEditOpen(true)
+  }
 
-  const openDeleteDialog = useCallback((user: Usuario) => {
-    setSelectedUser(user)
-    setDeleteDialogOpen(true)
-  }, [])
+  const openDelete = (usuario: Usuario) => {
+    setSelectedUser(usuario)
+    setIsDeleteOpen(true)
+  }
 
-  const handleDelete = useCallback(() => {
-    if (!selectedUser) return
-    setUsuarios((prev) => prev.filter((u) => u.id !== selectedUser.id))
-    setDeleteDialogOpen(false)
-    setSelectedUser(null)
-  }, [selectedUser])
+  const getRolBadge = (rol: string) => {
+    switch (rol) {
+      case "Administrador":
+        return (
+          <Badge className="bg-primary/10 text-primary border-primary/20 hover:bg-primary/20">
+            <Crown className="w-3 h-3 mr-1" />
+            {rol}
+          </Badge>
+        )
+      case "Vendedor":
+        return (
+          <Badge className="bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800">
+            <Shield className="w-3 h-3 mr-1" />
+            {rol}
+          </Badge>
+        )
+      case "Contador":
+        return (
+          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800">
+            <ShieldCheck className="w-3 h-3 mr-1" />
+            {rol}
+          </Badge>
+        )
+      default:
+        return <Badge variant="outline">{rol}</Badge>
+    }
+  }
 
-  const toggleUserStatus = useCallback((userId: number) => {
-    setUsuarios((prev) =>
-      prev.map((u) =>
-        u.id === userId ? { ...u, estado: u.estado === "activo" ? "inactivo" : "activo" } : u
-      )
+  const getEstadoBadge = (estado: string) => {
+    return estado === "Activo" ? (
+      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800">
+        <UserCheck className="w-3 h-3 mr-1" />
+        Activo
+      </Badge>
+    ) : (
+      <Badge className="bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800">
+        <UserX className="w-3 h-3 mr-1" />
+        Inactivo
+      </Badge>
     )
-  }, [])
+  }
 
-  const openAddDialog = useCallback(() => {
-    resetForm()
-    setAddDialogOpen(true)
-  }, [resetForm])
+  const getInitials = (nombre: string) => {
+    return nombre.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2)
+  }
 
-  const isAdmin = formRol === "Administrador"
+  const UserForm = () => (
+    <div className="space-y-6">
+      {/* Photo Upload */}
+      <div className="flex flex-col items-center gap-4">
+        <div className="relative">
+          <div className="w-24 h-24 rounded-full border-2 border-dashed border-muted-foreground/30 flex items-center justify-center overflow-hidden bg-muted">
+            {fotoPreview ? (
+              <img src={fotoPreview || "/placeholder.svg"} alt="Preview" className="w-full h-full object-cover" />
+            ) : (
+              <Users className="w-8 h-8 text-muted-foreground" />
+            )}
+          </div>
+          {fotoPreview && (
+            <button
+              type="button"
+              onClick={removeFoto}
+              className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full p-1 shadow-md hover:bg-destructive/90 transition-colors"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+        <div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleFileChange}
+            className="hidden"
+            id="foto-upload"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+            className="bg-transparent"
+          >
+            <Upload className="w-4 h-4 mr-2" />
+            Subir foto
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="nombre">Nombre completo</Label>
+          <Input
+            id="nombre"
+            value={formData.nombre}
+            onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
+            placeholder="Nombre del usuario"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="email">Correo electrónico</Label>
+          <Input
+            id="email"
+            type="email"
+            value={formData.email}
+            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+            placeholder="correo@empresa.com"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="telefono">Teléfono</Label>
+          <Input
+            id="telefono"
+            value={formData.telefono}
+            onChange={(e) => setFormData({ ...formData, telefono: e.target.value })}
+            placeholder="+1 234 567 8900"
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="rol">Rol</Label>
+          <Select value={formData.rol} onValueChange={(value) => setFormData({ ...formData, rol: value })}>
+            <SelectTrigger>
+              <SelectValue placeholder="Seleccionar rol" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Administrador">Administrador</SelectItem>
+              <SelectItem value="Vendedor">Vendedor</SelectItem>
+              <SelectItem value="Contador">Contador</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2 md:col-span-2">
+          <Label htmlFor="estado">Estado</Label>
+          <Select value={formData.estado} onValueChange={(value) => setFormData({ ...formData, estado: value })}>
+            <SelectTrigger>
+              <SelectValue placeholder="Seleccionar estado" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Activo">Activo</SelectItem>
+              <SelectItem value="Inactivo">Inactivo</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </div>
+  )
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-foreground mb-1 text-balance">Gestión de Usuarios</h1>
-          <p className="text-muted-foreground text-pretty">Administra los usuarios del sistema y sus permisos.</p>
+          <h1 className="text-3xl font-bold text-foreground mb-2 text-balance">Gestión de Usuarios</h1>
+          <p className="text-muted-foreground text-pretty">
+            Administra los usuarios del sistema y sus permisos
+          </p>
         </div>
-        <Button
-          className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg"
-          onClick={openAddDialog}
+        <Button 
+          onClick={() => { resetForm(); setIsCreateOpen(true) }}
+          className="bg-primary text-primary-foreground hover:bg-primary/90 transition-all duration-300 hover:shadow-lg hover:scale-105"
         >
-          <UserPlus className="h-4 w-4 mr-2" />
+          <Plus className="mr-2 h-4 w-4" />
           Nuevo Usuario
         </Button>
       </div>
 
-      {/* Stats */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <Card className="bg-card border-border shadow-sm">
+      {/* Stats Cards */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <Card className="hover:shadow-lg transition-all duration-300 hover:-translate-y-1 group">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Total Usuarios</CardTitle>
-            <Users className="h-5 w-5 text-primary" />
+            <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
+              <Users className="h-4 w-4 text-primary" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl md:text-3xl font-bold text-foreground">{totalUsuarios}</div>
+            <div className="text-3xl font-bold text-foreground">{totalUsuarios}</div>
             <p className="text-xs text-muted-foreground mt-1">Registrados en el sistema</p>
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm">
+        <Card className="hover:shadow-lg transition-all duration-300 hover:-translate-y-1 group">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Administradores</CardTitle>
-            <Shield className="h-5 w-5 text-blue-500" />
+            <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-900/30 group-hover:bg-amber-100 dark:group-hover:bg-amber-900/50 transition-colors">
+              <Crown className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl md:text-3xl font-bold text-foreground">{administradores}</div>
+            <div className="text-3xl font-bold text-foreground">{administradores}</div>
             <p className="text-xs text-muted-foreground mt-1">Acceso completo</p>
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm">
+        <Card className="hover:shadow-lg transition-all duration-300 hover:-translate-y-1 group">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Vendedores</CardTitle>
-            <ShoppingCart className="h-5 w-5 text-emerald-500" />
+            <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-900/30 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/50 transition-colors">
+              <Shield className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl md:text-3xl font-bold text-foreground">{vendedores}</div>
+            <div className="text-3xl font-bold text-foreground">{vendedores}</div>
             <p className="text-xs text-muted-foreground mt-1">Acceso limitado</p>
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm">
+        <Card className="hover:shadow-lg transition-all duration-300 hover:-translate-y-1 group">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Usuarios Activos</CardTitle>
-            <UserCheck className="h-5 w-5 text-emerald-500" />
+            <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 group-hover:bg-emerald-100 dark:group-hover:bg-emerald-900/50 transition-colors">
+              <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl md:text-3xl font-bold text-foreground">{activos}</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {totalUsuarios > 0 ? Math.round((activos / totalUsuarios) * 100) : 0}% del total
-            </p>
+            <div className="text-3xl font-bold text-foreground">{usuariosActivos}</div>
+            <p className="text-xs text-muted-foreground mt-1">{Math.round((usuariosActivos / totalUsuarios) * 100)}% del total</p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Search and Filters */}
-      <Card className="border-border">
+      {/* Search and Filter */}
+      <Card className="animate-in slide-in-from-bottom-4 duration-500 delay-100">
         <CardContent className="pt-6">
           <div className="flex flex-col md:flex-row gap-4">
             <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
+                type="text"
                 placeholder="Buscar por nombre o email..."
-                className="pl-10 bg-background border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                className="pl-10 transition-all duration-300 focus:ring-2 focus:ring-primary/20"
               />
             </div>
-            <Select value={filterRole} onValueChange={setFilterRole}>
-              <SelectTrigger className="w-full md:w-48 bg-background border-input">
-                <SelectValue placeholder="Filtrar por rol" />
+            <Select value={filtroRol} onValueChange={setFiltroRol}>
+              <SelectTrigger className="w-full md:w-48">
+                <SelectValue placeholder="Todos los roles" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="todos">Todos los roles</SelectItem>
-                <SelectItem value="Administrador">Administradores</SelectItem>
-                <SelectItem value="Vendedor">Vendedores</SelectItem>
+                <SelectItem value="Administrador">Administrador</SelectItem>
+                <SelectItem value="Vendedor">Vendedor</SelectItem>
+                <SelectItem value="Contador">Contador</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -425,595 +502,154 @@ export default function UsuariosPage() {
       </Card>
 
       {/* Users Table */}
-      <Card className="border-border shadow-sm">
+      <Card className="animate-in slide-in-from-bottom-4 duration-500 delay-200">
         <CardHeader>
-          <CardTitle className="text-xl font-semibold">Lista de Usuarios</CardTitle>
-          <CardDescription>
-            {filteredUsers.length} usuario{filteredUsers.length !== 1 ? "s" : ""} encontrado
-            {filteredUsers.length !== 1 ? "s" : ""}
-          </CardDescription>
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-5 w-5 text-primary" />
+            Lista de Usuarios
+          </CardTitle>
+          <CardDescription>{usuariosFiltrados.length} usuarios encontrados</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="rounded-xl border border-border overflow-hidden">
+          <div className="rounded-md border overflow-hidden">
             <Table>
               <TableHeader>
-                <TableRow className="bg-muted/50 hover:bg-muted/50">
-                  <TableHead className="font-semibold">Usuario</TableHead>
-                  <TableHead className="font-semibold hidden md:table-cell">Contacto</TableHead>
-                  <TableHead className="font-semibold">Rol</TableHead>
-                  <TableHead className="font-semibold">Estado</TableHead>
-                  <TableHead className="font-semibold hidden lg:table-cell">Último Acceso</TableHead>
-                  <TableHead className="font-semibold text-right">Acciones</TableHead>
+                <TableRow className="bg-muted/50">
+                  <TableHead>Usuario</TableHead>
+                  <TableHead>Contacto</TableHead>
+                  <TableHead>Rol</TableHead>
+                  <TableHead>Estado</TableHead>
+                  <TableHead>Último Acceso</TableHead>
+                  <TableHead className="text-right">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredUsers.map((user) => (
-                  <TableRow key={user.id} className="hover:bg-muted/30">
+                {usuariosFiltrados.map((usuario, index) => (
+                  <TableRow 
+                    key={usuario.id} 
+                    className="hover:bg-muted/50 transition-all duration-200 animate-in fade-in slide-in-from-left-4"
+                    style={{ animationDelay: `${index * 50}ms` }}
+                  >
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <Avatar className="h-10 w-10 border-2 border-border">
-                          <AvatarImage src={user.avatar || "/placeholder.svg"} alt={user.nombre} />
-                          <AvatarFallback className="bg-primary/10 text-primary font-semibold">
-                            {getInitials(user.nombre)}
+                        <Avatar className="h-10 w-10 border-2 border-muted transition-transform duration-300 hover:scale-110">
+                          <AvatarImage src={usuario.foto || "/placeholder.svg"} alt={usuario.nombre} />
+                          <AvatarFallback className="bg-primary/10 text-primary font-medium">
+                            {getInitials(usuario.nombre)}
                           </AvatarFallback>
                         </Avatar>
-                        <div>
-                          <p className="font-medium text-foreground">{user.nombre}</p>
-                          <p className="text-xs text-muted-foreground md:hidden">{user.email}</p>
-                        </div>
+                        <span className="font-medium text-foreground">{usuario.nombre}</span>
                       </div>
                     </TableCell>
-                    <TableCell className="hidden md:table-cell">
+                    <TableCell>
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
                           <Mail className="h-3 w-3" />
-                          {user.email}
+                          {usuario.email}
                         </div>
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
                           <Phone className="h-3 w-3" />
-                          {user.telefono}
+                          {usuario.telefono}
                         </div>
                       </div>
                     </TableCell>
+                    <TableCell>{getRolBadge(usuario.rol)}</TableCell>
+                    <TableCell>{getEstadoBadge(usuario.estado)}</TableCell>
                     <TableCell>
-                      <Badge
-                        className={
-                          user.rol === "Administrador"
-                            ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800"
-                            : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
-                        }
-                      >
-                        {user.rol === "Administrador" ? (
-                          <Shield className="h-3 w-3 mr-1" />
-                        ) : (
-                          <ShoppingCart className="h-3 w-3 mr-1" />
-                        )}
-                        {user.rol}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <button
-                        type="button"
-                        onClick={() => toggleUserStatus(user.id)}
-                        className="cursor-pointer"
-                      >
-                        <Badge
-                          className={
-                            user.estado === "activo"
-                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-500/20"
-                              : "bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:bg-gray-500/20"
-                          }
-                        >
-                          {user.estado === "activo" ? (
-                            <UserCheck className="h-3 w-3 mr-1" />
-                          ) : (
-                            <UserX className="h-3 w-3 mr-1" />
-                          )}
-                          {user.estado === "activo" ? "Activo" : "Inactivo"}
-                        </Badge>
-                      </button>
-                    </TableCell>
-                    <TableCell className="hidden lg:table-cell">
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Calendar className="h-3 w-3" />
-                        {user.ultimoAcceso}
+                        {usuario.ultimoAcceso}
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="rounded-full bg-primary/10 hover:bg-primary/20">
-                            <MoreHorizontal className="h-4 w-4 text-primary" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
-                          <DropdownMenuItem onClick={() => openViewDialog(user)}>
-                            <Eye className="mr-2 h-4 w-4" />
-                            Ver Detalles
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => openEditDialog(user)}>
-                            <Edit className="mr-2 h-4 w-4" />
-                            Editar
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            className="text-red-600 dark:text-red-400 focus:text-red-600"
-                            onClick={() => openDeleteDialog(user)}
-                          >
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            Eliminar
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {filteredUsers.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={6} className="h-32 text-center">
-                      <div className="flex flex-col items-center justify-center text-muted-foreground">
-                        <Users className="h-10 w-10 mb-2 opacity-50" />
-                        <p>No se encontraron usuarios</p>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => openEdit(usuario)}
+                          className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all duration-200 hover:scale-110"
+                        >
+                          <Edit className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => openDelete(usuario)}
+                          className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all duration-200 hover:scale-110"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>
-                )}
+                ))}
               </TableBody>
             </Table>
           </div>
         </CardContent>
       </Card>
 
-      {/* Add User Dialog */}
-      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      {/* Create Dialog */}
+      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+        <DialogContent className="sm:max-w-[500px] animate-in zoom-in-95 duration-200">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">Crear Nuevo Usuario</DialogTitle>
-            <DialogDescription>Complete los datos del nuevo usuario y asigne sus permisos</DialogDescription>
+            <DialogTitle className="flex items-center gap-2">
+              <Plus className="h-5 w-5 text-primary" />
+              Nuevo Usuario
+            </DialogTitle>
+            <DialogDescription>
+              Complete los datos para registrar un nuevo usuario en el sistema.
+            </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleAdd}>
-            <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="add-nombre">Nombre Completo</Label>
-                  <Input
-                    id="add-nombre"
-                    placeholder="Ej: Juan Pérez"
-                    value={formNombre}
-                    onChange={(e) => setFormNombre(e.target.value)}
-                    className="bg-background border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-                    autoComplete="off"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="add-email">Correo Electrónico</Label>
-                  <Input
-                    id="add-email"
-                    type="email"
-                    placeholder="correo@empresa.com"
-                    value={formEmail}
-                    onChange={(e) => setFormEmail(e.target.value)}
-                    className="bg-background border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-                    autoComplete="off"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="add-telefono">Teléfono</Label>
-                  <Input
-                    id="add-telefono"
-                    placeholder="+1 234 567 8900"
-                    value={formTelefono}
-                    onChange={(e) => setFormTelefono(e.target.value)}
-                    className="bg-background border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="add-rol">Rol</Label>
-                  <Select
-                    value={formRol}
-                    onValueChange={(value) => handleRoleChange(value as "Administrador" | "Vendedor")}
-                  >
-                    <SelectTrigger className="bg-background border-input">
-                      <SelectValue placeholder="Seleccione rol" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Administrador">
-                        <div className="flex items-center gap-2">
-                          <Shield className="h-4 w-4 text-primary" />
-                          Administrador
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="Vendedor">
-                        <div className="flex items-center gap-2">
-                          <ShoppingCart className="h-4 w-4 text-emerald-500" />
-                          Vendedor
-                        </div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="add-password">Contraseña</Label>
-                <Input
-                  id="add-password"
-                  type="password"
-                  placeholder="Mínimo 8 caracteres"
-                  value={formPassword}
-                  onChange={(e) => setFormPassword(e.target.value)}
-                  className="bg-background border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-                  autoComplete="new-password"
-                  required
-                />
-              </div>
-
-              <div className="space-y-4 pt-4 border-t border-border">
-                <Label className="text-base font-semibold">Permisos del Usuario</Label>
-                <p className="text-sm text-muted-foreground">
-                  {isAdmin
-                    ? "Los administradores tienen acceso completo al sistema."
-                    : "Personaliza los permisos del vendedor."}
-                </p>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-blue-500/10">
-                        <FileText className="h-4 w-4 text-blue-500" />
-                      </div>
-                      <span className="text-sm font-medium">Facturación</span>
-                    </div>
-                    <Switch
-                      checked={formPermisoFacturacion}
-                      onCheckedChange={setFormPermisoFacturacion}
-                      disabled={isAdmin}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-emerald-500/10">
-                        <Package className="h-4 w-4 text-emerald-500" />
-                      </div>
-                      <span className="text-sm font-medium">Inventario</span>
-                    </div>
-                    <Switch
-                      checked={formPermisoInventario}
-                      onCheckedChange={setFormPermisoInventario}
-                      disabled={isAdmin}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-amber-500/10">
-                        <Truck className="h-4 w-4 text-amber-500" />
-                      </div>
-                      <span className="text-sm font-medium">Proveedores</span>
-                    </div>
-                    <Switch
-                      checked={formPermisoProveedores}
-                      onCheckedChange={setFormPermisoProveedores}
-                      disabled={isAdmin}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-purple-500/10">
-                        <BarChart3 className="h-4 w-4 text-purple-500" />
-                      </div>
-                      <span className="text-sm font-medium">Reportes</span>
-                    </div>
-                    <Switch
-                      checked={formPermisoReportes}
-                      onCheckedChange={setFormPermisoReportes}
-                      disabled={isAdmin}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border md:col-span-2">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-red-500/10">
-                        <Key className="h-4 w-4 text-red-500" />
-                      </div>
-                      <div>
-                        <span className="text-sm font-medium">Gestión de Usuarios</span>
-                        <p className="text-xs text-muted-foreground">Permite crear, editar y eliminar usuarios</p>
-                      </div>
-                    </div>
-                    <Switch
-                      checked={formPermisoUsuarios}
-                      onCheckedChange={setFormPermisoUsuarios}
-                      disabled={isAdmin}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <DialogFooter className="gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="bg-transparent"
-                onClick={() => setAddDialogOpen(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" className="bg-primary hover:bg-primary/90">
-                Crear Usuario
-              </Button>
-            </DialogFooter>
-          </form>
+          <UserForm />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsCreateOpen(false)} className="bg-transparent">
+              Cancelar
+            </Button>
+            <Button onClick={handleCreate} className="transition-all duration-200 hover:scale-105">
+              Crear Usuario
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Edit User Dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      {/* Edit Dialog */}
+      <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
+        <DialogContent className="sm:max-w-[500px] animate-in zoom-in-95 duration-200">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">Editar Usuario</DialogTitle>
-            <DialogDescription>Modifique los datos y permisos del usuario</DialogDescription>
+            <DialogTitle className="flex items-center gap-2">
+              <Edit className="h-5 w-5 text-primary" />
+              Editar Usuario
+            </DialogTitle>
+            <DialogDescription>
+              Modifique los datos del usuario seleccionado.
+            </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleEdit}>
-            <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="edit-nombre">Nombre Completo</Label>
-                  <Input
-                    id="edit-nombre"
-                    placeholder="Ej: Juan Pérez"
-                    value={formNombre}
-                    onChange={(e) => setFormNombre(e.target.value)}
-                    className="bg-background border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-                    autoComplete="off"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-email">Correo Electrónico</Label>
-                  <Input
-                    id="edit-email"
-                    type="email"
-                    placeholder="correo@empresa.com"
-                    value={formEmail}
-                    onChange={(e) => setFormEmail(e.target.value)}
-                    className="bg-background border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-                    autoComplete="off"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="edit-telefono">Teléfono</Label>
-                  <Input
-                    id="edit-telefono"
-                    placeholder="+1 234 567 8900"
-                    value={formTelefono}
-                    onChange={(e) => setFormTelefono(e.target.value)}
-                    className="bg-background border-input focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
-                    autoComplete="off"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-rol">Rol</Label>
-                  <Select
-                    value={formRol}
-                    onValueChange={(value) => handleRoleChange(value as "Administrador" | "Vendedor")}
-                  >
-                    <SelectTrigger className="bg-background border-input">
-                      <SelectValue placeholder="Seleccione rol" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Administrador">
-                        <div className="flex items-center gap-2">
-                          <Shield className="h-4 w-4 text-primary" />
-                          Administrador
-                        </div>
-                      </SelectItem>
-                      <SelectItem value="Vendedor">
-                        <div className="flex items-center gap-2">
-                          <ShoppingCart className="h-4 w-4 text-emerald-500" />
-                          Vendedor
-                        </div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="space-y-4 pt-4 border-t border-border">
-                <Label className="text-base font-semibold">Permisos del Usuario</Label>
-                <p className="text-sm text-muted-foreground">
-                  {isAdmin
-                    ? "Los administradores tienen acceso completo al sistema."
-                    : "Personaliza los permisos del vendedor."}
-                </p>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-blue-500/10">
-                        <FileText className="h-4 w-4 text-blue-500" />
-                      </div>
-                      <span className="text-sm font-medium">Facturación</span>
-                    </div>
-                    <Switch
-                      checked={formPermisoFacturacion}
-                      onCheckedChange={setFormPermisoFacturacion}
-                      disabled={isAdmin}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-emerald-500/10">
-                        <Package className="h-4 w-4 text-emerald-500" />
-                      </div>
-                      <span className="text-sm font-medium">Inventario</span>
-                    </div>
-                    <Switch
-                      checked={formPermisoInventario}
-                      onCheckedChange={setFormPermisoInventario}
-                      disabled={isAdmin}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-amber-500/10">
-                        <Truck className="h-4 w-4 text-amber-500" />
-                      </div>
-                      <span className="text-sm font-medium">Proveedores</span>
-                    </div>
-                    <Switch
-                      checked={formPermisoProveedores}
-                      onCheckedChange={setFormPermisoProveedores}
-                      disabled={isAdmin}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-purple-500/10">
-                        <BarChart3 className="h-4 w-4 text-purple-500" />
-                      </div>
-                      <span className="text-sm font-medium">Reportes</span>
-                    </div>
-                    <Switch
-                      checked={formPermisoReportes}
-                      onCheckedChange={setFormPermisoReportes}
-                      disabled={isAdmin}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between p-3 rounded-lg bg-muted/50 border border-border md:col-span-2">
-                    <div className="flex items-center gap-3">
-                      <div className="p-2 rounded-md bg-red-500/10">
-                        <Key className="h-4 w-4 text-red-500" />
-                      </div>
-                      <div>
-                        <span className="text-sm font-medium">Gestión de Usuarios</span>
-                        <p className="text-xs text-muted-foreground">Permite crear, editar y eliminar usuarios</p>
-                      </div>
-                    </div>
-                    <Switch
-                      checked={formPermisoUsuarios}
-                      onCheckedChange={setFormPermisoUsuarios}
-                      disabled={isAdmin}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <DialogFooter className="gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="bg-transparent"
-                onClick={() => setEditDialogOpen(false)}
-              >
-                Cancelar
-              </Button>
-              <Button type="submit" className="bg-primary hover:bg-primary/90">
-                Guardar Cambios
-              </Button>
-            </DialogFooter>
-          </form>
+          <UserForm />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setIsEditOpen(false)} className="bg-transparent">
+              Cancelar
+            </Button>
+            <Button onClick={handleEdit} className="transition-all duration-200 hover:scale-105">
+              Guardar Cambios
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* View User Dialog */}
-      <Dialog open={viewDialogOpen} onOpenChange={setViewDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-xl font-bold">Detalles del Usuario</DialogTitle>
-          </DialogHeader>
-          {selectedUser && (
-            <div className="space-y-6">
-              <div className="flex items-center gap-4">
-                <Avatar className="h-16 w-16 border-2 border-border">
-                  <AvatarImage src={selectedUser.avatar || "/placeholder.svg"} alt={selectedUser.nombre} />
-                  <AvatarFallback className="bg-primary/10 text-primary font-semibold text-xl">
-                    {getInitials(selectedUser.nombre)}
-                  </AvatarFallback>
-                </Avatar>
-                <div>
-                  <h3 className="text-xl font-bold text-foreground">{selectedUser.nombre}</h3>
-                  <Badge
-                    className={
-                      selectedUser.rol === "Administrador"
-                        ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800"
-                        : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800"
-                    }
-                  >
-                    {selectedUser.rol}
-                  </Badge>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center gap-3 text-sm">
-                  <Mail className="h-4 w-4 text-muted-foreground" />
-                  <span>{selectedUser.email}</span>
-                </div>
-                <div className="flex items-center gap-3 text-sm">
-                  <Phone className="h-4 w-4 text-muted-foreground" />
-                  <span>{selectedUser.telefono}</span>
-                </div>
-                <div className="flex items-center gap-3 text-sm">
-                  <Calendar className="h-4 w-4 text-muted-foreground" />
-                  <span>Creado: {selectedUser.fechaCreacion}</span>
-                </div>
-              </div>
-
-              <div className="space-y-3 pt-4 border-t border-border">
-                <h4 className="font-semibold text-foreground">Permisos</h4>
-                <div className="grid grid-cols-2 gap-2">
-                  {Object.entries(selectedUser.permisos).map(([key, value]) => (
-                    <div
-                      key={key}
-                      className={`flex items-center gap-2 p-2 rounded-lg text-sm ${
-                        value ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "bg-muted text-muted-foreground"
-                      }`}
-                    >
-                      {value ? <UserCheck className="h-4 w-4" /> : <UserX className="h-4 w-4" />}
-                      <span className="capitalize">{key}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation Dialog */}
-      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <AlertDialogContent>
+      {/* Delete Confirmation */}
+      <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
+        <AlertDialogContent className="animate-in zoom-in-95 duration-200">
           <AlertDialogHeader>
-            <AlertDialogTitle>Eliminar Usuario</AlertDialogTitle>
+            <AlertDialogTitle>Confirmar Eliminación</AlertDialogTitle>
             <AlertDialogDescription>
-              ¿Estás seguro de que deseas eliminar a &ldquo;{selectedUser?.nombre}&rdquo;? Esta acción no se puede deshacer.
+              ¿Está seguro de que desea eliminar al usuario <strong>{selectedUser?.nombre}</strong>? 
+              Esta acción no se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
+            <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all duration-200 hover:scale-105">
               Eliminar
             </AlertDialogAction>
           </AlertDialogFooter>

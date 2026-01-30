@@ -4,16 +4,19 @@ import React from "react"
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import Image from "next/image"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Eye, EyeOff } from "lucide-react"
 
 export default function LoginPage() {
   const router = useRouter()
   const [showPassword, setShowPassword] = useState(false)
-  const [username, setUsername] = useState("")
+  const [identificacion, setIdentificacion] = useState("")
   const [password, setPassword] = useState("")
+  const [rememberMe, setRememberMe] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -28,44 +31,63 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen relative flex items-center justify-center overflow-hidden bg-primary p-4">
-      {/* Formas decorativas del fondo */}
-      <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute -left-20 -top-20 w-96 h-96 bg-accent/30 rounded-full blur-3xl" />
-        <div className="absolute -right-40 top-40 w-[500px] h-[500px] bg-primary-foreground/10 rounded-full blur-3xl" />
-        <div className="absolute left-1/4 -bottom-40 w-[600px] h-[600px] bg-accent/20 rounded-full blur-3xl" />
-        <div className="absolute right-1/3 top-20 w-64 h-64 bg-primary-foreground/5 rounded-3xl rotate-45 blur-2xl" />
-        <div className="absolute left-1/2 bottom-1/4 w-80 h-80 bg-accent/15 rounded-3xl -rotate-12 blur-3xl" />
+    <div className="min-h-screen flex animate-in fade-in duration-500">
+      {/* Left Side - Image */}
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden">
+        <Image
+          src="/images/login-bg.jpg"
+          alt="Aseo Colombia - Productos de Limpieza"
+          fill
+          className="object-cover"
+          priority
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-primary/20 to-transparent" />
       </div>
 
-      {/* Contenedor del formulario */}
-      <div className="relative w-full max-w-md">
-        {/* Tarjeta blanca con el formulario */}
-        <div className="bg-card rounded-2xl shadow-2xl p-8 md:p-10">
+      {/* Right Side - Login Form */}
+      <div className="w-full lg:w-1/2 flex flex-col justify-center px-8 md:px-16 lg:px-24 bg-background">
+        <div className="w-full max-w-md mx-auto animate-in slide-in-from-right-4 duration-500">
+          {/* Logo */}
+          <div className="flex justify-center mb-8">
+            <div className="relative w-48 h-20">
+              <Image
+                src="/images/logo.jpeg"
+                alt="Aseo Colombia - Distribuciones y Suministro"
+                fill
+                className="object-contain"
+                priority
+              />
+            </div>
+          </div>
+
+          {/* Title */}
           <div className="text-center mb-8">
-            <h1 className="text-3xl font-bold text-foreground mb-2">Iniciar Sesión</h1>
+            <h1 className="text-3xl font-bold text-foreground mb-2 text-balance">
+              Iniciar Sesión
+            </h1>
             <p className="text-muted-foreground text-sm">
-              ¿Nuevo en la plataforma? <span className="text-primary font-medium cursor-pointer hover:underline">Regístrate gratis</span>
+              Sistema de Gestión Empresarial
             </p>
           </div>
 
+          {/* Form */}
           <form onSubmit={handleLogin} className="space-y-6">
-            <div className="space-y-2">
-              <Label htmlFor="username" className="text-foreground font-medium">
-                Nombre de Usuario
+            <div className="space-y-2 animate-in slide-in-from-bottom-4 duration-500 delay-100">
+              <Label htmlFor="identificacion" className="text-foreground font-medium">
+                Número de Identificación
               </Label>
               <Input
-                id="username"
+                id="identificacion"
                 type="text"
-                placeholder="Ingresa tu nombre de usuario"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Número de Identificación"
+                value={identificacion}
+                onChange={(e) => setIdentificacion(e.target.value)}
                 required
-                className="h-12 bg-muted/50 border-border focus:border-primary focus:ring-primary"
+                className="h-12 bg-background border-input focus:border-primary focus:ring-primary transition-all duration-200"
               />
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2 animate-in slide-in-from-bottom-4 duration-500 delay-200">
               <Label htmlFor="password" className="text-foreground font-medium">
                 Contraseña
               </Label>
@@ -73,60 +95,74 @@ export default function LoginPage() {
                 <Input
                   id="password"
                   type={showPassword ? "text" : "password"}
-                  placeholder="Ingresa tu contraseña"
+                  placeholder="Contraseña"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  className="h-12 pr-12 bg-muted/50 border-border focus:border-primary focus:ring-primary"
+                  className="h-12 pr-20 bg-background border-input focus:border-primary focus:ring-primary transition-all duration-200"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors px-2 py-1 text-sm font-medium"
                 >
                   {showPassword ? (
-                    <EyeOff className="h-5 w-5" />
+                    <span className="flex items-center gap-1">
+                      <EyeOff className="h-4 w-4" />
+                      Ocultar
+                    </span>
                   ) : (
-                    <Eye className="h-5 w-5" />
+                    <span className="flex items-center gap-1">
+                      <Eye className="h-4 w-4" />
+                      Mostrar
+                    </span>
                   )}
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                className="text-sm text-primary hover:underline font-medium"
+            <div className="flex items-center space-x-2 animate-in slide-in-from-bottom-4 duration-500 delay-300">
+              <Checkbox
+                id="remember"
+                checked={rememberMe}
+                onCheckedChange={(checked) => setRememberMe(checked as boolean)}
+              />
+              <Label
+                htmlFor="remember"
+                className="text-sm text-muted-foreground cursor-pointer select-none"
               >
-                ¿Olvidaste tu contraseña?
-              </button>
+                Mantener sesión iniciada
+              </Label>
             </div>
 
             <Button
               type="submit"
               disabled={isLoading}
-              className="w-full h-12 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-base shadow-lg hover:shadow-xl transition-all"
+              className="w-full h-12 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-base shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-[1.02] animate-in slide-in-from-bottom-4 duration-500 delay-400"
             >
-              {isLoading ? "Iniciando sesión..." : "Iniciar Sesión"}
-            </Button>
-
-            <div className="relative my-6">
-              <div className="absolute inset-0 flex items-center">
-                <div className="w-full border-t border-border" />
-              </div>
-              <div className="relative flex justify-center text-xs uppercase">
-                <span className="bg-card px-2 text-muted-foreground">o</span>
-              </div>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              className="w-full h-12 border-2 border-border hover:bg-muted/50 font-semibold text-foreground bg-transparent"
-            >
-              Iniciar sesión con otro método
+              {isLoading ? (
+                <span className="flex items-center gap-2">
+                  <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                  </svg>
+                  Iniciando sesión...
+                </span>
+              ) : (
+                "Iniciar Sesión"
+              )}
             </Button>
           </form>
+
+          {/* Footer */}
+          <div className="mt-8 text-center animate-in fade-in duration-500 delay-500">
+            <p className="text-xs text-muted-foreground">
+              Aseo Colombia - Distribuciones y Suministro
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              Sistema de Gestión v1.0
+            </p>
+          </div>
         </div>
       </div>
     </div>
