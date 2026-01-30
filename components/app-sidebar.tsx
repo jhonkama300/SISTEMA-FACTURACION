@@ -1,5 +1,7 @@
 "use client"
 
+import React from "react"
+
 import { useState } from "react"
 import Link from "next/link"
 import Image from "next/image"
@@ -44,7 +46,7 @@ const navItems = [
   { href: "/dashboard/configuracion", label: "Configuración", icon: Settings },
 ]
 
-export function AppSidebar() {
+export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) => void }) {
   const pathname = usePathname()
   const router = useRouter()
   const { theme, setTheme, resolvedTheme } = useTheme()
@@ -66,6 +68,13 @@ export function AppSidebar() {
   }
 
   const isExpanded = isHovered
+
+  // Notify parent about width changes
+  React.useEffect(() => {
+    if (onWidthChange) {
+      onWidthChange(isExpanded ? 256 : 80)
+    }
+  }, [isExpanded, onWidthChange])
 
   const NavigationContent = ({ isMobile = false }: { isMobile?: boolean }) => (
     <>
@@ -210,7 +219,7 @@ export function AppSidebar() {
       {/* Desktop Sidebar */}
       <aside
         className={cn(
-          "hidden lg:flex fixed left-0 top-0 bottom-0 z-20 bg-sidebar border-r border-sidebar-border flex-col transition-all duration-300 shadow-sm",
+          "hidden lg:flex fixed left-0 top-0 bottom-0 z-20 bg-sidebar border-r border-sidebar-border flex-col transition-all duration-300 shadow-lg backdrop-blur-xl",
           isExpanded ? "w-64" : "w-20",
         )}
         onMouseEnter={() => setIsHovered(true)}

@@ -1,8 +1,8 @@
 "use client"
 
 import React from "react"
-
 import { useState, useCallback } from "react"
+import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -50,7 +50,6 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  Package,
   Search,
   Edit,
   Trash2,
@@ -64,8 +63,7 @@ import {
   DollarSign,
   Eye,
   XCircle,
-  Tag,
-  Truck,
+  ExternalLink,
 } from "lucide-react"
 
 interface Producto {
@@ -80,101 +78,91 @@ interface Producto {
   descripcion: string
 }
 
-interface Categoria {
-  id: string
-  nombre: string
-  descripcion: string
-  color: string
-}
+// Categorías y proveedores se obtienen de la Gestión Comercial
+const categoriasDisponibles = [
+  { id: "CAT-001", nombre: "Electrónica" },
+  { id: "CAT-002", nombre: "Accesorios" },
+  { id: "CAT-003", nombre: "Almacenamiento" },
+  { id: "CAT-004", nombre: "Redes" },
+  { id: "CAT-005", nombre: "Limpieza" },
+  { id: "CAT-006", nombre: "Aseo" },
+]
 
-interface Proveedor {
-  id: string
-  nombre: string
-  contacto: string
-  telefono: string
-}
+const proveedoresDisponibles = [
+  { id: "PROV-001", nombre: "Tech Supplies Inc." },
+  { id: "PROV-002", nombre: "Office Depot" },
+  { id: "PROV-003", nombre: "Gaming World" },
+  { id: "PROV-004", nombre: "Network Solutions" },
+  { id: "PROV-005", nombre: "Aseo Colombia" },
+]
 
 const productosIniciales: Producto[] = [
   {
     id: "PRD-001",
-    nombre: "Laptop HP ProBook 450",
-    categoria: "Electrónica",
+    nombre: "Escoba DB Plus X5 Doc",
+    categoria: "Limpieza",
     stock: 45,
-    precio: 850.0,
+    precio: 353600,
     estado: "disponible",
-    proveedor: "Tech Supplies Inc.",
-    imagen: "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=400&h=400&fit=crop",
-    descripcion: "Laptop profesional con procesador Intel Core i5, 8GB RAM, 256GB SSD",
+    proveedor: "Aseo Colombia",
+    imagen: "https://images.unsplash.com/photo-1563453392212-326f5e854473?w=400&h=400&fit=crop",
+    descripcion: "Escoba de alta calidad para limpieza profunda",
   },
   {
     id: "PRD-002",
-    nombre: "Mouse Logitech MX Master",
-    categoria: "Accesorios",
+    nombre: "Escoba DB Colombia X5 Doc",
+    categoria: "Limpieza",
     stock: 8,
-    precio: 99.99,
+    precio: 353600,
     estado: "bajo",
-    proveedor: "Office Depot",
-    imagen: "https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?w=400&h=400&fit=crop",
-    descripcion: "Mouse ergonómico inalámbrico con múltiples botones programables",
+    proveedor: "Aseo Colombia",
+    imagen: "https://images.unsplash.com/photo-1563453392212-326f5e854473?w=400&h=400&fit=crop",
+    descripcion: "Escoba diseño Colombia para limpieza eficiente",
   },
   {
     id: "PRD-003",
-    nombre: "Monitor Dell 27 Pulgadas",
-    categoria: "Electrónica",
+    nombre: "Coca Algodón 160 Color Promoción X 13 Und",
+    categoria: "Limpieza",
     stock: 23,
-    precio: 320.0,
+    precio: 90000,
     estado: "disponible",
-    proveedor: "Tech Supplies Inc.",
-    imagen: "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?w=400&h=400&fit=crop",
-    descripcion: "Monitor IPS Full HD con alta fidelidad de color",
+    proveedor: "Aseo Colombia",
+    imagen: "https://images.unsplash.com/photo-1585421514284-efb74c2b69ba?w=400&h=400&fit=crop",
+    descripcion: "Pack de 13 unidades de coca de algodón",
   },
   {
     id: "PRD-004",
-    nombre: "Teclado Mecánico RGB",
-    categoria: "Accesorios",
+    nombre: "Trapero Industrial",
+    categoria: "Limpieza",
     stock: 0,
-    precio: 120.0,
+    precio: 120000,
     estado: "agotado",
-    proveedor: "Gaming World",
-    imagen: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=400&h=400&fit=crop",
-    descripcion: "Teclado mecánico con switches Cherry MX e iluminación RGB",
+    proveedor: "Aseo Colombia",
+    imagen: "https://images.unsplash.com/photo-1558317374-067fb5f30001?w=400&h=400&fit=crop",
+    descripcion: "Trapero para uso industrial de alta resistencia",
   },
   {
     id: "PRD-005",
-    nombre: "Webcam Logitech C920",
-    categoria: "Accesorios",
+    nombre: "Detergente Líquido 5L",
+    categoria: "Aseo",
     stock: 67,
-    precio: 79.99,
+    precio: 45000,
     estado: "disponible",
-    proveedor: "Office Depot",
-    imagen: "https://images.unsplash.com/photo-1589739900243-c64c6b8d5c86?w=400&h=400&fit=crop",
-    descripcion: "Webcam Full HD 1080p con micrófono integrado",
+    proveedor: "Aseo Colombia",
+    imagen: "https://images.unsplash.com/photo-1585421514284-efb74c2b69ba?w=400&h=400&fit=crop",
+    descripcion: "Detergente líquido concentrado para múltiples usos",
   },
   {
     id: "PRD-006",
-    nombre: "Disco SSD Samsung 1TB",
-    categoria: "Almacenamiento",
+    nombre: "Guantes de Látex Caja x100",
+    categoria: "Aseo",
     stock: 5,
-    precio: 110.0,
+    precio: 35000,
     estado: "bajo",
-    proveedor: "Tech Supplies Inc.",
-    imagen: "https://images.unsplash.com/photo-1531492746076-161ca9bcad58?w=400&h=400&fit=crop",
-    descripcion: "SSD NVMe con velocidades de lectura hasta 3500MB/s",
+    proveedor: "Aseo Colombia",
+    imagen: "https://images.unsplash.com/photo-1584744982491-665216d95f8b?w=400&h=400&fit=crop",
+    descripcion: "Caja de 100 guantes de látex desechables",
   },
-]
-
-const categoriasIniciales: Categoria[] = [
-  { id: "CAT-001", nombre: "Electrónica", descripcion: "Dispositivos electrónicos", color: "bg-blue-500" },
-  { id: "CAT-002", nombre: "Accesorios", descripcion: "Accesorios de computación", color: "bg-green-500" },
-  { id: "CAT-003", nombre: "Almacenamiento", descripcion: "Discos y memorias", color: "bg-purple-500" },
-  { id: "CAT-004", nombre: "Redes", descripcion: "Equipos de red", color: "bg-orange-500" },
-]
-
-const proveedoresIniciales: Proveedor[] = [
-  { id: "PROV-001", nombre: "Tech Supplies Inc.", contacto: "Juan García", telefono: "+1 555-0123" },
-  { id: "PROV-002", nombre: "Office Depot", contacto: "María López", telefono: "+1 555-0456" },
-  { id: "PROV-003", nombre: "Gaming World", contacto: "Carlos Ruiz", telefono: "+1 555-0789" },
-  { id: "PROV-004", nombre: "Network Solutions", contacto: "Ana Martínez", telefono: "+1 555-0321" },
 ]
 
 function TrendLine({ color, trend }: { color: string; trend: "up" | "down" | "stable" }) {
@@ -215,50 +203,43 @@ function getEstadoBadge(estado: string, stock: number) {
 
 export default function InventarioPage() {
   const [productos, setProductos] = useState<Producto[]>(productosIniciales)
-  const [categorias, setCategorias] = useState<Categoria[]>(categoriasIniciales)
-  const [proveedores, setProveedores] = useState<Proveedor[]>(proveedoresIniciales)
   const [searchTerm, setSearchTerm] = useState("")
+  const [filterCategoria, setFilterCategoria] = useState("all")
+  const [filterEstado, setFilterEstado] = useState("all")
   
   // Dialog states
   const [addDialogOpen, setAddDialogOpen] = useState(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [imageModalOpen, setImageModalOpen] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [addCategoryDialogOpen, setAddCategoryDialogOpen] = useState(false)
-  const [addProviderDialogOpen, setAddProviderDialogOpen] = useState(false)
   
   const [selectedProduct, setSelectedProduct] = useState<Producto | null>(null)
   const [images, setImages] = useState<string[]>([])
   
-  // Form fields as individual states to prevent focus loss
+  // Form fields
   const [formNombre, setFormNombre] = useState("")
   const [formCategoria, setFormCategoria] = useState("")
   const [formDescripcion, setFormDescripcion] = useState("")
   const [formStock, setFormStock] = useState("")
   const [formPrecio, setFormPrecio] = useState("")
   const [formProveedor, setFormProveedor] = useState("")
-  
-  // Category form
-  const [catNombre, setCatNombre] = useState("")
-  const [catDescripcion, setCatDescripcion] = useState("")
-  const [catColor, setCatColor] = useState("bg-blue-500")
-  
-  // Provider form
-  const [provNombre, setProvNombre] = useState("")
-  const [provContacto, setProvContacto] = useState("")
-  const [provTelefono, setProvTelefono] = useState("")
 
   const totalValue = productos.reduce((sum, p) => sum + p.precio * p.stock, 0)
   const disponibles = productos.filter((p) => p.stock > 10).length
   const stockBajo = productos.filter((p) => p.stock > 0 && p.stock <= 10).length
   const agotados = productos.filter((p) => p.stock === 0).length
 
-  const filteredProducts = productos.filter(
-    (p) =>
+  const filteredProducts = productos.filter((p) => {
+    const matchesSearch = 
       p.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
       p.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
       p.categoria.toLowerCase().includes(searchTerm.toLowerCase())
-  )
+    
+    const matchesCategoria = filterCategoria === "all" || p.categoria === filterCategoria
+    const matchesEstado = filterEstado === "all" || p.estado === filterEstado
+    
+    return matchesSearch && matchesCategoria && matchesEstado
+  })
 
   const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
@@ -291,18 +272,6 @@ export default function InventarioPage() {
     setFormPrecio("")
     setFormProveedor("")
     setImages([])
-  }, [])
-
-  const resetCategoryForm = useCallback(() => {
-    setCatNombre("")
-    setCatDescripcion("")
-    setCatColor("bg-blue-500")
-  }, [])
-
-  const resetProviderForm = useCallback(() => {
-    setProvNombre("")
-    setProvContacto("")
-    setProvTelefono("")
   }, [])
 
   const handleAddProduct = useCallback((e: React.FormEvent) => {
@@ -374,77 +343,37 @@ export default function InventarioPage() {
     setSelectedProduct(null)
   }, [selectedProduct])
 
-  const handleAddCategory = useCallback((e: React.FormEvent) => {
-    e.preventDefault()
-    const newCategory: Categoria = {
-      id: generateId("CAT", categorias),
-      nombre: catNombre,
-      descripcion: catDescripcion,
-      color: catColor,
-    }
-    setCategorias((prev) => [...prev, newCategory])
-    setAddCategoryDialogOpen(false)
-    resetCategoryForm()
-  }, [catNombre, catDescripcion, catColor, categorias, generateId, resetCategoryForm])
-
-  const handleAddProvider = useCallback((e: React.FormEvent) => {
-    e.preventDefault()
-    const newProvider: Proveedor = {
-      id: generateId("PROV", proveedores),
-      nombre: provNombre,
-      contacto: provContacto,
-      telefono: provTelefono,
-    }
-    setProveedores((prev) => [...prev, newProvider])
-    setAddProviderDialogOpen(false)
-    resetProviderForm()
-  }, [provNombre, provContacto, provTelefono, proveedores, generateId, resetProviderForm])
-
-  const deleteCategory = useCallback((id: string) => {
-    setCategorias((prev) => prev.filter((c) => c.id !== id))
-  }, [])
-
-  const deleteProvider = useCallback((id: string) => {
-    setProveedores((prev) => prev.filter((p) => p.id !== id))
-  }, [])
-
   return (
-    <div className="space-y-6">
-      {/* Search Bar */}
-      <div className="flex justify-center">
-        <div className="relative w-full max-w-lg">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
-          <Input
-            type="text"
-            placeholder="Buscar productos..."
-            className="pl-12 pr-4 h-12 rounded-full bg-card border-border shadow-sm"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </div>
-      </div>
-
+    <div className="space-y-6 animate-fade-in">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold text-foreground mb-1 text-balance">Gestión de Inventario</h1>
           <p className="text-muted-foreground text-pretty">Controla tu stock, productos y niveles de inventario.</p>
         </div>
-        <Button 
-          className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg"
-          onClick={() => {
-            resetProductForm()
-            setAddDialogOpen(true)
-          }}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          Agregar Producto
-        </Button>
+        <div className="flex items-center gap-2">
+          <Link href="/dashboard/categorias-proveedores">
+            <Button variant="outline" className="bg-transparent">
+              <ExternalLink className="mr-2 h-4 w-4" />
+              Gestionar Categorías y Proveedores
+            </Button>
+          </Link>
+          <Button 
+            className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg hover-lift"
+            onClick={() => {
+              resetProductForm()
+              setAddDialogOpen(true)
+            }}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            Agregar Producto
+          </Button>
+        </div>
       </div>
 
       {/* Stats Grid */}
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <Card className="bg-card border-border shadow-sm hover:shadow-md transition-shadow">
+        <Card className="bg-card border-border shadow-sm card-hover animate-slide-up">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Valor Total</CardTitle>
             <DollarSign className="h-5 w-5 text-blue-500" />
@@ -453,7 +382,7 @@ export default function InventarioPage() {
             <div className="flex items-end justify-between">
               <div>
                 <div className="text-2xl md:text-3xl font-bold text-foreground">
-                  ${totalValue.toLocaleString("en-US", { minimumFractionDigits: 0 })}
+                  ${totalValue.toLocaleString("es-CO", { minimumFractionDigits: 0 })}
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">{productos.length} productos</p>
               </div>
@@ -462,7 +391,7 @@ export default function InventarioPage() {
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm hover:shadow-md transition-shadow">
+        <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-100">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Disponibles</CardTitle>
             <CheckCircle2 className="h-5 w-5 text-emerald-500" />
@@ -480,7 +409,7 @@ export default function InventarioPage() {
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm hover:shadow-md transition-shadow">
+        <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-200">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Stock Bajo</CardTitle>
             <AlertTriangle className="h-5 w-5 text-amber-500" />
@@ -496,7 +425,7 @@ export default function InventarioPage() {
           </CardContent>
         </Card>
 
-        <Card className="bg-card border-border shadow-sm hover:shadow-md transition-shadow">
+        <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-300">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">Agotados</CardTitle>
             <XCircle className="h-5 w-5 text-red-500" />
@@ -513,183 +442,121 @@ export default function InventarioPage() {
         </Card>
       </div>
 
-      {/* Categories and Providers Banner */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Categories Section */}
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div className="flex items-center gap-2">
-              <Tag className="h-5 w-5 text-primary" />
-              <CardTitle className="text-lg font-semibold">Categorías</CardTitle>
+      {/* Search and Filters */}
+      <Card className="bg-card border-border shadow-sm animate-slide-up delay-150">
+        <CardContent className="p-4">
+          <div className="flex flex-col md:flex-row gap-4">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                type="text"
+                placeholder="Buscar por nombre, código o categoría..."
+                className="pl-10 bg-background"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="bg-transparent"
-              onClick={() => {
-                resetCategoryForm()
-                setAddCategoryDialogOpen(true)
-              }}
-            >
-              <Plus className="h-4 w-4 mr-1" />
-              Nueva
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {categorias.map((cat) => (
-                <div
-                  key={cat.id}
-                  className="flex items-center justify-between p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-3 h-3 rounded-full ${cat.color}`} />
-                    <div>
-                      <p className="font-medium text-foreground text-sm">{cat.nombre}</p>
-                      <p className="text-xs text-muted-foreground">{cat.descripcion}</p>
-                    </div>
-                  </div>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
-                    onClick={() => deleteCategory(cat.id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Providers Section */}
-        <Card className="bg-card border-border shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-3">
-            <div className="flex items-center gap-2">
-              <Truck className="h-5 w-5 text-primary" />
-              <CardTitle className="text-lg font-semibold">Proveedores</CardTitle>
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="bg-transparent"
-              onClick={() => {
-                resetProviderForm()
-                setAddProviderDialogOpen(true)
-              }}
-            >
-              <Plus className="h-4 w-4 mr-1" />
-              Nuevo
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {proveedores.map((prov) => (
-                <div
-                  key={prov.id}
-                  className="flex items-center justify-between p-3 rounded-lg bg-muted/50 hover:bg-muted transition-colors group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                      <Truck className="h-5 w-5 text-primary" />
-                    </div>
-                    <div>
-                      <p className="font-medium text-foreground text-sm">{prov.nombre}</p>
-                      <p className="text-xs text-muted-foreground">{prov.contacto} • {prov.telefono}</p>
-                    </div>
-                  </div>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
-                    onClick={() => deleteProvider(prov.id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+            <Select value={filterCategoria} onValueChange={setFilterCategoria}>
+              <SelectTrigger className="w-full md:w-48">
+                <SelectValue placeholder="Categoría" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas las categorías</SelectItem>
+                {categoriasDisponibles.map((cat) => (
+                  <SelectItem key={cat.id} value={cat.nombre}>
+                    {cat.nombre}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={filterEstado} onValueChange={setFilterEstado}>
+              <SelectTrigger className="w-full md:w-40">
+                <SelectValue placeholder="Estado" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="disponible">Disponible</SelectItem>
+                <SelectItem value="bajo">Stock Bajo</SelectItem>
+                <SelectItem value="agotado">Agotado</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Products Table */}
-      <Card className="border-border shadow-sm">
-        <CardHeader>
-          <CardTitle className="text-xl font-semibold">Catálogo de Productos</CardTitle>
+      <Card className="bg-card border-border shadow-sm animate-slide-up delay-200">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-lg font-semibold">Lista de Productos</CardTitle>
+            <Badge variant="secondary" className="font-normal">
+              {filteredProducts.length} productos encontrados
+            </Badge>
+          </div>
         </CardHeader>
-        <CardContent>
-          <div className="rounded-xl border border-border overflow-hidden">
+        <CardContent className="p-0">
+          <div className="overflow-x-auto">
             <Table>
               <TableHeader>
-                <TableRow className="bg-muted/50 hover:bg-muted/50">
-                  <TableHead className="font-semibold">Imagen</TableHead>
-                  <TableHead className="font-semibold">Código</TableHead>
+                <TableRow className="bg-muted/50">
                   <TableHead className="font-semibold">Producto</TableHead>
-                  <TableHead className="font-semibold hidden md:table-cell">Categoría</TableHead>
-                  <TableHead className="font-semibold">Stock</TableHead>
-                  <TableHead className="font-semibold">Precio</TableHead>
-                  <TableHead className="font-semibold hidden lg:table-cell">Estado</TableHead>
-                  <TableHead className="font-semibold hidden xl:table-cell">Proveedor</TableHead>
-                  <TableHead className="font-semibold text-right">Acciones</TableHead>
+                  <TableHead className="font-semibold">Categoría</TableHead>
+                  <TableHead className="font-semibold">Proveedor</TableHead>
+                  <TableHead className="font-semibold text-center">Stock</TableHead>
+                  <TableHead className="font-semibold text-right">Precio</TableHead>
+                  <TableHead className="font-semibold text-center">Estado</TableHead>
+                  <TableHead className="font-semibold text-center">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredProducts.map((producto) => (
-                  <TableRow key={producto.id} className="hover:bg-muted/30">
+                {filteredProducts.map((producto, index) => (
+                  <TableRow 
+                    key={producto.id} 
+                    className="hover:bg-muted/50 transition-colors"
+                    style={{ animationDelay: `${index * 50}ms` }}
+                  >
                     <TableCell>
-                      <button
-                        type="button"
-                        onClick={() => openImageModal(producto)}
-                        className="block w-12 h-12 rounded-lg overflow-hidden bg-muted cursor-pointer hover:ring-2 hover:ring-primary transition-all"
-                      >
-                        <img
-                          src={producto.imagen || "/placeholder.svg"}
-                          alt={producto.nombre}
-                          className="w-full h-full object-cover"
-                        />
-                      </button>
-                    </TableCell>
-                    <TableCell className="font-mono text-sm text-muted-foreground">{producto.id}</TableCell>
-                    <TableCell>
-                      <div>
-                        <p className="font-medium text-foreground">{producto.nombre}</p>
-                        <p className="text-xs text-muted-foreground md:hidden">{producto.categoria}</p>
+                      <div className="flex items-center gap-3">
+                        <div 
+                          className="relative w-12 h-12 rounded-lg overflow-hidden bg-muted cursor-pointer hover:opacity-80 transition-opacity"
+                          onClick={() => openImageModal(producto)}
+                        >
+                          <img
+                            src={producto.imagen || "/placeholder.svg"}
+                            alt={producto.nombre}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div>
+                          <p className="font-medium text-foreground">{producto.nombre}</p>
+                          <p className="text-xs text-muted-foreground">{producto.id}</p>
+                        </div>
                       </div>
                     </TableCell>
-                    <TableCell className="text-muted-foreground hidden md:table-cell">{producto.categoria}</TableCell>
                     <TableCell>
-                      <span
-                        className={`font-semibold ${
-                          producto.stock === 0
-                            ? "text-red-600 dark:text-red-400"
-                            : producto.stock < 10
-                              ? "text-amber-600 dark:text-amber-400"
-                              : "text-emerald-600 dark:text-emerald-400"
-                        }`}
-                      >
-                        {producto.stock}
-                      </span>
+                      <Badge variant="outline" className="font-normal">
+                        {producto.categoria}
+                      </Badge>
                     </TableCell>
-                    <TableCell className="font-medium">${producto.precio.toFixed(2)}</TableCell>
-                    <TableCell className="hidden lg:table-cell">{getEstadoBadge(producto.estado, producto.stock)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground hidden xl:table-cell">{producto.proveedor}</TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-muted-foreground">{producto.proveedor}</TableCell>
+                    <TableCell className="text-center font-medium">{producto.stock}</TableCell>
+                    <TableCell className="text-right font-medium">
+                      ${producto.precio.toLocaleString("es-CO")}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {getEstadoBadge(producto.estado, producto.stock)}
+                    </TableCell>
+                    <TableCell className="text-center">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="rounded-full bg-primary/10 hover:bg-primary/20"
-                          >
-                            <MoreHorizontal className="h-4 w-4 text-primary" />
+                          <Button variant="ghost" size="icon" className="h-8 w-8">
+                            <MoreHorizontal className="h-4 w-4" />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
+                        <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={() => openImageModal(producto)}>
                             <Eye className="mr-2 h-4 w-4" />
-                            Ver Imagen
+                            Ver Detalles
                           </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => openEditDialog(producto)}>
                             <Edit className="mr-2 h-4 w-4" />
@@ -697,7 +564,7 @@ export default function InventarioPage() {
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
-                            className="text-red-600 dark:text-red-400 focus:text-red-600"
+                            className="text-destructive focus:text-destructive"
                             onClick={() => openDeleteDialog(producto)}
                           >
                             <Trash2 className="mr-2 h-4 w-4" />
@@ -710,11 +577,8 @@ export default function InventarioPage() {
                 ))}
                 {filteredProducts.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9} className="h-32 text-center">
-                      <div className="flex flex-col items-center justify-center text-muted-foreground">
-                        <Package className="h-10 w-10 mb-2 opacity-50" />
-                        <p>No se encontraron productos</p>
-                      </div>
+                    <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
+                      No se encontraron productos
                     </TableCell>
                   </TableRow>
                 )}
@@ -729,150 +593,153 @@ export default function InventarioPage() {
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Agregar Nuevo Producto</DialogTitle>
-            <DialogDescription>Complete los datos del producto incluyendo imagen</DialogDescription>
+            <DialogDescription>
+              Completa la información del producto. Las categorías y proveedores se gestionan en{" "}
+              <Link href="/dashboard/categorias-proveedores" className="text-primary hover:underline">
+                Gestión Comercial
+              </Link>.
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAddProduct}>
             <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="add-nombre">Nombre del Producto</Label>
+                  <Label htmlFor="nombre">Nombre del Producto *</Label>
                   <Input
-                    id="add-nombre"
-                    placeholder="Ej: Laptop HP ProBook"
+                    id="nombre"
                     value={formNombre}
                     onChange={(e) => setFormNombre(e.target.value)}
+                    placeholder="Ej: Escoba Industrial"
                     required
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="add-categoria">Categoría</Label>
-                  <Select value={formCategoria} onValueChange={setFormCategoria}>
-                    <SelectTrigger id="add-categoria">
-                      <SelectValue placeholder="Seleccione categoría" />
+                  <Label htmlFor="categoria">Categoría *</Label>
+                  <Select value={formCategoria} onValueChange={setFormCategoria} required>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccionar categoría" />
                     </SelectTrigger>
                     <SelectContent>
-                      {categorias.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.nombre}>{cat.nombre}</SelectItem>
+                      {categoriasDisponibles.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.nombre}>
+                          {cat.nombre}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="add-proveedor">Proveedor</Label>
-                  <Select value={formProveedor} onValueChange={setFormProveedor}>
-                    <SelectTrigger id="add-proveedor">
-                      <SelectValue placeholder="Seleccione proveedor" />
+                  <Label htmlFor="proveedor">Proveedor *</Label>
+                  <Select value={formProveedor} onValueChange={setFormProveedor} required>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccionar proveedor" />
                     </SelectTrigger>
                     <SelectContent>
-                      {proveedores.map((prov) => (
-                        <SelectItem key={prov.id} value={prov.nombre}>{prov.nombre}</SelectItem>
+                      {proveedoresDisponibles.map((prov) => (
+                        <SelectItem key={prov.id} value={prov.nombre}>
+                          {prov.nombre}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="add-stock">Stock</Label>
-                    <Input
-                      id="add-stock"
-                      type="number"
-                      placeholder="0"
-                      min="0"
-                      value={formStock}
-                      onChange={(e) => setFormStock(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="add-precio">Precio ($)</Label>
-                    <Input
-                      id="add-precio"
-                      type="number"
-                      placeholder="0.00"
-                      min="0"
-                      step="0.01"
-                      value={formPrecio}
-                      onChange={(e) => setFormPrecio(e.target.value)}
-                      required
-                    />
-                  </div>
+                <div className="space-y-2">
+                  <Label htmlFor="stock">Stock Inicial *</Label>
+                  <Input
+                    id="stock"
+                    type="number"
+                    min="0"
+                    value={formStock}
+                    onChange={(e) => setFormStock(e.target.value)}
+                    placeholder="0"
+                    required
+                  />
                 </div>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="add-descripcion">Descripción</Label>
+                <Label htmlFor="precio">Precio Unitario *</Label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
+                  <Input
+                    id="precio"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formPrecio}
+                    onChange={(e) => setFormPrecio(e.target.value)}
+                    className="pl-8"
+                    placeholder="0.00"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="descripcion">Descripción</Label>
                 <Textarea
-                  id="add-descripcion"
-                  placeholder="Descripción detallada del producto..."
-                  className="min-h-[80px]"
+                  id="descripcion"
                   value={formDescripcion}
                   onChange={(e) => setFormDescripcion(e.target.value)}
+                  placeholder="Descripción del producto..."
+                  rows={3}
                 />
               </div>
 
               <div className="space-y-2">
                 <Label>Imagen del Producto</Label>
-                <div className="border-2 border-dashed border-border rounded-xl p-6 bg-muted/30 hover:bg-muted/50 transition-colors">
-                  <div className="flex flex-col items-center justify-center gap-3">
-                    <div className="p-4 rounded-full bg-primary/10">
-                      <ImageIcon className="h-8 w-8 text-primary" />
-                    </div>
-                    <div className="text-center">
-                      <p className="text-sm font-medium text-foreground">Arrastre imágenes aquí</p>
-                      <p className="text-xs text-muted-foreground mt-1">PNG, JPG, WEBP hasta 5MB</p>
-                    </div>
-                    <Input
-                      id="add-image-upload"
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={handleImageUpload}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="bg-transparent"
-                      onClick={() => document.getElementById("add-image-upload")?.click()}
-                    >
-                      <Upload className="mr-2 h-4 w-4" />
-                      Seleccionar Imagen
-                    </Button>
-                  </div>
-
-                  {images.length > 0 && (
-                    <div className="grid grid-cols-3 md:grid-cols-4 gap-3 mt-4">
-                      {images.map((image, index) => (
-                        <div key={index} className="relative group aspect-square">
-                          <img
-                            src={image || "/placeholder.svg"}
-                            alt={`Producto ${index + 1}`}
-                            className="w-full h-full object-cover rounded-lg border"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removeImage(index)}
-                            className="absolute -top-2 -right-2 p-1.5 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-lg"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageUpload}
+                    className="hidden"
+                    id="image-upload"
+                  />
+                  <label htmlFor="image-upload" className="cursor-pointer">
+                    {images.length > 0 ? (
+                      <div className="relative inline-block">
+                        <img
+                          src={images[0] || "/placeholder.svg"}
+                          alt="Preview"
+                          className="w-32 h-32 object-cover rounded-lg mx-auto"
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="destructive"
+                          className="absolute -top-2 -right-2 h-6 w-6"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            removeImage(0)
+                          }}
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-2">
+                        <Upload className="h-10 w-10 text-muted-foreground" />
+                        <p className="text-sm text-muted-foreground">
+                          Haz clic o arrastra una imagen
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          PNG, JPG hasta 5MB
+                        </p>
+                      </div>
+                    )}
+                  </label>
                 </div>
               </div>
             </div>
-
-            <DialogFooter className="gap-2">
+            <DialogFooter>
               <Button type="button" variant="outline" className="bg-transparent" onClick={() => setAddDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" className="bg-primary hover:bg-primary/90">
+              <Button type="submit" disabled={!formNombre || !formCategoria || !formStock || !formPrecio || !formProveedor}>
                 Agregar Producto
               </Button>
             </DialogFooter>
@@ -885,76 +752,82 @@ export default function InventarioPage() {
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Editar Producto</DialogTitle>
-            <DialogDescription>Modifique los datos del producto</DialogDescription>
+            <DialogDescription>
+              Modifica la información del producto.
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleEditProduct}>
             <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="edit-nombre">Nombre del Producto</Label>
+                  <Label htmlFor="edit-nombre">Nombre del Producto *</Label>
                   <Input
                     id="edit-nombre"
-                    placeholder="Ej: Laptop HP ProBook"
                     value={formNombre}
                     onChange={(e) => setFormNombre(e.target.value)}
                     required
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="edit-categoria">Categoría</Label>
-                  <Select value={formCategoria} onValueChange={setFormCategoria}>
-                    <SelectTrigger id="edit-categoria">
-                      <SelectValue placeholder="Seleccione categoría" />
+                  <Label htmlFor="edit-categoria">Categoría *</Label>
+                  <Select value={formCategoria} onValueChange={setFormCategoria} required>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccionar categoría" />
                     </SelectTrigger>
                     <SelectContent>
-                      {categorias.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.nombre}>{cat.nombre}</SelectItem>
+                      {categoriasDisponibles.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.nombre}>
+                          {cat.nombre}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              
+              <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
-                  <Label htmlFor="edit-proveedor">Proveedor</Label>
-                  <Select value={formProveedor} onValueChange={setFormProveedor}>
-                    <SelectTrigger id="edit-proveedor">
-                      <SelectValue placeholder="Seleccione proveedor" />
+                  <Label htmlFor="edit-proveedor">Proveedor *</Label>
+                  <Select value={formProveedor} onValueChange={setFormProveedor} required>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccionar proveedor" />
                     </SelectTrigger>
                     <SelectContent>
-                      {proveedores.map((prov) => (
-                        <SelectItem key={prov.id} value={prov.nombre}>{prov.nombre}</SelectItem>
+                      {proveedoresDisponibles.map((prov) => (
+                        <SelectItem key={prov.id} value={prov.nombre}>
+                          {prov.nombre}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-stock">Stock</Label>
-                    <Input
-                      id="edit-stock"
-                      type="number"
-                      placeholder="0"
-                      min="0"
-                      value={formStock}
-                      onChange={(e) => setFormStock(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-precio">Precio ($)</Label>
-                    <Input
-                      id="edit-precio"
-                      type="number"
-                      placeholder="0.00"
-                      min="0"
-                      step="0.01"
-                      value={formPrecio}
-                      onChange={(e) => setFormPrecio(e.target.value)}
-                      required
-                    />
-                  </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-stock">Stock *</Label>
+                  <Input
+                    id="edit-stock"
+                    type="number"
+                    min="0"
+                    value={formStock}
+                    onChange={(e) => setFormStock(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="edit-precio">Precio Unitario *</Label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
+                  <Input
+                    id="edit-precio"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={formPrecio}
+                    onChange={(e) => setFormPrecio(e.target.value)}
+                    className="pl-8"
+                    required
+                  />
                 </div>
               </div>
 
@@ -962,73 +835,60 @@ export default function InventarioPage() {
                 <Label htmlFor="edit-descripcion">Descripción</Label>
                 <Textarea
                   id="edit-descripcion"
-                  placeholder="Descripción detallada del producto..."
-                  className="min-h-[80px]"
                   value={formDescripcion}
                   onChange={(e) => setFormDescripcion(e.target.value)}
+                  rows={3}
                 />
               </div>
 
               <div className="space-y-2">
                 <Label>Imagen del Producto</Label>
-                <div className="border-2 border-dashed border-border rounded-xl p-6 bg-muted/30 hover:bg-muted/50 transition-colors">
-                  <div className="flex flex-col items-center justify-center gap-3">
-                    <div className="p-4 rounded-full bg-primary/10">
-                      <ImageIcon className="h-8 w-8 text-primary" />
-                    </div>
-                    <div className="text-center">
-                      <p className="text-sm font-medium text-foreground">Arrastre imágenes aquí</p>
-                      <p className="text-xs text-muted-foreground mt-1">PNG, JPG, WEBP hasta 5MB</p>
-                    </div>
-                    <Input
-                      id="edit-image-upload"
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={handleImageUpload}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="bg-transparent"
-                      onClick={() => document.getElementById("edit-image-upload")?.click()}
-                    >
-                      <Upload className="mr-2 h-4 w-4" />
-                      Seleccionar Imagen
-                    </Button>
-                  </div>
-
-                  {images.length > 0 && (
-                    <div className="grid grid-cols-3 md:grid-cols-4 gap-3 mt-4">
-                      {images.map((image, index) => (
-                        <div key={index} className="relative group aspect-square">
-                          <img
-                            src={image || "/placeholder.svg"}
-                            alt={`Producto ${index + 1}`}
-                            className="w-full h-full object-cover rounded-lg border"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => removeImage(index)}
-                            className="absolute -top-2 -right-2 p-1.5 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-lg"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageUpload}
+                    className="hidden"
+                    id="edit-image-upload"
+                  />
+                  <label htmlFor="edit-image-upload" className="cursor-pointer">
+                    {images.length > 0 ? (
+                      <div className="relative inline-block">
+                        <img
+                          src={images[0] || "/placeholder.svg"}
+                          alt="Preview"
+                          className="w-32 h-32 object-cover rounded-lg mx-auto"
+                        />
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="destructive"
+                          className="absolute -top-2 -right-2 h-6 w-6"
+                          onClick={(e) => {
+                            e.preventDefault()
+                            removeImage(0)
+                          }}
+                        >
+                          <X className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center gap-2">
+                        <ImageIcon className="h-10 w-10 text-muted-foreground" />
+                        <p className="text-sm text-muted-foreground">
+                          Haz clic para cambiar imagen
+                        </p>
+                      </div>
+                    )}
+                  </label>
                 </div>
               </div>
             </div>
-
-            <DialogFooter className="gap-2">
+            <DialogFooter>
               <Button type="button" variant="outline" className="bg-transparent" onClick={() => setEditDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" className="bg-primary hover:bg-primary/90">
+              <Button type="submit">
                 Guardar Cambios
               </Button>
             </DialogFooter>
@@ -1036,38 +896,43 @@ export default function InventarioPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Image Modal */}
+      {/* View Product Image Modal */}
       <Dialog open={imageModalOpen} onOpenChange={setImageModalOpen}>
-        <DialogContent className="max-w-3xl p-0 overflow-hidden">
-          <div className="relative">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="absolute top-2 right-2 z-10 bg-background/80 hover:bg-background rounded-full"
-              onClick={() => setImageModalOpen(false)}
-            >
-              <X className="h-5 w-5" />
-            </Button>
-            {selectedProduct && (
-              <div className="flex flex-col">
-                <div className="aspect-square max-h-[60vh] w-full bg-muted">
-                  <img
-                    src={selectedProduct.imagen || "/placeholder.svg"}
-                    alt={selectedProduct.nombre}
-                    className="w-full h-full object-contain"
-                  />
-                </div>
-                <div className="p-6 bg-card">
-                  <h3 className="text-xl font-bold text-foreground">{selectedProduct.nombre}</h3>
-                  <p className="text-muted-foreground mt-1">{selectedProduct.descripcion}</p>
-                  <div className="flex items-center gap-4 mt-4">
-                    <Badge variant="outline" className="text-sm">{selectedProduct.categoria}</Badge>
-                    <span className="font-bold text-lg text-primary">${selectedProduct.precio.toFixed(2)}</span>
-                    {getEstadoBadge(selectedProduct.estado, selectedProduct.stock)}
-                  </div>
-                </div>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{selectedProduct?.nombre}</DialogTitle>
+            <DialogDescription>{selectedProduct?.id}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="aspect-square rounded-lg overflow-hidden bg-muted">
+              <img
+                src={selectedProduct?.imagen || "/placeholder.svg"}
+                alt={selectedProduct?.nombre}
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-4 text-sm">
+              <div>
+                <p className="text-muted-foreground">Categoría</p>
+                <p className="font-medium">{selectedProduct?.categoria}</p>
               </div>
-            )}
+              <div>
+                <p className="text-muted-foreground">Proveedor</p>
+                <p className="font-medium">{selectedProduct?.proveedor}</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Stock</p>
+                <p className="font-medium">{selectedProduct?.stock} unidades</p>
+              </div>
+              <div>
+                <p className="text-muted-foreground">Precio</p>
+                <p className="font-medium">${selectedProduct?.precio.toLocaleString("es-CO")}</p>
+              </div>
+            </div>
+            <div>
+              <p className="text-muted-foreground text-sm">Descripción</p>
+              <p className="text-sm">{selectedProduct?.descripcion || "Sin descripción"}</p>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
@@ -1078,121 +943,21 @@ export default function InventarioPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Eliminar Producto</AlertDialogTitle>
             <AlertDialogDescription>
-              ¿Estás seguro de que deseas eliminar "{selectedProduct?.nombre}"? Esta acción no se puede deshacer.
+              ¿Estás seguro de que deseas eliminar <strong>{selectedProduct?.nombre}</strong>? 
+              Esta acción no se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+            <AlertDialogAction
+              onClick={handleDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
               Eliminar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* Add Category Dialog */}
-      <Dialog open={addCategoryDialogOpen} onOpenChange={setAddCategoryDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Nueva Categoría</DialogTitle>
-            <DialogDescription>Agregue una nueva categoría de productos</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleAddCategory}>
-            <div className="grid gap-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="cat-nombre">Nombre</Label>
-                <Input
-                  id="cat-nombre"
-                  placeholder="Ej: Electrónica"
-                  value={catNombre}
-                  onChange={(e) => setCatNombre(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="cat-descripcion">Descripción</Label>
-                <Input
-                  id="cat-descripcion"
-                  placeholder="Descripción de la categoría"
-                  value={catDescripcion}
-                  onChange={(e) => setCatDescripcion(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Color</Label>
-                <div className="flex gap-2">
-                  {["bg-blue-500", "bg-green-500", "bg-purple-500", "bg-orange-500", "bg-red-500", "bg-pink-500"].map((color) => (
-                    <button
-                      key={color}
-                      type="button"
-                      className={`w-8 h-8 rounded-full ${color} ${catColor === color ? "ring-2 ring-offset-2 ring-primary" : ""}`}
-                      onClick={() => setCatColor(color)}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-            <DialogFooter className="gap-2">
-              <Button type="button" variant="outline" className="bg-transparent" onClick={() => setAddCategoryDialogOpen(false)}>
-                Cancelar
-              </Button>
-              <Button type="submit" className="bg-primary hover:bg-primary/90">
-                Agregar Categoría
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Add Provider Dialog */}
-      <Dialog open={addProviderDialogOpen} onOpenChange={setAddProviderDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Nuevo Proveedor</DialogTitle>
-            <DialogDescription>Agregue un nuevo proveedor</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleAddProvider}>
-            <div className="grid gap-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="prov-nombre">Nombre de Empresa</Label>
-                <Input
-                  id="prov-nombre"
-                  placeholder="Ej: Tech Supplies Inc."
-                  value={provNombre}
-                  onChange={(e) => setProvNombre(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="prov-contacto">Persona de Contacto</Label>
-                <Input
-                  id="prov-contacto"
-                  placeholder="Nombre del contacto"
-                  value={provContacto}
-                  onChange={(e) => setProvContacto(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="prov-telefono">Teléfono</Label>
-                <Input
-                  id="prov-telefono"
-                  placeholder="+1 555-0123"
-                  value={provTelefono}
-                  onChange={(e) => setProvTelefono(e.target.value)}
-                />
-              </div>
-            </div>
-            <DialogFooter className="gap-2">
-              <Button type="button" variant="outline" className="bg-transparent" onClick={() => setAddProviderDialogOpen(false)}>
-                Cancelar
-              </Button>
-              <Button type="submit" className="bg-primary hover:bg-primary/90">
-                Agregar Proveedor
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
     </div>
   )
 }

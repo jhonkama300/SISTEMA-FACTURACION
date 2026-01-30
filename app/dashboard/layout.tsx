@@ -1,3 +1,5 @@
+"use client"
+
 import React from "react"
 import { AppSidebar } from "@/components/app-sidebar"
 
@@ -6,11 +8,16 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode
 }) {
+  const [sidebarWidth, setSidebarWidth] = React.useState(80)
+
   return (
-    <div className="min-h-screen bg-background">
-      <AppSidebar />
-      <main className="lg:pl-20 min-h-screen">
-        <div className="container mx-auto p-4 md:p-6 lg:p-8 pt-20 lg:pt-8">
+    <div className="min-h-screen bg-background flex">
+      <AppSidebar onWidthChange={setSidebarWidth} />
+      <main 
+        className="flex-1 min-h-screen transition-all duration-300 ease-in-out"
+        style={{ marginLeft: `${sidebarWidth}px` }}
+      >
+        <div className="container mx-auto p-4 md:p-6 lg:p-8 max-w-[1600px] animate-fade-in">
           {children}
         </div>
       </main>
