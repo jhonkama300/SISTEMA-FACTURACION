@@ -61,7 +61,9 @@ import {
   Hash,
   Store,
   CheckCircle2,
-  UserCheck
+  UserCheck,
+  ChevronLeft,
+  ChevronRight
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 
@@ -95,6 +97,8 @@ export default function ClientesPage() {
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   const [filterVendedor, setFilterVendedor] = useState<string>("todos")
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 10
   
   // Dialogs
   const [addClienteOpen, setAddClienteOpen] = useState(false)
@@ -184,6 +188,17 @@ export default function ClientesPage() {
     
     return matchesSearch && matchesVendedor
   })
+
+  // Pagination logic
+  const totalPages = Math.ceil(filteredClientes.length / itemsPerPage)
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedClientes = filteredClientes.slice(startIndex, endIndex)
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchTerm, filterVendedor])
   
   // Cliente handlers
   const resetClienteForm = useCallback(() => {
@@ -500,14 +515,14 @@ export default function ClientesPage() {
                       Cargando clientes...
                     </TableCell>
                   </TableRow>
-                ) : filteredClientes.length === 0 ? (
+                ) : paginatedClientes.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
                       No se encontraron clientes
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredClientes.map((cliente) => (
+                  paginatedClientes.map((cliente) => (
                     <TableRow key={cliente.id}>
                       <TableCell className="font-medium">{cliente.codigo}</TableCell>
                       <TableCell>{cliente.nombre}</TableCell>
@@ -551,6 +566,49 @@ export default function ClientesPage() {
               </TableBody>
             </Table>
           </div>
+          
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between px-4 py-4 border-t border-border">
+              <div className="text-sm text-muted-foreground">
+                Mostrando {startIndex + 1} - {Math.min(endIndex, filteredClientes.length)} de {filteredClientes.length} clientes
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  disabled={currentPage === 1}
+                  className="bg-transparent"
+                >
+                  <ChevronLeft className="h-4 w-4 mr-1" />
+                  Anterior
+                </Button>
+                <div className="flex gap-1">
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                    <Button
+                      key={page}
+                      variant={currentPage === page ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setCurrentPage(page)}
+                      className={currentPage === page ? "" : "bg-transparent"}
+                    >
+                      {page}
+                    </Button>
+                  ))}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  disabled={currentPage === totalPages}
+                  className="bg-transparent"
+                >
+                  Siguiente
+                  <ChevronRight className="h-4 w-4 ml-1" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 

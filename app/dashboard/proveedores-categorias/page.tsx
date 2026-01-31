@@ -3,13 +3,14 @@
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { db } from "@/lib/firebase"
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp } from "firebase/firestore"
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp, onSnapshot } from "firebase/firestore"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
 import {
   Table,
   TableBody,
@@ -49,21 +50,23 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Textarea } from "@/components/ui/textarea"
 import {
   Search,
   Plus,
   MoreHorizontal,
+  MoreVertical,
   Edit,
   Trash2,
   FolderTree,
   Building2,
   Package,
-  MapPin,
   Phone,
   Mail,
-  Hash,
-  CheckCircle2
+  CheckCircle2,
+  Clock,
+  Truck,
+  FolderPlus,
+  Loader2
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 
@@ -83,12 +86,16 @@ interface Proveedor {
   codigo: string
   nombre: string
   empresa: string
-  categoria: string
   nit: string
+  contacto: string
   telefono: string
-  direccion: string
   email: string
-  estado: "activo" | "inactivo"
+  direccion: string
+  categoriaId: string
+  categoria: string
+  estado: "activo" | "pendiente" | "inactivo"
+  pedidos: number
+  deuda: number
   createdAt: any
 }
 
@@ -139,63 +146,80 @@ export default function ProveedoresCategoriasPage() {
   const [provCodigo, setProvCodigo] = useState("")
   const [provNombre, setProvNombre] = useState("")
   const [provEmpresa, setProvEmpresa] = useState("")
-  const [provCategoria, setProvCategoria] = useState("")
   const [provNit, setProvNit] = useState("")
+  const [provContacto, setProvContacto] = useState("")
   const [provTelefono, setProvTelefono] = useState("")
-  const [provDireccion, setProvDireccion] = useState("")
   const [provEmail, setProvEmail] = useState("")
+  const [provDireccion, setProvDireccion] = useState("")
+  const [provCategoriaId, setProvCategoriaId] = useState("")
+  const [provEstado, setProvEstado] = useState<"activo" | "pendiente" | "inactivo">("activo")
+
+  // New Category Dialog state
+  const [addCategoriaFromProvOpen, setAddCategoriaFromProvOpen] = useState(false)
+  const [nuevaCatNombre, setNuevaCatNombre] = useState("")
+  const [savingCategoria, setSavingCategoria] = useState(false)
 
   // Check roles
   const isAdmin = user?.rol === "Administrador"
 
-  // Load data
+  // Real-time data listeners
   useEffect(() => {
-    if (typeof window !== "undefined" && db) {
-      loadData()
-    }
-  }, [])
+    if (typeof window === "undefined" || !db) return
 
-  const loadData = async () => {
-    try {
-      setLoading(true)
-      
-      // Load categorias
-      const categoriasRef = collection(db, "categorias")
-      const categoriasQuery = query(categoriasRef, orderBy("createdAt", "desc"))
-      const categoriasSnapshot = await getDocs(categoriasQuery)
-      const categoriasData = categoriasSnapshot.docs.map(doc => ({
+    setLoading(true)
+
+    // Real-time listener for categorias
+    const categoriasRef = collection(db, "categorias")
+    const categoriasQuery = query(categoriasRef, orderBy("createdAt", "desc"))
+    const unsubscribeCategorias = onSnapshot(categoriasQuery, (snapshot) => {
+      const categoriasData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       } as Categoria))
       setCategorias(categoriasData)
-      
-      // Load proveedores
-      const proveedoresRef = collection(db, "proveedores")
-      const proveedoresQuery = query(proveedoresRef, orderBy("createdAt", "desc"))
-      const proveedoresSnapshot = await getDocs(proveedoresQuery)
-      const proveedoresData = proveedoresSnapshot.docs.map(doc => ({
+      setLoading(false)
+    }, (error) => {
+      console.error("Error loading categorias:", error)
+      toast({
+        title: "Error",
+        description: "No se pudieron cargar las categorías",
+        variant: "destructive"
+      })
+      setLoading(false)
+    })
+
+    // Real-time listener for proveedores
+    const proveedoresRef = collection(db, "proveedores")
+    const proveedoresQuery = query(proveedoresRef, orderBy("createdAt", "desc"))
+    const unsubscribeProveedores = onSnapshot(proveedoresQuery, (snapshot) => {
+      const proveedoresData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       } as Proveedor))
       setProveedores(proveedoresData)
-      
-    } catch (error) {
-      console.error("Error loading data:", error)
+    }, (error) => {
+      console.error("Error loading proveedores:", error)
       toast({
         title: "Error",
-        description: "No se pudieron cargar los datos",
+        description: "No se pudieron cargar los proveedores",
         variant: "destructive"
       })
-    } finally {
-      setLoading(false)
+    })
+
+    // Cleanup subscriptions on unmount
+    return () => {
+      unsubscribeCategorias()
+      unsubscribeProveedores()
     }
-  }
+  }, [toast])
 
   // Stats
   const totalCategorias = categorias.length
   const categoriasActivas = categorias.filter(c => c.estado === "activo").length
   const totalProveedores = proveedores.length
   const proveedoresActivos = proveedores.filter(p => p.estado === "activo").length
+  const deudaTotal = proveedores.reduce((acc, p) => acc + p.deuda, 0)
+  const pedidosTotal = proveedores.reduce((acc, p) => acc + p.pedidos, 0)
   
   // Filtered data
   const filteredCategorias = categorias.filter(c => 
@@ -205,9 +229,8 @@ export default function ProveedoresCategoriasPage() {
   
   const filteredProveedores = proveedores.filter(p =>
     p.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.empresa.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.codigo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.nit.toLowerCase().includes(searchTerm.toLowerCase())
+    p.contacto.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    p.codigo.toLowerCase().includes(searchTerm.toLowerCase())
   )
   
   // Category handlers
@@ -256,7 +279,6 @@ export default function ProveedoresCategoriasPage() {
       
       setAddCategoriaOpen(false)
       resetCatForm()
-      loadData()
     } catch (error) {
       console.error("Error adding categoria:", error)
       toast({
@@ -296,7 +318,6 @@ export default function ProveedoresCategoriasPage() {
       setEditCategoriaOpen(false)
       setSelectedCategoria(null)
       resetCatForm()
-      loadData()
     } catch (error) {
       console.error("Error updating categoria:", error)
       toast({
@@ -320,7 +341,6 @@ export default function ProveedoresCategoriasPage() {
       
       setDeleteCategoriaOpen(false)
       setSelectedCategoria(null)
-      loadData()
     } catch (error) {
       console.error("Error deleting categoria:", error)
       toast({
@@ -349,11 +369,13 @@ export default function ProveedoresCategoriasPage() {
     setProvCodigo("")
     setProvNombre("")
     setProvEmpresa("")
-    setProvCategoria("")
     setProvNit("")
+    setProvContacto("")
     setProvTelefono("")
-    setProvDireccion("")
     setProvEmail("")
+    setProvDireccion("")
+    setProvCategoriaId("")
+    setProvEstado("activo")
   }, [])
 
   const handleAddProveedor = useCallback(async (e: React.FormEvent) => {
@@ -368,7 +390,7 @@ export default function ProveedoresCategoriasPage() {
       return
     }
     
-    if (!provNombre || !provEmpresa) {
+    if (!provCodigo || !provNombre || !provEmpresa || !provCategoriaId) {
       toast({
         title: "Error",
         description: "Complete todos los campos requeridos",
@@ -378,18 +400,22 @@ export default function ProveedoresCategoriasPage() {
     }
     
     try {
-      const codigo = provCodigo || `PROV-${String(proveedores.length + 1).padStart(3, "0")}`
+      const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
       
       await addDoc(collection(db, "proveedores"), {
-        codigo,
+        codigo: provCodigo,
         nombre: provNombre,
         empresa: provEmpresa,
-        categoria: provCategoria,
         nit: provNit,
+        contacto: provContacto,
         telefono: provTelefono,
-        direccion: provDireccion,
         email: provEmail,
-        estado: "activo",
+        direccion: provDireccion,
+        categoriaId: provCategoriaId,
+        categoria: categoria,
+        estado: provEstado,
+        pedidos: 0,
+        deuda: 0,
         createdAt: Timestamp.now(),
         createdBy: user?.id
       })
@@ -401,7 +427,6 @@ export default function ProveedoresCategoriasPage() {
       
       setAddProveedorOpen(false)
       resetProveedorForm()
-      loadData()
     } catch (error) {
       console.error("Error adding proveedor:", error)
       toast({
@@ -410,12 +435,12 @@ export default function ProveedoresCategoriasPage() {
         variant: "destructive"
       })
     }
-  }, [isAdmin, provNombre, provEmpresa, provCodigo, provCategoria, provNit, provTelefono, provDireccion, provEmail, proveedores.length, user, resetProveedorForm, toast])
+  }, [isAdmin, provCodigo, provNombre, provEmpresa, provNit, provContacto, provTelefono, provEmail, provDireccion, provCategoriaId, provEstado, categorias, user, resetProveedorForm, toast])
 
   const handleEditProveedor = useCallback(async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!selectedProveedor || !provNombre) {
+    if (!selectedProveedor || !provCodigo || !provNombre || !provEmpresa || !provCategoriaId) {
       toast({
         title: "Error",
         description: "Complete todos los campos requeridos",
@@ -425,15 +450,20 @@ export default function ProveedoresCategoriasPage() {
     }
     
     try {
+      const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
+      
       await updateDoc(doc(db, "proveedores", selectedProveedor.id), {
         codigo: provCodigo,
         nombre: provNombre,
         empresa: provEmpresa,
-        categoria: provCategoria,
         nit: provNit,
+        contacto: provContacto,
         telefono: provTelefono,
-        direccion: provDireccion,
         email: provEmail,
+        direccion: provDireccion,
+        categoriaId: provCategoriaId,
+        categoria: categoria,
+        estado: provEstado,
         updatedAt: Timestamp.now(),
         updatedBy: user?.id
       })
@@ -446,7 +476,6 @@ export default function ProveedoresCategoriasPage() {
       setEditProveedorOpen(false)
       setSelectedProveedor(null)
       resetProveedorForm()
-      loadData()
     } catch (error) {
       console.error("Error updating proveedor:", error)
       toast({
@@ -455,7 +484,7 @@ export default function ProveedoresCategoriasPage() {
         variant: "destructive"
       })
     }
-  }, [selectedProveedor, provNombre, provCodigo, provEmpresa, provCategoria, provNit, provTelefono, provDireccion, provEmail, user, resetProveedorForm, toast])
+  }, [selectedProveedor, provCodigo, provNombre, provEmpresa, provNit, provContacto, provTelefono, provEmail, provDireccion, provCategoriaId, provEstado, categorias, user, resetProveedorForm, toast])
 
   const handleDeleteProveedor = useCallback(async () => {
     if (!selectedProveedor) return
@@ -470,7 +499,6 @@ export default function ProveedoresCategoriasPage() {
       
       setDeleteProveedorOpen(false)
       setSelectedProveedor(null)
-      loadData()
     } catch (error) {
       console.error("Error deleting proveedor:", error)
       toast({
@@ -482,22 +510,116 @@ export default function ProveedoresCategoriasPage() {
   }, [selectedProveedor, toast])
 
   const openEditProveedor = useCallback((proveedor: Proveedor) => {
+    if (!isAdmin) {
+      toast({
+        title: "Acceso denegado",
+        description: "Solo los administradores pueden editar proveedores",
+        variant: "destructive"
+      })
+      return
+    }
+    
     setSelectedProveedor(proveedor)
     setProvCodigo(proveedor.codigo)
     setProvNombre(proveedor.nombre)
-    setProvEmpresa(proveedor.empresa)
-    setProvCategoria(proveedor.categoria)
-    setProvNit(proveedor.nit)
+    setProvEmpresa(proveedor.empresa || "")
+    setProvNit(proveedor.nit || "")
+    setProvContacto(proveedor.contacto)
     setProvTelefono(proveedor.telefono)
-    setProvDireccion(proveedor.direccion)
     setProvEmail(proveedor.email)
+    setProvDireccion(proveedor.direccion)
+    setProvCategoriaId(proveedor.categoriaId)
+    setProvEstado(proveedor.estado)
     setEditProveedorOpen(true)
-  }, [])
+  }, [isAdmin, toast])
 
   const openDeleteProveedor = useCallback((proveedor: Proveedor) => {
+    if (!isAdmin) {
+      toast({
+        title: "Acceso denegado",
+        description: "Solo los administradores pueden eliminar proveedores",
+        variant: "destructive"
+      })
+      return
+    }
+    
     setSelectedProveedor(proveedor)
     setDeleteProveedorOpen(true)
-  }, [])
+  }, [isAdmin, toast])
+
+  const getCategoriaName = (id: string) => {
+    return categorias.find(c => c.id === id)?.nombre || "Sin categoría"
+  }
+
+  const getEstadoBadge = (estado: string) => {
+    switch (estado) {
+      case "activo":
+        return <Badge className="bg-green-100 text-green-700 hover:bg-green-100">Activo</Badge>
+      case "pendiente":
+        return <Badge className="bg-orange-100 text-orange-700 hover:bg-orange-100">Pendiente</Badge>
+      case "inactivo":
+        return <Badge className="bg-gray-100 text-gray-700 hover:bg-gray-100">Inactivo</Badge>
+      default:
+        return <Badge>{estado}</Badge>
+    }
+  }
+
+  const formatCurrency = (value: number) => {
+    return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0 }).format(value)
+  }
+
+  // Handler to add new category from proveedor form
+  const handleAddCategoriaFromProv = async () => {
+    if (!nuevaCatNombre.trim()) {
+      toast({
+        title: "Error",
+        description: "El nombre de la categoría es requerido",
+        variant: "destructive"
+      })
+      return
+    }
+
+    setSavingCategoria(true)
+    try {
+      const newCatRef = await addDoc(collection(db, "categorias"), {
+        nombre: nuevaCatNombre.trim(),
+        descripcion: "",
+        color: "blue",
+        productosCount: 0,
+        estado: "activo",
+        createdAt: Timestamp.now(),
+        createdBy: user?.id
+      })
+      
+      // Auto-select the new category
+      setProvCategoriaId(newCatRef.id)
+      
+      toast({
+        title: "Éxito",
+        description: "Categoría creada correctamente"
+      })
+      
+      setAddCategoriaFromProvOpen(false)
+      setNuevaCatNombre("")
+    } catch (error) {
+      console.error("Error adding categoria:", error)
+      toast({
+        title: "Error",
+        description: "No se pudo crear la categoría",
+        variant: "destructive"
+      })
+    } finally {
+      setSavingCategoria(false)
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-96">
+        <div className="text-muted-foreground">Cargando...</div>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -513,44 +635,60 @@ export default function ProveedoresCategoriasPage() {
 
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Proveedores</CardTitle>
-            <Building2 className="h-4 w-4 text-muted-foreground" />
+        <Card className="hover:shadow-md transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              Total Proveedores
+            </CardTitle>
+            <div className="p-2 rounded-lg bg-blue-50">
+              <Building2 className="h-4 w-4 text-blue-600" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{totalProveedores}</div>
-            <p className="text-xs text-muted-foreground">Registrados</p>
+            <div className="text-2xl font-bold text-foreground">{totalProveedores}</div>
+            <p className="text-xs text-muted-foreground mt-1">En el sistema</p>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Proveedores Activos</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+        <Card className="hover:shadow-md transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              Proveedores Activos
+            </CardTitle>
+            <div className="p-2 rounded-lg bg-green-50">
+              <CheckCircle2 className="h-4 w-4 text-green-600" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{proveedoresActivos}</div>
-            <p className="text-xs text-muted-foreground">En operación</p>
+            <div className="text-2xl font-bold text-foreground">{proveedoresActivos}</div>
+            <p className="text-xs text-muted-foreground mt-1">{totalProveedores > 0 ? ((proveedoresActivos / totalProveedores) * 100).toFixed(1) : 0}% del total</p>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Categorías</CardTitle>
-            <FolderTree className="h-4 w-4 text-muted-foreground" />
+        <Card className="hover:shadow-md transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              Total Categorías
+            </CardTitle>
+            <div className="p-2 rounded-lg bg-purple-50">
+              <FolderTree className="h-4 w-4 text-purple-600" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{totalCategorias}</div>
-            <p className="text-xs text-muted-foreground">Registradas</p>
+            <div className="text-2xl font-bold text-foreground">{totalCategorias}</div>
+            <p className="text-xs text-muted-foreground mt-1">{categoriasActivas} activas</p>
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Categorías Activas</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+        <Card className="hover:shadow-md transition-shadow">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-sm font-medium text-muted-foreground">
+              Deuda Total
+            </CardTitle>
+            <div className="p-2 rounded-lg bg-orange-50">
+              <Clock className="h-4 w-4 text-orange-600" />
+            </div>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{categoriasActivas}</div>
-            <p className="text-xs text-muted-foreground">En uso</p>
+            <div className="text-2xl font-bold text-foreground">{formatCurrency(deudaTotal)}</div>
+            <p className="text-xs text-muted-foreground mt-1">{proveedores.filter(p => p.deuda > 0).length} proveedores</p>
           </CardContent>
         </Card>
       </div>
@@ -575,8 +713,8 @@ export default function ProveedoresCategoriasPage() {
               <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                 <div>
                   <CardTitle className="flex items-center gap-2">
-                    <Building2 className="h-5 w-5 text-primary" />
-                    Proveedores
+                    <Truck className="h-5 w-5 text-primary" />
+                    Lista de Proveedores
                   </CardTitle>
                   <CardDescription>
                     Todos los proveedores registrados en el sistema
@@ -608,26 +746,22 @@ export default function ProveedoresCategoriasPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Código</TableHead>
-                      <TableHead>Nombre</TableHead>
                       <TableHead>Empresa</TableHead>
-                      <TableHead>Categoría</TableHead>
                       <TableHead>NIT</TableHead>
+                      <TableHead>Contacto</TableHead>
                       <TableHead>Teléfono</TableHead>
                       <TableHead>Email</TableHead>
+                      <TableHead>Categoría</TableHead>
+                      <TableHead>Pedidos</TableHead>
+                      <TableHead>Deuda</TableHead>
                       <TableHead>Estado</TableHead>
                       <TableHead className="text-right">Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {loading ? (
+                    {filteredProveedores.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
-                          Cargando proveedores...
-                        </TableCell>
-                      </TableRow>
-                    ) : filteredProveedores.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
+                        <TableCell colSpan={11} className="text-center text-muted-foreground py-8">
                           No se encontraron proveedores
                         </TableCell>
                       </TableRow>
@@ -635,40 +769,59 @@ export default function ProveedoresCategoriasPage() {
                       filteredProveedores.map((proveedor) => (
                         <TableRow key={proveedor.id}>
                           <TableCell className="font-medium">{proveedor.codigo}</TableCell>
-                          <TableCell>{proveedor.nombre}</TableCell>
-                          <TableCell>{proveedor.empresa}</TableCell>
-                          <TableCell>{proveedor.categoria || "-"}</TableCell>
-                          <TableCell>{proveedor.nit || "-"}</TableCell>
-                          <TableCell>{proveedor.telefono || "-"}</TableCell>
-                          <TableCell>{proveedor.email || "-"}</TableCell>
                           <TableCell>
-                            <Badge variant={proveedor.estado === "activo" ? "default" : "secondary"}>
-                              {proveedor.estado}
-                            </Badge>
+                            <div className="space-y-0.5">
+                              <div className="font-medium">{proveedor.empresa || proveedor.nombre}</div>
+                              <div className="text-xs text-muted-foreground">{proveedor.nombre}</div>
+                            </div>
                           </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{proveedor.nit || "-"}</TableCell>
+                          <TableCell className="text-sm">{proveedor.contacto || "-"}</TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                              <Phone className="h-3 w-3" />
+                              {proveedor.telefono || "-"}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                              <Mail className="h-3 w-3" />
+                              {proveedor.email || "-"}
+                            </div>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline">{getCategoriaName(proveedor.categoriaId)}</Badge>
+                          </TableCell>
+                          <TableCell className="text-center">{proveedor.pedidos}</TableCell>
+                          <TableCell>
+                            <span className={`font-semibold ${
+                              proveedor.deuda !== 0 ? "text-orange-600" : "text-green-600"
+                            }`}>
+                              {formatCurrency(proveedor.deuda)}
+                            </span>
+                          </TableCell>
+                          <TableCell>{getEstadoBadge(proveedor.estado)}</TableCell>
                           <TableCell className="text-right">
-                            {isAdmin && (
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" className="h-8 w-8 p-0">
-                                    <MoreHorizontal className="h-4 w-4" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  <DropdownMenuItem onClick={() => openEditProveedor(proveedor)}>
-                                    <Edit className="mr-2 h-4 w-4" />
-                                    Editar
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem 
-                                    onClick={() => openDeleteProveedor(proveedor)}
-                                    className="text-destructive"
-                                  >
-                                    <Trash2 className="mr-2 h-4 w-4" />
-                                    Eliminar
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            )}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon">
+                                  <MoreVertical className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => openEditProveedor(proveedor)}>
+                                  <Edit className="mr-2 h-4 w-4" />
+                                  Editar
+                                </DropdownMenuItem>
+                                <DropdownMenuItem 
+                                  className="text-red-600"
+                                  onClick={() => openDeleteProveedor(proveedor)}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Eliminar
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </TableCell>
                         </TableRow>
                       ))
@@ -716,11 +869,7 @@ export default function ProveedoresCategoriasPage() {
             </CardHeader>
             <CardContent>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {loading ? (
-                  <div className="col-span-full text-center text-muted-foreground py-8">
-                    Cargando categorías...
-                  </div>
-                ) : filteredCategorias.length === 0 ? (
+                {filteredCategorias.length === 0 ? (
                   <div className="col-span-full text-center text-muted-foreground py-8">
                     No se encontraron categorías
                   </div>
@@ -917,193 +1066,360 @@ export default function ProveedoresCategoriasPage() {
 
       {/* Add Proveedor Dialog */}
       <Dialog open={addProveedorOpen} onOpenChange={setAddProveedorOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Nuevo Proveedor</DialogTitle>
             <DialogDescription>
-              Complete los datos del nuevo proveedor
+              Ingrese la información del nuevo proveedor
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleAddProveedor} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
+          <form onSubmit={handleAddProveedor}>
+            <div className="grid gap-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="prov-codigo">Código</Label>
+                <Label htmlFor="codigo">Código *</Label>
                 <Input
-                  id="prov-codigo"
+                  id="codigo"
                   value={provCodigo}
                   onChange={(e) => setProvCodigo(e.target.value)}
-                  placeholder="Generado automáticamente"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="prov-nit">NIT</Label>
-                <Input
-                  id="prov-nit"
-                  value={provNit}
-                  onChange={(e) => setProvNit(e.target.value)}
-                  placeholder="NIT del proveedor"
-                />
-              </div>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="prov-nombre">Nombre *</Label>
-                <Input
-                  id="prov-nombre"
-                  value={provNombre}
-                  onChange={(e) => setProvNombre(e.target.value)}
-                  placeholder="Nombre del proveedor"
+                  placeholder="Ej: PROV-001"
                   required
                 />
               </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="nombre">Nombre del Contacto *</Label>
+                  <Input
+                    id="nombre"
+                    value={provNombre}
+                    onChange={(e) => setProvNombre(e.target.value)}
+                    placeholder="Ej: Juan Pérez"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="empresa">Empresa *</Label>
+                  <Input
+                    id="empresa"
+                    value={provEmpresa}
+                    onChange={(e) => setProvEmpresa(e.target.value)}
+                    placeholder="Ej: ACME S.A.S"
+                    required
+                  />
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="nit">NIT</Label>
+                  <Input
+                    id="nit"
+                    value={provNit}
+                    onChange={(e) => setProvNit(e.target.value)}
+                    placeholder="Ej: 123456789-0"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="contacto">Contacto Directo</Label>
+                  <Input
+                    id="contacto"
+                    value={provContacto}
+                    onChange={(e) => setProvContacto(e.target.value)}
+                    placeholder="Ej: Gerente de ventas"
+                  />
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="telefono">Teléfono</Label>
+                  <Input
+                    id="telefono"
+                    value={provTelefono}
+                    onChange={(e) => setProvTelefono(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    value={provEmail}
+                    onChange={(e) => setProvEmail(e.target.value)}
+                  />
+                </div>
+              </div>
+
               <div className="space-y-2">
-                <Label htmlFor="prov-empresa">Empresa *</Label>
-                <Input
-                  id="prov-empresa"
-                  value={provEmpresa}
-                  onChange={(e) => setProvEmpresa(e.target.value)}
-                  placeholder="Nombre de la empresa"
-                  required
+                <Label htmlFor="direccion">Dirección</Label>
+                <Textarea
+                  id="direccion"
+                  value={provDireccion}
+                  onChange={(e) => setProvDireccion(e.target.value)}
+                  rows={2}
                 />
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="prov-categoria">Categoría</Label>
-              <Input
-                id="prov-categoria"
-                value={provCategoria}
-                onChange={(e) => setProvCategoria(e.target.value)}
-                placeholder="Categoría de productos"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="prov-direccion">Dirección</Label>
-              <Input
-                id="prov-direccion"
-                value={provDireccion}
-                onChange={(e) => setProvDireccion(e.target.value)}
-                placeholder="Dirección completa"
-              />
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="prov-telefono">Teléfono</Label>
-                <Input
-                  id="prov-telefono"
-                  value={provTelefono}
-                  onChange={(e) => setProvTelefono(e.target.value)}
-                  placeholder="Número de teléfono"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="prov-email">Email</Label>
-                <Input
-                  id="prov-email"
-                  type="email"
-                  value={provEmail}
-                  onChange={(e) => setProvEmail(e.target.value)}
-                  placeholder="correo@ejemplo.com"
-                />
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="categoria">Categoría *</Label>
+                  <div className="flex gap-2">
+                    <Select value={provCategoriaId} onValueChange={setProvCategoriaId}>
+                      <SelectTrigger className="flex-1">
+                        <SelectValue placeholder="Seleccione una categoría" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categorias.length === 0 ? (
+                          <div className="px-2 py-4 text-center text-sm text-muted-foreground">
+                            No hay categorías registradas
+                          </div>
+                        ) : (
+                          categorias.map((cat) => (
+                            <SelectItem key={cat.id} value={cat.id}>
+                              {cat.nombre}
+                            </SelectItem>
+                          ))
+                        )}
+                      </SelectContent>
+                    </Select>
+                    <Button 
+                      type="button" 
+                      variant="outline" 
+                      size="icon"
+                      onClick={() => setAddCategoriaFromProvOpen(true)}
+                      title="Nueva categoría"
+                    >
+                      <FolderPlus className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="estado">Estado</Label>
+                  <Select value={provEstado} onValueChange={(v: any) => setProvEstado(v)}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="activo">Activo</SelectItem>
+                      <SelectItem value="pendiente">Pendiente</SelectItem>
+                      <SelectItem value="inactivo">Inactivo</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setAddProveedorOpen(false)}>
+              <Button type="button" variant="outline" onClick={() => {
+                setAddProveedorOpen(false)
+                resetProveedorForm()
+              }}>
                 Cancelar
               </Button>
-              <Button type="submit">Guardar Proveedor</Button>
+              <Button type="submit">Guardar</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
+      {/* Add Category Dialog from Proveedor */}
+      <Dialog open={addCategoriaFromProvOpen} onOpenChange={setAddCategoriaFromProvOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FolderPlus className="h-5 w-5 text-primary" />
+              Nueva Categoría
+            </DialogTitle>
+            <DialogDescription>
+              Crea una nueva categoría para los proveedores
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="nueva-cat-nombre">Nombre de la Categoría *</Label>
+              <Input
+                id="nueva-cat-nombre"
+                value={nuevaCatNombre}
+                onChange={(e) => setNuevaCatNombre(e.target.value)}
+                placeholder="Ej: Suministros de limpieza"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button 
+              type="button" 
+              variant="outline" 
+              onClick={() => {
+                setAddCategoriaFromProvOpen(false)
+                setNuevaCatNombre("")
+              }}
+              disabled={savingCategoria}
+            >
+              Cancelar
+            </Button>
+            <Button 
+              onClick={handleAddCategoriaFromProv} 
+              disabled={savingCategoria || !nuevaCatNombre.trim()}
+            >
+              {savingCategoria && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Crear Categoría
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Edit Proveedor Dialog */}
       <Dialog open={editProveedorOpen} onOpenChange={setEditProveedorOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Editar Proveedor</DialogTitle>
             <DialogDescription>
-              Modifique los datos del proveedor
+              Modifique la información del proveedor
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleEditProveedor} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
+          <form onSubmit={handleEditProveedor}>
+            <div className="grid gap-4 py-4">
               <div className="space-y-2">
-                <Label htmlFor="edit-prov-codigo">Código</Label>
+                <Label htmlFor="edit-codigo">Código *</Label>
                 <Input
-                  id="edit-prov-codigo"
+                  id="edit-codigo"
                   value={provCodigo}
                   onChange={(e) => setProvCodigo(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-prov-nit">NIT</Label>
-                <Input
-                  id="edit-prov-nit"
-                  value={provNit}
-                  onChange={(e) => setProvNit(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="edit-prov-nombre">Nombre *</Label>
-                <Input
-                  id="edit-prov-nombre"
-                  value={provNombre}
-                  onChange={(e) => setProvNombre(e.target.value)}
+                  placeholder="Ej: PROV-001"
                   required
                 />
               </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-nombre">Nombre del Contacto *</Label>
+                  <Input
+                    id="edit-nombre"
+                    value={provNombre}
+                    onChange={(e) => setProvNombre(e.target.value)}
+                    placeholder="Ej: Juan Pérez"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-empresa">Empresa *</Label>
+                  <Input
+                    id="edit-empresa"
+                    value={provEmpresa}
+                    onChange={(e) => setProvEmpresa(e.target.value)}
+                    placeholder="Ej: ACME S.A.S"
+                    required
+                  />
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-nit">NIT</Label>
+                  <Input
+                    id="edit-nit"
+                    value={provNit}
+                    onChange={(e) => setProvNit(e.target.value)}
+                    placeholder="Ej: 123456789-0"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-contacto">Contacto Directo</Label>
+                  <Input
+                    id="edit-contacto"
+                    value={provContacto}
+                    onChange={(e) => setProvContacto(e.target.value)}
+                    placeholder="Ej: Gerente de ventas"
+                  />
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-telefono">Teléfono</Label>
+                  <Input
+                    id="edit-telefono"
+                    value={provTelefono}
+                    onChange={(e) => setProvTelefono(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-email">Email</Label>
+                  <Input
+                    id="edit-email"
+                    type="email"
+                    value={provEmail}
+                    onChange={(e) => setProvEmail(e.target.value)}
+                  />
+                </div>
+              </div>
+
               <div className="space-y-2">
-                <Label htmlFor="edit-prov-empresa">Empresa *</Label>
-                <Input
-                  id="edit-prov-empresa"
-                  value={provEmpresa}
-                  onChange={(e) => setProvEmpresa(e.target.value)}
-                  required
+                <Label htmlFor="edit-direccion">Dirección</Label>
+                <Textarea
+                  id="edit-direccion"
+                  value={provDireccion}
+                  onChange={(e) => setProvDireccion(e.target.value)}
+                  rows={2}
                 />
               </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-prov-categoria">Categoría</Label>
-              <Input
-                id="edit-prov-categoria"
-                value={provCategoria}
-                onChange={(e) => setProvCategoria(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-prov-direccion">Dirección</Label>
-              <Input
-                id="edit-prov-direccion"
-                value={provDireccion}
-                onChange={(e) => setProvDireccion(e.target.value)}
-              />
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="edit-prov-telefono">Teléfono</Label>
-                <Input
-                  id="edit-prov-telefono"
-                  value={provTelefono}
-                  onChange={(e) => setProvTelefono(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-prov-email">Email</Label>
-                <Input
-                  id="edit-prov-email"
-                  type="email"
-                  value={provEmail}
-                  onChange={(e) => setProvEmail(e.target.value)}
-                />
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-categoria">Categoría *</Label>
+                  <div className="flex gap-2">
+                    <Select value={provCategoriaId} onValueChange={setProvCategoriaId}>
+                      <SelectTrigger className="flex-1">
+                        <SelectValue placeholder="Seleccione una categoría" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categorias.length === 0 ? (
+                          <div className="px-2 py-4 text-center text-sm text-muted-foreground">
+                            No hay categorías registradas
+                          </div>
+                        ) : (
+                          categorias.map((cat) => (
+                            <SelectItem key={cat.id} value={cat.id}>
+                              {cat.nombre}
+                            </SelectItem>
+                          ))
+                        )}
+                      </SelectContent>
+                    </Select>
+                    <Button 
+                      type="button" 
+                      variant="outline" 
+                      size="icon"
+                      onClick={() => setAddCategoriaFromProvOpen(true)}
+                      title="Nueva categoría"
+                    >
+                      <FolderPlus className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-estado">Estado</Label>
+                  <Select value={provEstado} onValueChange={(v: any) => setProvEstado(v)}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="activo">Activo</SelectItem>
+                      <SelectItem value="pendiente">Pendiente</SelectItem>
+                      <SelectItem value="inactivo">Inactivo</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditProveedorOpen(false)}>
+              <Button type="button" variant="outline" onClick={() => {
+                setEditProveedorOpen(false)
+                setSelectedProveedor(null)
+                resetProveedorForm()
+              }}>
                 Cancelar
               </Button>
-              <Button type="submit">Guardar Cambios</Button>
+              <Button type="submit">Actualizar</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -1113,15 +1429,20 @@ export default function ProveedoresCategoriasPage() {
       <AlertDialog open={deleteProveedorOpen} onOpenChange={setDeleteProveedorOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>¿Eliminar proveedor?</AlertDialogTitle>
+            <AlertDialogTitle>¿Está seguro?</AlertDialogTitle>
             <AlertDialogDescription>
               Esta acción no se puede deshacer. Se eliminará permanentemente el proveedor{" "}
-              <span className="font-semibold">{selectedProveedor?.nombre}</span>.
+              <strong>{selectedProveedor?.nombre}</strong>.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteProveedor} className="bg-destructive text-destructive-foreground">
+            <AlertDialogCancel onClick={() => {
+              setDeleteProveedorOpen(false)
+              setSelectedProveedor(null)
+            }}>
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteProveedor} className="bg-red-600 hover:bg-red-700">
               Eliminar
             </AlertDialogAction>
           </AlertDialogFooter>

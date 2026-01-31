@@ -1,6 +1,4 @@
-"use client"
-
-import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app"
+import { initializeApp, getApps, type FirebaseApp } from "firebase/app"
 import { getFirestore, type Firestore } from "firebase/firestore"
 import { getAuth, type Auth } from "firebase/auth"
 
@@ -13,15 +11,36 @@ const firebaseConfig = {
   appId: "1:327807153948:web:dcc2c1501c34dedf886cd9"
 }
 
-let app: FirebaseApp
-let db: Firestore
-let auth: Auth
+// Lazy initialization to avoid SSR issues
+let app: FirebaseApp | undefined
+let db: Firestore | undefined
+let auth: Auth | undefined
 
-// Initialize Firebase only on client side
+function initializeFirebase() {
+  if (typeof window === "undefined") {
+    return
+  }
+  
+  if (!app) {
+    if (!getApps().length) {
+      app = initializeApp(firebaseConfig)
+    } else {
+      app = getApps()[0]
+    }
+  }
+  
+  if (!db && app) {
+    db = getFirestore(app)
+  }
+  
+  if (!auth && app) {
+    auth = getAuth(app)
+  }
+}
+
+// Initialize on module load if in browser
 if (typeof window !== "undefined") {
-  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig)
-  db = getFirestore(app)
-  auth = getAuth(app)
+  initializeFirebase()
 }
 
 export { app, db, auth }

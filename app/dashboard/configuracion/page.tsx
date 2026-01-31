@@ -31,6 +31,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
+  AlertTriangle // Import AlertTriangle
 } from "lucide-react"
 import Image from "next/image"
 import { doc, getDoc, setDoc } from "firebase/firestore"
@@ -52,6 +53,11 @@ interface CompanyData {
   logo: string
 }
 
+interface InventoryConfig {
+  stockBajo: number
+  stockMedio: number
+}
+
 const initialData: CompanyData = {
   nombre: "",
   nit: "",
@@ -70,6 +76,8 @@ export default function ConfiguracionPage() {
   const { user } = useAuth()
   const [formData, setFormData] = useState<CompanyData>(initialData)
   const [originalData, setOriginalData] = useState<CompanyData>(initialData)
+  const [inventoryConfig, setInventoryConfig] = useState<InventoryConfig>({ stockBajo: 10, stockMedio: 50 })
+  const [originalInventoryConfig, setOriginalInventoryConfig] = useState<InventoryConfig>({ stockBajo: 10, stockMedio: 50 })
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false)
   const [confirmResetOpen, setConfirmResetOpen] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -95,6 +103,16 @@ export default function ConfiguracionPage() {
           const data = docSnap.data() as CompanyData
           setFormData(data)
           setOriginalData(data)
+        }
+
+        // Load inventory configuration
+        const inventoryDocRef = doc(db, "configuracion", "inventario")
+        const inventoryDocSnap = await getDoc(inventoryDocRef)
+        
+        if (inventoryDocSnap.exists()) {
+          const invData = inventoryDocSnap.data() as InventoryConfig
+          setInventoryConfig(invData)
+          setOriginalInventoryConfig(invData)
         }
       } catch (error) {
         console.error("Error loading company data:", error)
@@ -156,8 +174,17 @@ export default function ConfiguracionPage() {
         updatedAt: new Date().toISOString(),
         updatedBy: user?.id || "unknown"
       })
+
+      // Save inventory configuration
+      const inventoryDocRef = doc(db, "configuracion", "inventario")
+      await setDoc(inventoryDocRef, {
+        ...inventoryConfig,
+        updatedAt: new Date().toISOString(),
+        updatedBy: user?.id || "unknown"
+      })
       
       setOriginalData(formData)
+      setOriginalInventoryConfig(inventoryConfig)
       setSuccessMessage("Configuración guardada exitosamente")
       setConfirmSaveOpen(false)
     } catch (error) {
@@ -166,16 +193,19 @@ export default function ConfiguracionPage() {
     } finally {
       setSaving(false)
     }
-  }, [formData, user?.id])
+  }, [formData, inventoryConfig, user?.id])
 
   const handleReset = useCallback(() => {
     setFormData(originalData)
+    setInventoryConfig(originalInventoryConfig)
     setConfirmResetOpen(false)
     setSuccessMessage(null)
     setErrorMessage(null)
-  }, [originalData])
+  }, [originalData, originalInventoryConfig])
 
-  const hasChanges = JSON.stringify(formData) !== JSON.stringify(originalData)
+  const hasChanges = 
+    JSON.stringify(formData) !== JSON.stringify(originalData) ||
+    JSON.stringify(inventoryConfig) !== JSON.stringify(originalInventoryConfig)
 
   const StatCard = ({ icon: Icon, title, value }: {
     icon: React.ElementType
@@ -475,6 +505,54 @@ export default function ConfiguracionPage() {
                   placeholder="www.empresa.com"
                   className="bg-background border-input"
                 />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Inventory Configuration */}
+        <Card className="border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-xl font-semibold">Configuración de Inventario</CardTitle>
+            <CardDescription>Establece los niveles de stock para alertas</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="stockBajo" className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-amber-500" />
+                  Stock Bajo (unidades)
+                </Label>
+                <Input
+                  id="stockBajo"
+                  type="number"
+                  value={inventoryConfig.stockBajo}
+                  onChange={(e) => setInventoryConfig(prev => ({ ...prev, stockBajo: Number.parseInt(e.target.value) || 0 }))}
+                  placeholder="10"
+                  min="0"
+                  className="bg-background border-input"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Productos con stock igual o menor a este valor mostrarán alerta de stock bajo
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="stockMedio" className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                  Stock Medio (unidades)
+                </Label>
+                <Input
+                  id="stockMedio"
+                  type="number"
+                  value={inventoryConfig.stockMedio}
+                  onChange={(e) => setInventoryConfig(prev => ({ ...prev, stockMedio: Number.parseInt(e.target.value) || 0 }))}
+                  placeholder="50"
+                  min="0"
+                  className="bg-background border-input"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Nivel recomendado de stock para operación normal
+                </p>
               </div>
             </div>
           </CardContent>

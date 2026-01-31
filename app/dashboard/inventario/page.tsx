@@ -1,8 +1,11 @@
 "use client"
 
-import React from "react"
-import { useState, useCallback } from "react"
+import React, { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
+import { collection, addDoc, updateDoc, deleteDoc, doc, getDocs, onSnapshot, Timestamp, getDoc } from "firebase/firestore"
+import { db } from "@/lib/firebase"
+import { useAuth } from "@/contexts/auth-context"
+import { useToast } from "@/hooks/use-toast"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -50,6 +53,14 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+  PaginationLink,
+  PaginationNext,
+  PaginationPrevious,
+} from "@/components/ui/pagination"
+import {
   Search,
   Edit,
   Trash2,
@@ -64,106 +75,48 @@ import {
   Eye,
   XCircle,
   ExternalLink,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  TrendingUp,
+  Package,
 } from "lucide-react"
 
 interface Producto {
   id: string
+  codigo: string
   nombre: string
-  categoria: string
-  stock: number
-  precio: number
-  estado: "disponible" | "bajo" | "agotado"
-  proveedor: string
-  imagen: string
   descripcion: string
+  categoriaId: string
+  categoria: string
+  proveedorId: string
+  proveedor: string
+  stock: number
+  precioCompra: number
+  precioVenta: number
+  porcentaje: number
+  estado: "disponible" | "bajo" | "agotado"
+  imagen: string
+  createdAt: any
 }
 
-// Categorías y proveedores se obtienen de la Gestión Comercial
-const categoriasDisponibles = [
-  { id: "CAT-001", nombre: "Electrónica" },
-  { id: "CAT-002", nombre: "Accesorios" },
-  { id: "CAT-003", nombre: "Almacenamiento" },
-  { id: "CAT-004", nombre: "Redes" },
-  { id: "CAT-005", nombre: "Limpieza" },
-  { id: "CAT-006", nombre: "Aseo" },
-]
+interface Categoria {
+  id: string
+  codigo: string
+  nombre: string
+}
 
-const proveedoresDisponibles = [
-  { id: "PROV-001", nombre: "Tech Supplies Inc." },
-  { id: "PROV-002", nombre: "Office Depot" },
-  { id: "PROV-003", nombre: "Gaming World" },
-  { id: "PROV-004", nombre: "Network Solutions" },
-  { id: "PROV-005", nombre: "Aseo Colombia" },
-]
+interface Proveedor {
+  id: string
+  codigo: string
+  nombre: string
+  empresa: string
+}
 
-const productosIniciales: Producto[] = [
-  {
-    id: "PRD-001",
-    nombre: "Escoba DB Plus X5 Doc",
-    categoria: "Limpieza",
-    stock: 45,
-    precio: 353600,
-    estado: "disponible",
-    proveedor: "Aseo Colombia",
-    imagen: "https://images.unsplash.com/photo-1563453392212-326f5e854473?w=400&h=400&fit=crop",
-    descripcion: "Escoba de alta calidad para limpieza profunda",
-  },
-  {
-    id: "PRD-002",
-    nombre: "Escoba DB Colombia X5 Doc",
-    categoria: "Limpieza",
-    stock: 8,
-    precio: 353600,
-    estado: "bajo",
-    proveedor: "Aseo Colombia",
-    imagen: "https://images.unsplash.com/photo-1563453392212-326f5e854473?w=400&h=400&fit=crop",
-    descripcion: "Escoba diseño Colombia para limpieza eficiente",
-  },
-  {
-    id: "PRD-003",
-    nombre: "Coca Algodón 160 Color Promoción X 13 Und",
-    categoria: "Limpieza",
-    stock: 23,
-    precio: 90000,
-    estado: "disponible",
-    proveedor: "Aseo Colombia",
-    imagen: "https://images.unsplash.com/photo-1585421514284-efb74c2b69ba?w=400&h=400&fit=crop",
-    descripcion: "Pack de 13 unidades de coca de algodón",
-  },
-  {
-    id: "PRD-004",
-    nombre: "Trapero Industrial",
-    categoria: "Limpieza",
-    stock: 0,
-    precio: 120000,
-    estado: "agotado",
-    proveedor: "Aseo Colombia",
-    imagen: "https://images.unsplash.com/photo-1558317374-067fb5f30001?w=400&h=400&fit=crop",
-    descripcion: "Trapero para uso industrial de alta resistencia",
-  },
-  {
-    id: "PRD-005",
-    nombre: "Detergente Líquido 5L",
-    categoria: "Aseo",
-    stock: 67,
-    precio: 45000,
-    estado: "disponible",
-    proveedor: "Aseo Colombia",
-    imagen: "https://images.unsplash.com/photo-1585421514284-efb74c2b69ba?w=400&h=400&fit=crop",
-    descripcion: "Detergente líquido concentrado para múltiples usos",
-  },
-  {
-    id: "PRD-006",
-    nombre: "Guantes de Látex Caja x100",
-    categoria: "Aseo",
-    stock: 5,
-    precio: 35000,
-    estado: "bajo",
-    proveedor: "Aseo Colombia",
-    imagen: "https://images.unsplash.com/photo-1584744982491-665216d95f8b?w=400&h=400&fit=crop",
-    descripcion: "Caja de 100 guantes de látex desechables",
-  },
-]
+interface StockConfig {
+  stockBajo: number
+  stockMedio: number
+}
 
 function TrendLine({ color, trend }: { color: string; trend: "up" | "down" | "stable" }) {
   const paths = {
@@ -179,33 +132,21 @@ function TrendLine({ color, trend }: { color: string; trend: "up" | "down" | "st
   )
 }
 
-function getEstadoBadge(estado: string, stock: number) {
-  if (estado === "agotado" || stock === 0) {
-    return (
-      <Badge className="bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800 hover:bg-red-500/20 font-medium">
-        Agotado
-      </Badge>
-    )
-  }
-  if (estado === "bajo" || stock < 10) {
-    return (
-      <Badge className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800 hover:bg-amber-500/20 font-medium">
-        Stock Bajo
-      </Badge>
-    )
-  }
-  return (
-    <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-500/20 font-medium">
-      Disponible
-    </Badge>
-  )
-}
-
 export default function InventarioPage() {
-  const [productos, setProductos] = useState<Producto[]>(productosIniciales)
+  const { user } = useAuth()
+  const { toast } = useToast()
+  
+  const [productos, setProductos] = useState<Producto[]>([])
+  const [categorias, setCategorias] = useState<Categoria[]>([])
+  const [proveedores, setProveedores] = useState<Proveedor[]>([])
+  const [stockConfig, setStockConfig] = useState<StockConfig>({ stockBajo: 10, stockMedio: 50 })
+  const [loading, setLoading] = useState(true)
+  
   const [searchTerm, setSearchTerm] = useState("")
   const [filterCategoria, setFilterCategoria] = useState("all")
   const [filterEstado, setFilterEstado] = useState("all")
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 10
   
   // Dialog states
   const [addDialogOpen, setAddDialogOpen] = useState(false)
@@ -217,29 +158,124 @@ export default function InventarioPage() {
   const [images, setImages] = useState<string[]>([])
   
   // Form fields
+  const [formCodigo, setFormCodigo] = useState("")
   const [formNombre, setFormNombre] = useState("")
-  const [formCategoria, setFormCategoria] = useState("")
   const [formDescripcion, setFormDescripcion] = useState("")
+  const [formCategoriaId, setFormCategoriaId] = useState("default")
+  const [formProveedorId, setFormProveedorId] = useState("default")
   const [formStock, setFormStock] = useState("")
-  const [formPrecio, setFormPrecio] = useState("")
-  const [formProveedor, setFormProveedor] = useState("")
+  const [formPrecioCompra, setFormPrecioCompra] = useState("")
+  const [formPrecioVenta, setFormPrecioVenta] = useState("")
+  const [formPorcentaje, setFormPorcentaje] = useState("")
 
-  const totalValue = productos.reduce((sum, p) => sum + p.precio * p.stock, 0)
-  const disponibles = productos.filter((p) => p.stock > 10).length
-  const stockBajo = productos.filter((p) => p.stock > 0 && p.stock <= 10).length
+  // Load stock configuration
+  useEffect(() => {
+    const loadStockConfig = async () => {
+      try {
+        const docRef = doc(db, "configuracion", "inventario")
+        const docSnap = await getDoc(docRef)
+        if (docSnap.exists()) {
+          setStockConfig(docSnap.data() as StockConfig)
+        }
+      } catch (error) {
+        console.error("Error loading stock config:", error)
+      }
+    }
+    loadStockConfig()
+  }, [])
+
+  // Load productos from Firestore
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "productos"), (snapshot) => {
+      const productosData = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      })) as Producto[]
+      setProductos(productosData)
+      setLoading(false)
+    })
+    return () => unsubscribe()
+  }, [])
+
+  // Load categorias from Firestore
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "categorias"), (snapshot) => {
+      const categoriasData = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      })) as Categoria[]
+      setCategorias(categoriasData)
+    })
+    return () => unsubscribe()
+  }, [])
+
+  // Load proveedores from Firestore
+  useEffect(() => {
+    const unsubscribe = onSnapshot(collection(db, "proveedores"), (snapshot) => {
+      const proveedoresData = snapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      })) as Proveedor[]
+      setProveedores(proveedoresData)
+    })
+    return () => unsubscribe()
+  }, [])
+
+  const getEstadoBadge = (estado: string, stock: number) => {
+    if (estado === "agotado" || stock === 0) {
+      return (
+        <Badge className="bg-red-500/10 text-red-600 dark:text-red-400 border-red-200 dark:border-red-800 hover:bg-red-500/20 font-medium">
+          Agotado
+        </Badge>
+      )
+    }
+    if (estado === "bajo" || stock < stockConfig.stockBajo) {
+      return (
+        <Badge className="bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-200 dark:border-amber-800 hover:bg-amber-500/20 font-medium">
+          Stock Bajo
+        </Badge>
+      )
+    }
+    return (
+      <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-500/20 font-medium">
+        Disponible
+      </Badge>
+    )
+  }
+
+  const totalValue = productos.reduce((sum, p) => sum + p.precioVenta * p.stock, 0)
+  const disponibles = productos.filter((p) => p.stock > stockConfig.stockBajo).length
+  const stockBajo = productos.filter((p) => p.stock > 0 && p.stock <= stockConfig.stockBajo).length
   const agotados = productos.filter((p) => p.stock === 0).length
+  
+  // New calculations for profit
+  const totalCostValue = productos.reduce((sum, p) => sum + p.precioCompra * p.stock, 0)
+  const totalSaleValue = productos.reduce((sum, p) => sum + p.precioVenta * p.stock, 0)
+  const totalProfit = totalSaleValue - totalCostValue
+  const profitPercentage = totalCostValue > 0 ? ((totalProfit / totalCostValue) * 100) : 0
 
   const filteredProducts = productos.filter((p) => {
     const matchesSearch = 
       p.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      p.codigo.toLowerCase().includes(searchTerm.toLowerCase()) ||
       p.categoria.toLowerCase().includes(searchTerm.toLowerCase())
     
-    const matchesCategoria = filterCategoria === "all" || p.categoria === filterCategoria
+    const matchesCategoria = filterCategoria === "all" || p.categoriaId === filterCategoria
     const matchesEstado = filterEstado === "all" || p.estado === filterEstado
     
     return matchesSearch && matchesCategoria && matchesEstado
   })
+
+  // Pagination logic
+  const totalPages = Math.ceil(filteredProducts.length / itemsPerPage)
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const endIndex = startIndex + itemsPerPage
+  const paginatedProducts = filteredProducts.slice(startIndex, endIndex)
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchTerm, filterCategoria, filterEstado])
 
   const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
@@ -258,71 +294,190 @@ export default function InventarioPage() {
     setImages((prev) => prev.filter((_, i) => i !== index))
   }, [])
 
-  const generateId = useCallback((prefix: string, items: { id: string }[]) => {
-    const lastId = items.length > 0 ? items[items.length - 1].id : `${prefix}-000`
-    const num = Number.parseInt(lastId.split("-")[1]) + 1
-    return `${prefix}-${num.toString().padStart(3, "0")}`
-  }, [])
-
   const resetProductForm = useCallback(() => {
+    setFormCodigo("")
     setFormNombre("")
-    setFormCategoria("")
     setFormDescripcion("")
+    setFormCategoriaId("default")
+    setFormProveedorId("default")
     setFormStock("")
-    setFormPrecio("")
-    setFormProveedor("")
+    setFormPrecioCompra("")
+    setFormPrecioVenta("")
+    setFormPorcentaje("")
     setImages([])
   }, [])
 
-  const handleAddProduct = useCallback((e: React.FormEvent) => {
-    e.preventDefault()
-    const stock = Number.parseInt(formStock)
-    const newProduct: Producto = {
-      id: generateId("PRD", productos),
-      nombre: formNombre,
-      categoria: formCategoria,
-      stock: stock,
-      precio: Number.parseFloat(formPrecio),
-      estado: stock === 0 ? "agotado" : stock < 10 ? "bajo" : "disponible",
-      proveedor: formProveedor,
-      imagen: images[0] || "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=400&h=400&fit=crop",
-      descripcion: formDescripcion,
+  const handlePorcentajeChange = useCallback((porcentaje: string) => {
+    setFormPorcentaje(porcentaje)
+    const porcentajeNum = Number.parseFloat(porcentaje)
+    const precioCompraNum = Number.parseFloat(formPrecioCompra)
+    if (!isNaN(porcentajeNum) && !isNaN(precioCompraNum) && precioCompraNum > 0) {
+      const precioVenta = precioCompraNum * (1 + porcentajeNum / 100)
+      setFormPrecioVenta(precioVenta.toFixed(2))
     }
-    setProductos((prev) => [...prev, newProduct])
-    setAddDialogOpen(false)
-    resetProductForm()
-  }, [formNombre, formCategoria, formStock, formPrecio, formProveedor, formDescripcion, images, productos, generateId, resetProductForm])
+  }, [formPrecioCompra])
 
-  const handleEditProduct = useCallback((e: React.FormEvent) => {
+  const handlePrecioCompraChange = useCallback((precioCompra: string) => {
+    setFormPrecioCompra(precioCompra)
+    const precioCompraNum = Number.parseFloat(precioCompra)
+    const porcentajeNum = Number.parseFloat(formPorcentaje)
+    if (!isNaN(precioCompraNum) && !isNaN(porcentajeNum) && precioCompraNum > 0) {
+      const precioVenta = precioCompraNum * (1 + porcentajeNum / 100)
+      setFormPrecioVenta(precioVenta.toFixed(2))
+    }
+  }, [formPorcentaje])
+
+  const handleAddProduct = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault()
+    
+    if (!formCodigo || !formNombre || !formCategoriaId) {
+      toast({
+        title: "Error",
+        description: "Complete todos los campos requeridos",
+        variant: "destructive"
+      })
+      return
+    }
+    
+    try {
+      const stock = Number.parseInt(formStock) || 0
+      const categoria = categorias.find(c => c.id === formCategoriaId)
+      const proveedor = proveedores.find(p => p.id === formProveedorId)
+      
+      await addDoc(collection(db, "productos"), {
+        codigo: formCodigo,
+        nombre: formNombre,
+        descripcion: formDescripcion,
+        categoriaId: formCategoriaId,
+        categoria: categoria?.nombre || "",
+        proveedorId: formProveedorId || "sin-proveedor",
+        proveedor: proveedor?.empresa || "Sin proveedor",
+        stock: stock,
+        precioCompra: Number.parseFloat(formPrecioCompra) || 0,
+        precioVenta: Number.parseFloat(formPrecioVenta) || 0,
+        porcentaje: Number.parseFloat(formPorcentaje) || 0,
+        estado: stock === 0 ? "agotado" : stock < stockConfig.stockBajo ? "bajo" : "disponible",
+        imagen: images[0] || "",
+        createdAt: Timestamp.now(),
+        createdBy: user?.id
+      })
+
+      // Update category product count
+      if (formCategoriaId && categoria) {
+        const catRef = doc(db, "categorias", formCategoriaId)
+        const currentCount = categoria.productosCount || 0
+        await updateDoc(catRef, {
+          productosCount: currentCount + 1
+        })
+      }
+      
+      toast({
+        title: "Éxito",
+        description: "Producto agregado correctamente"
+      })
+      
+      setAddDialogOpen(false)
+      resetProductForm()
+    } catch (error) {
+      console.error("Error adding product:", error)
+      toast({
+        title: "Error",
+        description: "No se pudo agregar el producto",
+        variant: "destructive"
+      })
+    }
+  }, [formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, images, categorias, proveedores, stockConfig, user, toast, resetProductForm])
+
+  const handleEditProduct = useCallback(async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedProduct) return
-    const stock = Number.parseInt(formStock)
-    const updatedProduct: Producto = {
-      ...selectedProduct,
-      nombre: formNombre,
-      categoria: formCategoria,
-      stock: stock,
-      precio: Number.parseFloat(formPrecio),
-      estado: stock === 0 ? "agotado" : stock < 10 ? "bajo" : "disponible",
-      proveedor: formProveedor,
-      imagen: images[0] || selectedProduct.imagen,
-      descripcion: formDescripcion,
+    
+    if (!formCodigo || !formNombre || !formCategoriaId) {
+      toast({
+        title: "Error",
+        description: "Complete todos los campos requeridos",
+        variant: "destructive"
+      })
+      return
     }
-    setProductos((prev) => prev.map((p) => (p.id === selectedProduct.id ? updatedProduct : p)))
-    setEditDialogOpen(false)
-    setSelectedProduct(null)
-    resetProductForm()
-  }, [selectedProduct, formNombre, formCategoria, formStock, formPrecio, formProveedor, formDescripcion, images, resetProductForm])
+    
+    try {
+      const stock = Number.parseInt(formStock) || 0
+      const categoria = categorias.find(c => c.id === formCategoriaId)
+      const proveedor = proveedores.find(p => p.id === formProveedorId)
+      const oldCategoriaId = selectedProduct.categoriaId
+      
+      await updateDoc(doc(db, "productos", selectedProduct.id), {
+        codigo: formCodigo,
+        nombre: formNombre,
+        descripcion: formDescripcion,
+        categoriaId: formCategoriaId,
+        categoria: categoria?.nombre || "",
+        proveedorId: formProveedorId || "sin-proveedor",
+        proveedor: proveedor?.empresa || "Sin proveedor",
+        stock: stock,
+        precioCompra: Number.parseFloat(formPrecioCompra) || 0,
+        precioVenta: Number.parseFloat(formPrecioVenta) || 0,
+        porcentaje: Number.parseFloat(formPorcentaje) || 0,
+        estado: stock === 0 ? "agotado" : stock < stockConfig.stockBajo ? "bajo" : "disponible",
+        imagen: images[0] || "",
+        updatedAt: Timestamp.now(),
+        updatedBy: user?.id
+      })
+
+      // Update category counts if category changed
+      if (oldCategoriaId !== formCategoriaId) {
+        // Decrease old category count
+        if (oldCategoriaId) {
+          const oldCat = categorias.find(c => c.id === oldCategoriaId)
+          if (oldCat) {
+            const oldCatRef = doc(db, "categorias", oldCategoriaId)
+            const oldCount = oldCat.productosCount || 0
+            await updateDoc(oldCatRef, {
+              productosCount: Math.max(0, oldCount - 1)
+            })
+          }
+        }
+        // Increase new category count
+        if (formCategoriaId && categoria) {
+          const newCatRef = doc(db, "categorias", formCategoriaId)
+          const newCount = categoria.productosCount || 0
+          await updateDoc(newCatRef, {
+            productosCount: newCount + 1
+          })
+        }
+      }
+      
+      toast({
+        title: "Éxito",
+        description: "Producto actualizado correctamente"
+      })
+      
+      setEditDialogOpen(false)
+      setSelectedProduct(null)
+      resetProductForm()
+    } catch (error) {
+      console.error("Error updating product:", error)
+      toast({
+        title: "Error",
+        description: "No se pudo actualizar el producto",
+        variant: "destructive"
+      })
+    }
+  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, images, categorias, proveedores, stockConfig, user, toast, resetProductForm])
 
   const openEditDialog = useCallback((producto: Producto) => {
     setSelectedProduct(producto)
+    setFormCodigo(producto.codigo)
     setFormNombre(producto.nombre)
-    setFormCategoria(producto.categoria)
     setFormDescripcion(producto.descripcion)
+    setFormCategoriaId(producto.categoriaId)
+    setFormProveedorId(producto.proveedorId === "sin-proveedor" ? "" : producto.proveedorId)
     setFormStock(producto.stock.toString())
-    setFormPrecio(producto.precio.toString())
-    setFormProveedor(producto.proveedor)
-    setImages([producto.imagen])
+    setFormPrecioCompra(producto.precioCompra.toString())
+    setFormPrecioVenta(producto.precioVenta.toString())
+    setFormPorcentaje(producto.porcentaje.toString())
+    setImages(producto.imagen ? [producto.imagen] : [])
     setEditDialogOpen(true)
   }, [])
 
@@ -336,12 +491,58 @@ export default function InventarioPage() {
     setDeleteDialogOpen(true)
   }, [])
 
-  const handleDelete = useCallback(() => {
+  const handleDelete = useCallback(async () => {
     if (!selectedProduct) return
-    setProductos((prev) => prev.filter((p) => p.id !== selectedProduct.id))
-    setDeleteDialogOpen(false)
-    setSelectedProduct(null)
-  }, [selectedProduct])
+    
+    try {
+      await deleteDoc(doc(db, "productos", selectedProduct.id))
+
+      // Decrease category product count
+      if (selectedProduct.categoriaId) {
+        const categoria = categorias.find(c => c.id === selectedProduct.categoriaId)
+        if (categoria) {
+          const catRef = doc(db, "categorias", selectedProduct.categoriaId)
+          const currentCount = categoria.productosCount || 0
+          await updateDoc(catRef, {
+            productosCount: Math.max(0, currentCount - 1)
+          })
+        }
+      }
+
+      toast({
+        title: "Éxito",
+        description: "Producto eliminado correctamente"
+      })
+      setDeleteDialogOpen(false)
+      setSelectedProduct(null)
+    } catch (error) {
+      console.error("Error deleting product:", error)
+      toast({
+        title: "Error",
+        description: "No se pudo eliminar el producto",
+        variant: "destructive"
+      })
+    }
+  }, [selectedProduct, categorias, toast])
+
+  const formatCurrency = (amount: number) => {
+    return new Intl.NumberFormat("es-CO", {
+      style: "currency",
+      currency: "COP",
+      minimumFractionDigits: 0,
+    }).format(amount)
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <div className="flex flex-col items-center gap-4">
+          <Loader2 className="h-10 w-10 text-primary animate-spin" />
+          <p className="text-muted-foreground">Cargando inventario...</p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -352,7 +553,7 @@ export default function InventarioPage() {
           <p className="text-muted-foreground text-pretty">Controla tu stock, productos y niveles de inventario.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Link href="/dashboard/categorias-proveedores">
+          <Link href="/dashboard/proveedores-categorias">
             <Button variant="outline" className="bg-transparent">
               <ExternalLink className="mr-2 h-4 w-4" />
               Gestionar Categorías y Proveedores
@@ -372,121 +573,148 @@ export default function InventarioPage() {
       </div>
 
       {/* Stats Grid */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <Card className="bg-card border-border shadow-sm card-hover animate-slide-up">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Valor Total</CardTitle>
-            <DollarSign className="h-5 w-5 text-blue-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-end justify-between">
-              <div>
-                <div className="text-2xl md:text-3xl font-bold text-foreground">
-                  ${totalValue.toLocaleString("es-CO", { minimumFractionDigits: 0 })}
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">{productos.length} productos</p>
-              </div>
-              <TrendLine color="#22c55e" trend="up" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-100">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Disponibles</CardTitle>
-            <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-end justify-between">
-              <div>
-                <div className="text-2xl md:text-3xl font-bold text-foreground">{disponibles}</div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {productos.length > 0 ? Math.round((disponibles / productos.length) * 100) : 0}% del inventario
-                </p>
-              </div>
-              <TrendLine color="#22c55e" trend="up" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-200">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Stock Bajo</CardTitle>
-            <AlertTriangle className="h-5 w-5 text-amber-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-end justify-between">
-              <div>
-                <div className="text-2xl md:text-3xl font-bold text-foreground">{stockBajo}</div>
-                <p className="text-xs text-muted-foreground mt-1">Requieren reabastecimiento</p>
-              </div>
-              <TrendLine color="#f59e0b" trend="stable" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-300">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Agotados</CardTitle>
-            <XCircle className="h-5 w-5 text-red-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-end justify-between">
-              <div>
-                <div className="text-2xl md:text-3xl font-bold text-foreground">{agotados}</div>
-                <p className="text-xs text-muted-foreground mt-1">Pedido urgente</p>
-              </div>
-              <TrendLine color="#ef4444" trend="down" />
-            </div>
-          </CardContent>
-        </Card>
+<div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+  <Card className="bg-card border-border shadow-sm card-hover animate-slide-up">
+    <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+      <CardTitle className="text-xs font-medium text-muted-foreground">Utilidad del Inventario</CardTitle>
+      <TrendingUp className="h-4 w-4 text-emerald-500" />
+    </CardHeader>
+    <CardContent className="pb-2">
+      <div className="space-y-1">
+        <div className="text-xl font-bold text-emerald-600">
+          {formatCurrency(totalProfit)}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {profitPercentage.toFixed(1)}% de ganancia
+        </p>
       </div>
+    </CardContent>
+  </Card>
 
-      {/* Search and Filters */}
-      <Card className="bg-card border-border shadow-sm animate-slide-up delay-150">
+  <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-100">
+    <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+      <CardTitle className="text-xs font-medium text-muted-foreground">Valor de Inventario</CardTitle>
+      <DollarSign className="h-4 w-4 text-blue-500" />
+    </CardHeader>
+    <CardContent className="pb-2">
+      <div className="space-y-1">
+        <div>
+          <p className="text-xs text-muted-foreground">Costo</p>
+          <div className="text-sm font-bold text-foreground">
+            {formatCurrency(totalCostValue)}
+          </div>
+        </div>
+        <div>
+          <p className="text-xs text-muted-foreground">Venta</p>
+          <div className="text-sm font-bold text-emerald-600">
+            {formatCurrency(totalSaleValue)}
+          </div>
+        </div>
+      </div>
+    </CardContent>
+  </Card>
+
+  <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-200">
+    <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+      <CardTitle className="text-xs font-medium text-muted-foreground">Disponibles</CardTitle>
+      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+    </CardHeader>
+    <CardContent className="pb-2">
+      <div className="space-y-1">
+        <div className="text-xl font-bold text-foreground">{disponibles}</div>
+        <p className="text-xs text-muted-foreground">
+          {productos.length > 0 ? Math.round((disponibles / productos.length) * 100) : 0}% del inventario
+        </p>
+      </div>
+    </CardContent>
+  </Card>
+
+  <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-300">
+    <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+      <CardTitle className="text-xs font-medium text-muted-foreground">Stock Bajo</CardTitle>
+      <AlertTriangle className="h-4 w-4 text-amber-500" />
+    </CardHeader>
+    <CardContent className="pb-2">
+      <div className="space-y-1">
+        <div className="text-xl font-bold text-foreground">{stockBajo}</div>
+        <p className="text-xs text-muted-foreground">Requieren reabastecimiento</p>
+      </div>
+    </CardContent>
+  </Card>
+
+  <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-400">
+    <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+      <CardTitle className="text-xs font-medium text-muted-foreground">Agotados</CardTitle>
+      <XCircle className="h-4 w-4 text-red-500" />
+    </CardHeader>
+    <CardContent className="pb-2">
+      <div className="space-y-1">
+        <div className="text-xl font-bold text-foreground">{agotados}</div>
+        <p className="text-xs text-muted-foreground">Pedido urgente</p>
+      </div>
+    </CardContent>
+  </Card>
+
+  <Card className="bg-card border-border shadow-sm card-hover animate-slide-up delay-500">
+    <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
+      <CardTitle className="text-xs font-medium text-muted-foreground">Total Productos</CardTitle>
+      <Package className="h-4 w-4 text-blue-500" />
+    </CardHeader>
+    <CardContent className="pb-2">
+      <div className="space-y-1">
+        <div className="text-xl font-bold text-foreground">{productos.length}</div>
+        <p className="text-xs text-muted-foreground">En inventario</p>
+      </div>
+    </CardContent>
+  </Card>
+</div>
+
+      {/* Filters */}
+      <Card className="bg-card border-border shadow-sm">
         <CardContent className="p-4">
           <div className="flex flex-col md:flex-row gap-4">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                type="text"
-                placeholder="Buscar por nombre, código o categoría..."
-                className="pl-10 bg-background"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
+            <div className="flex-1">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
+                <Input
+                  placeholder="Buscar por nombre, código o categoría..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-9 bg-background"
+                />
+              </div>
             </div>
             <Select value={filterCategoria} onValueChange={setFilterCategoria}>
-              <SelectTrigger className="w-full md:w-48">
-                <SelectValue placeholder="Categoría" />
+              <SelectTrigger className="w-full md:w-[200px] bg-background">
+                <SelectValue placeholder="Todas las categorías" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todas las categorías</SelectItem>
-                {categoriasDisponibles.map((cat) => (
-                  <SelectItem key={cat.id} value={cat.nombre}>
+                {categorias.map((cat) => (
+                  <SelectItem key={cat.id} value={cat.id}>
                     {cat.nombre}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <Select value={filterEstado} onValueChange={setFilterEstado}>
-              <SelectTrigger className="w-full md:w-40">
-                <SelectValue placeholder="Estado" />
+              <SelectTrigger className="w-full md:w-[180px] bg-background">
+                <SelectValue placeholder="Todos" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Todos</SelectItem>
-                <SelectItem value="disponible">Disponible</SelectItem>
+                <SelectItem value="disponible">Disponibles</SelectItem>
                 <SelectItem value="bajo">Stock Bajo</SelectItem>
-                <SelectItem value="agotado">Agotado</SelectItem>
+                <SelectItem value="agotado">Agotados</SelectItem>
               </SelectContent>
             </Select>
           </div>
         </CardContent>
       </Card>
 
-      {/* Products Table */}
+      {/* Products Table - Improved Design */}
       <Card className="bg-card border-border shadow-sm animate-slide-up delay-200">
-        <CardHeader className="pb-3">
+        <CardHeader className="pb-3 border-b border-border">
           <div className="flex items-center justify-between">
             <CardTitle className="text-lg font-semibold">Lista de Productos</CardTitle>
             <Badge variant="secondary" className="font-normal">
@@ -498,93 +726,164 @@ export default function InventarioPage() {
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>
-                <TableRow className="bg-muted/50">
-                  <TableHead className="font-semibold">Producto</TableHead>
-                  <TableHead className="font-semibold">Categoría</TableHead>
-                  <TableHead className="font-semibold">Proveedor</TableHead>
-                  <TableHead className="font-semibold text-center">Stock</TableHead>
-                  <TableHead className="font-semibold text-right">Precio</TableHead>
-                  <TableHead className="font-semibold text-center">Estado</TableHead>
-                  <TableHead className="font-semibold text-center">Acciones</TableHead>
+                <TableRow className="bg-muted/30 hover:bg-muted/30">
+                  <TableHead className="font-semibold w-[120px]">Código</TableHead>
+                  <TableHead className="font-semibold min-w-[300px]">Producto</TableHead>
+                  <TableHead className="font-semibold w-[140px]">Categoría / Proveedor</TableHead>
+                  <TableHead className="font-semibold text-center w-[100px]">Stock</TableHead>
+                  <TableHead className="font-semibold text-right w-[180px]">Precios</TableHead>
+                  <TableHead className="font-semibold text-center w-[100px]">Estado</TableHead>
+                  <TableHead className="font-semibold text-center w-[80px]">Acciones</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredProducts.map((producto, index) => (
-                  <TableRow 
-                    key={producto.id} 
-                    className="hover:bg-muted/50 transition-colors"
-                    style={{ animationDelay: `${index * 50}ms` }}
-                  >
-                    <TableCell>
-                      <div className="flex items-center gap-3">
-                        <div 
-                          className="relative w-12 h-12 rounded-lg overflow-hidden bg-muted cursor-pointer hover:opacity-80 transition-opacity"
-                          onClick={() => openImageModal(producto)}
-                        >
-                          <img
-                            src={producto.imagen || "/placeholder.svg"}
-                            alt={producto.nombre}
-                            className="w-full h-full object-cover"
-                          />
-                        </div>
-                        <div>
-                          <p className="font-medium text-foreground">{producto.nombre}</p>
-                          <p className="text-xs text-muted-foreground">{producto.id}</p>
-                        </div>
+                {paginatedProducts.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center text-muted-foreground py-12">
+                      <div className="flex flex-col items-center gap-2">
+                        <ImageIcon className="h-12 w-12 text-muted-foreground/50" />
+                        <p className="text-sm">No se encontraron productos</p>
                       </div>
                     </TableCell>
-                    <TableCell>
-                      <Badge variant="outline" className="font-normal">
-                        {producto.categoria}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-muted-foreground">{producto.proveedor}</TableCell>
-                    <TableCell className="text-center font-medium">{producto.stock}</TableCell>
-                    <TableCell className="text-right font-medium">
-                      ${producto.precio.toLocaleString("es-CO")}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      {getEstadoBadge(producto.estado, producto.stock)}
-                    </TableCell>
-                    <TableCell className="text-center">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-8 w-8">
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => openImageModal(producto)}>
-                            <Eye className="mr-2 h-4 w-4" />
-                            Ver Detalles
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => openEditDialog(producto)}>
-                            <Edit className="mr-2 h-4 w-4" />
-                            Editar
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            className="text-destructive focus:text-destructive"
-                            onClick={() => openDeleteDialog(producto)}
+                  </TableRow>
+                ) : (
+                  paginatedProducts.map((producto) => (
+                    <TableRow 
+                      key={producto.id} 
+                      className="hover:bg-muted/40 transition-colors"
+                    >
+                      <TableCell className="font-mono text-sm font-medium">
+                        {producto.codigo}
+                      </TableCell>
+                      
+                      <TableCell>
+                        <div className="flex items-center gap-3">
+                          <div 
+                            className="relative w-14 h-14 rounded-lg overflow-hidden bg-muted border border-border cursor-pointer hover:ring-2 hover:ring-primary/50 transition-all"
+                            onClick={() => openImageModal(producto)}
                           >
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            Eliminar
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {filteredProducts.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
-                      No se encontraron productos
-                    </TableCell>
-                  </TableRow>
+                            <img
+                              src={producto.imagen || "/placeholder.svg"}
+                              alt={producto.nombre}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0 max-w-[250px]">
+                            <p className="font-semibold text-foreground truncate">{producto.nombre}</p>
+                            <p className="text-xs text-muted-foreground line-clamp-2 whitespace-normal break-words">{producto.descripcion || "Sin descripción"}</p>
+                          </div>
+                        </div>
+                      </TableCell>
+                      
+                      <TableCell>
+                        <div className="space-y-1">
+                          <Badge variant="outline" className="text-xs font-normal">
+                            {producto.categoria}
+                          </Badge>
+                          <p className="text-xs text-muted-foreground truncate max-w-[130px]">
+                            {producto.proveedor}
+                          </p>
+                        </div>
+                      </TableCell>
+                      
+                      <TableCell className="text-center">
+                        <div className="flex flex-col items-center gap-1">
+                          <span className="text-lg font-bold">{producto.stock}</span>
+                          <span className="text-xs text-muted-foreground">unidades</span>
+                        </div>
+                      </TableCell>
+                      
+                      <TableCell>
+                        <div className="space-y-1 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="text-xs text-muted-foreground">Compra:</span>
+                            <span className="text-sm font-medium">{formatCurrency(producto.precioCompra)}</span>
+                          </div>
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="text-xs text-muted-foreground">Venta:</span>
+                            <span className="text-sm font-semibold text-emerald-600">{formatCurrency(producto.precioVenta)}</span>
+                          </div>
+                          <Badge variant="secondary" className="text-xs">
+                            +{formatCurrency(producto.precioVenta - producto.precioCompra)} utilidad
+                          </Badge>
+                        </div>
+                      </TableCell>
+                      
+                      <TableCell className="text-center">
+                        {getEstadoBadge(producto.estado, producto.stock)}
+                      </TableCell>
+                      
+                      <TableCell className="text-center">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-9 w-9 hover:bg-muted">
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-[160px]">
+                            <DropdownMenuItem onClick={() => openEditDialog(producto)}>
+                              <Edit className="mr-2 h-4 w-4" />
+                              Editar
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem 
+                              onClick={() => openDeleteDialog(producto)}
+                              className="text-destructive focus:text-destructive"
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              Eliminar
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    </TableRow>
+                  ))
                 )}
               </TableBody>
             </Table>
           </div>
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between px-4 py-4 border-t border-border">
+              <div className="text-sm text-muted-foreground">
+                Mostrando {startIndex + 1} - {Math.min(endIndex, filteredProducts.length)} de {filteredProducts.length} productos
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                  disabled={currentPage === 1}
+                  className="bg-transparent"
+                >
+                  <ChevronLeft className="h-4 w-4 mr-1" />
+                  Anterior
+                </Button>
+                <div className="flex gap-1">
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                    <Button
+                      key={page}
+                      variant={currentPage === page ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setCurrentPage(page)}
+                      className={currentPage === page ? "" : "bg-transparent"}
+                    >
+                      {page}
+                    </Button>
+                  ))}
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                  disabled={currentPage === totalPages}
+                  className="bg-transparent"
+                >
+                  Siguiente
+                  <ChevronRight className="h-4 w-4 ml-1" />
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -592,87 +891,29 @@ export default function InventarioPage() {
       <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Agregar Nuevo Producto</DialogTitle>
-            <DialogDescription>
-              Completa la información del producto. Las categorías y proveedores se gestionan en{" "}
-              <Link href="/dashboard/categorias-proveedores" className="text-primary hover:underline">
-                Gestión Comercial
-              </Link>.
-            </DialogDescription>
+            <DialogTitle>Agregar Producto</DialogTitle>
+            <DialogDescription>Registra un nuevo producto en el inventario</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAddProduct}>
             <div className="grid gap-4 py-4">
               <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="codigo">Código *</Label>
+                  <Input
+                    id="codigo"
+                    value={formCodigo}
+                    onChange={(e) => setFormCodigo(e.target.value)}
+                    placeholder="Ej: PRD-001"
+                    required
+                  />
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="nombre">Nombre del Producto *</Label>
                   <Input
                     id="nombre"
                     value={formNombre}
                     onChange={(e) => setFormNombre(e.target.value)}
-                    placeholder="Ej: Escoba Industrial"
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="categoria">Categoría *</Label>
-                  <Select value={formCategoria} onValueChange={setFormCategoria} required>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar categoría" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categoriasDisponibles.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.nombre}>
-                          {cat.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="proveedor">Proveedor *</Label>
-                  <Select value={formProveedor} onValueChange={setFormProveedor} required>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar proveedor" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {proveedoresDisponibles.map((prov) => (
-                        <SelectItem key={prov.id} value={prov.nombre}>
-                          {prov.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="stock">Stock Inicial *</Label>
-                  <Input
-                    id="stock"
-                    type="number"
-                    min="0"
-                    value={formStock}
-                    onChange={(e) => setFormStock(e.target.value)}
-                    placeholder="0"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="precio">Precio Unitario *</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
-                  <Input
-                    id="precio"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={formPrecio}
-                    onChange={(e) => setFormPrecio(e.target.value)}
-                    className="pl-8"
-                    placeholder="0.00"
+                    placeholder="Ej: Escoba DB Plus"
                     required
                   />
                 </div>
@@ -684,54 +925,122 @@ export default function InventarioPage() {
                   id="descripcion"
                   value={formDescripcion}
                   onChange={(e) => setFormDescripcion(e.target.value)}
-                  placeholder="Descripción del producto..."
-                  rows={3}
+                  placeholder="Descripción del producto"
+                  rows={2}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="categoria">Categoría *</Label>
+                  <Select value={formCategoriaId} onValueChange={setFormCategoriaId} required>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccione categoría" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categorias.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.id}>
+                          {cat.nombre}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="proveedor">Proveedor</Label>
+                  <Select value={formProveedorId} onValueChange={setFormProveedorId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccione proveedor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default">Sin proveedor</SelectItem>
+                      {proveedores.map((prov) => (
+                        <SelectItem key={prov.id} value={prov.id}>
+                          {prov.empresa}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="stock">Stock</Label>
+                  <Input
+                    id="stock"
+                    type="number"
+                    value={formStock}
+                    onChange={(e) => setFormStock(e.target.value)}
+                    placeholder="0"
+                    min="0"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="precioCompra">Precio de Compra</Label>
+                  <Input
+                    id="precioCompra"
+                    type="number"
+                    value={formPrecioCompra}
+                    onChange={(e) => handlePrecioCompraChange(e.target.value)}
+                    placeholder="0.00"
+                    step="0.01"
+                    min="0"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="precioVenta">Precio de Venta</Label>
+                <Input
+                  id="precioVenta"
+                  type="number"
+                  value={formPrecioVenta}
+                  onChange={(e) => setFormPrecioVenta(e.target.value)}
+                  placeholder="0.00"
+                  step="0.01"
+                  min="0"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label>Imagen del Producto</Label>
-                <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageUpload}
-                    className="hidden"
-                    id="image-upload"
-                  />
-                  <label htmlFor="image-upload" className="cursor-pointer">
-                    {images.length > 0 ? (
-                      <div className="relative inline-block">
-                        <img
-                          src={images[0] || "/placeholder.svg"}
-                          alt="Preview"
-                          className="w-32 h-32 object-cover rounded-lg mx-auto"
-                        />
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="destructive"
-                          className="absolute -top-2 -right-2 h-6 w-6"
-                          onClick={(e) => {
-                            e.preventDefault()
-                            removeImage(0)
-                          }}
-                        >
-                          <X className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center gap-2">
-                        <Upload className="h-10 w-10 text-muted-foreground" />
-                        <p className="text-sm text-muted-foreground">
-                          Haz clic o arrastra una imagen
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          PNG, JPG hasta 5MB
-                        </p>
-                      </div>
-                    )}
-                  </label>
+                <div className="flex items-center gap-4">
+                  {images.length > 0 && (
+                    <div className="relative w-20 h-20 rounded-lg overflow-hidden bg-muted">
+                      <img
+                        src={images[0] || "/placeholder.svg"}
+                        alt="Preview"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeImage(0)}
+                        className="absolute top-1 right-1 p-1 rounded-full bg-destructive text-destructive-foreground"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+                  <div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageUpload}
+                      className="hidden"
+                      id="image-upload"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="bg-transparent"
+                      onClick={() => document.getElementById("image-upload")?.click()}
+                    >
+                      <Upload className="mr-2 h-4 w-4" />
+                      Subir Imagen
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -739,9 +1048,7 @@ export default function InventarioPage() {
               <Button type="button" variant="outline" className="bg-transparent" onClick={() => setAddDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit" disabled={!formNombre || !formCategoria || !formStock || !formPrecio || !formProveedor}>
-                Agregar Producto
-              </Button>
+              <Button type="submit">Agregar Producto</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -752,80 +1059,28 @@ export default function InventarioPage() {
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Editar Producto</DialogTitle>
-            <DialogDescription>
-              Modifica la información del producto.
-            </DialogDescription>
+            <DialogDescription>Modifica la información del producto</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleEditProduct}>
             <div className="grid gap-4 py-4">
               <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-codigo">Código *</Label>
+                  <Input
+                    id="edit-codigo"
+                    value={formCodigo}
+                    onChange={(e) => setFormCodigo(e.target.value)}
+                    placeholder="Ej: PRD-001"
+                    required
+                  />
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="edit-nombre">Nombre del Producto *</Label>
                   <Input
                     id="edit-nombre"
                     value={formNombre}
                     onChange={(e) => setFormNombre(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-categoria">Categoría *</Label>
-                  <Select value={formCategoria} onValueChange={setFormCategoria} required>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar categoría" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categoriasDisponibles.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.nombre}>
-                          {cat.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="edit-proveedor">Proveedor *</Label>
-                  <Select value={formProveedor} onValueChange={setFormProveedor} required>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccionar proveedor" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {proveedoresDisponibles.map((prov) => (
-                        <SelectItem key={prov.id} value={prov.nombre}>
-                          {prov.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-stock">Stock *</Label>
-                  <Input
-                    id="edit-stock"
-                    type="number"
-                    min="0"
-                    value={formStock}
-                    onChange={(e) => setFormStock(e.target.value)}
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit-precio">Precio Unitario *</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">$</span>
-                  <Input
-                    id="edit-precio"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={formPrecio}
-                    onChange={(e) => setFormPrecio(e.target.value)}
-                    className="pl-8"
+                    placeholder="Ej: Escoba DB Plus"
                     required
                   />
                 </div>
@@ -837,50 +1092,136 @@ export default function InventarioPage() {
                   id="edit-descripcion"
                   value={formDescripcion}
                   onChange={(e) => setFormDescripcion(e.target.value)}
-                  rows={3}
+                  placeholder="Descripción del producto"
+                  rows={2}
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-categoria">Categoría *</Label>
+                  <Select value={formCategoriaId} onValueChange={setFormCategoriaId} required>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccione categoría" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categorias.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.id}>
+                          {cat.nombre}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-proveedor">Proveedor</Label>
+                  <Select value={formProveedorId} onValueChange={setFormProveedorId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Seleccione proveedor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default">Sin proveedor</SelectItem>
+                      {proveedores.map((prov) => (
+                        <SelectItem key={prov.id} value={prov.id}>
+                          {prov.empresa}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-stock">Stock</Label>
+                  <Input
+                    id="edit-stock"
+                    type="number"
+                    value={formStock}
+                    onChange={(e) => setFormStock(e.target.value)}
+                    placeholder="0"
+                    min="0"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-precioCompra">Precio de Compra</Label>
+                  <Input
+                    id="edit-precioCompra"
+                    type="number"
+                    value={formPrecioCompra}
+                    onChange={(e) => handlePrecioCompraChange(e.target.value)}
+                    placeholder="0.00"
+                    step="0.01"
+                    min="0"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-porcentaje">Porcentaje de Ganancia (%)</Label>
+                  <Input
+                    id="edit-porcentaje"
+                    type="number"
+                    value={formPorcentaje}
+                    onChange={(e) => handlePorcentajeChange(e.target.value)}
+                    placeholder="0"
+                    step="0.01"
+                    min="0"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="edit-precioVenta">Precio de Venta</Label>
+                  <Input
+                    id="edit-precioVenta"
+                    type="number"
+                    value={formPrecioVenta}
+                    onChange={(e) => setFormPrecioVenta(e.target.value)}
+                    placeholder="0.00"
+                    step="0.01"
+                    min="0"
+                  />
+                </div>
               </div>
 
               <div className="space-y-2">
                 <Label>Imagen del Producto</Label>
-                <div className="border-2 border-dashed border-border rounded-lg p-6 text-center hover:border-primary/50 transition-colors">
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageUpload}
-                    className="hidden"
-                    id="edit-image-upload"
-                  />
-                  <label htmlFor="edit-image-upload" className="cursor-pointer">
-                    {images.length > 0 ? (
-                      <div className="relative inline-block">
-                        <img
-                          src={images[0] || "/placeholder.svg"}
-                          alt="Preview"
-                          className="w-32 h-32 object-cover rounded-lg mx-auto"
-                        />
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="destructive"
-                          className="absolute -top-2 -right-2 h-6 w-6"
-                          onClick={(e) => {
-                            e.preventDefault()
-                            removeImage(0)
-                          }}
-                        >
-                          <X className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center gap-2">
-                        <ImageIcon className="h-10 w-10 text-muted-foreground" />
-                        <p className="text-sm text-muted-foreground">
-                          Haz clic para cambiar imagen
-                        </p>
-                      </div>
-                    )}
-                  </label>
+                <div className="flex items-center gap-4">
+                  {images.length > 0 && (
+                    <div className="relative w-20 h-20 rounded-lg overflow-hidden bg-muted">
+                      <img
+                        src={images[0] || "/placeholder.svg"}
+                        alt="Preview"
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeImage(0)}
+                        className="absolute top-1 right-1 p-1 rounded-full bg-destructive text-destructive-foreground"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  )}
+                  <div>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageUpload}
+                      className="hidden"
+                      id="edit-image-upload"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="bg-transparent"
+                      onClick={() => document.getElementById("edit-image-upload")?.click()}
+                    >
+                      <Upload className="mr-2 h-4 w-4" />
+                      Cambiar Imagen
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -888,51 +1229,24 @@ export default function InventarioPage() {
               <Button type="button" variant="outline" className="bg-transparent" onClick={() => setEditDialogOpen(false)}>
                 Cancelar
               </Button>
-              <Button type="submit">
-                Guardar Cambios
-              </Button>
+              <Button type="submit">Guardar Cambios</Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* View Product Image Modal */}
+      {/* Image Modal */}
       <Dialog open={imageModalOpen} onOpenChange={setImageModalOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>{selectedProduct?.nombre}</DialogTitle>
-            <DialogDescription>{selectedProduct?.id}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div className="aspect-square rounded-lg overflow-hidden bg-muted">
-              <img
-                src={selectedProduct?.imagen || "/placeholder.svg"}
-                alt={selectedProduct?.nombre}
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <p className="text-muted-foreground">Categoría</p>
-                <p className="font-medium">{selectedProduct?.categoria}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Proveedor</p>
-                <p className="font-medium">{selectedProduct?.proveedor}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Stock</p>
-                <p className="font-medium">{selectedProduct?.stock} unidades</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Precio</p>
-                <p className="font-medium">${selectedProduct?.precio.toLocaleString("es-CO")}</p>
-              </div>
-            </div>
-            <div>
-              <p className="text-muted-foreground text-sm">Descripción</p>
-              <p className="text-sm">{selectedProduct?.descripcion || "Sin descripción"}</p>
-            </div>
+          <div className="relative w-full h-[500px] bg-muted rounded-lg overflow-hidden">
+            <img
+              src={selectedProduct?.imagen || "/placeholder.svg"}
+              alt={selectedProduct?.nombre}
+              className="w-full h-full object-contain"
+            />
           </div>
         </DialogContent>
       </Dialog>
@@ -941,18 +1255,15 @@ export default function InventarioPage() {
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Eliminar Producto</AlertDialogTitle>
+            <AlertDialogTitle>Confirmar Eliminación</AlertDialogTitle>
             <AlertDialogDescription>
-              ¿Estás seguro de que deseas eliminar <strong>{selectedProduct?.nombre}</strong>? 
+              ¿Estás seguro de que deseas eliminar el producto "{selectedProduct?.nombre}"?
               Esta acción no se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
+            <AlertDialogAction className="bg-destructive text-destructive-foreground">
               Eliminar
             </AlertDialogAction>
           </AlertDialogFooter>
