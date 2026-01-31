@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { db } from "@/lib/firebase"
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp } from "firebase/firestore"
+import { collection, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp, getDocs, onSnapshot } from "firebase/firestore"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -160,59 +160,66 @@ export default function CategoriasProveedoresClientesPage() {
   const isVendedor = user?.rol === "Vendedor"
   const canRegisterClients = isAdmin || isVendedor
 
-  // Load data
+  // Real-time data listeners
   useEffect(() => {
-    if (typeof window !== "undefined" && db) {
-      loadData()
-    }
-  }, [])
+    if (typeof window === "undefined" || !db) return
 
-  const loadData = async () => {
-    try {
-      setLoading(true)
-      
-      // Load categorias
-      const categoriasRef = collection(db, "categorias")
-      const categoriasQuery = query(categoriasRef, orderBy("createdAt", "desc"))
-      const categoriasSnapshot = await getDocs(categoriasQuery)
-      const categoriasData = categoriasSnapshot.docs.map(doc => ({
+    setLoading(true)
+
+    // Real-time listener for categorias
+    const categoriasRef = collection(db, "categorias")
+    const categoriasQuery = query(categoriasRef, orderBy("createdAt", "desc"))
+    const unsubscribeCategorias = onSnapshot(categoriasQuery, (snapshot) => {
+      const categoriasData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       } as Categoria))
       setCategorias(categoriasData)
-      
-      // Load clientes
-      const clientesRef = collection(db, "clientes")
-      const clientesQuery = query(clientesRef, orderBy("createdAt", "desc"))
-      const clientesSnapshot = await getDocs(clientesQuery)
-      const clientesData = clientesSnapshot.docs.map(doc => ({
+      setLoading(false)
+    }, (error) => {
+      console.error("Error loading categorias:", error)
+      toast({
+        title: "Error",
+        description: "No se pudieron cargar las categorías",
+        variant: "destructive"
+      })
+      setLoading(false)
+    })
+
+    // Real-time listener for clientes
+    const clientesRef = collection(db, "clientes")
+    const clientesQuery = query(clientesRef, orderBy("createdAt", "desc"))
+    const unsubscribeClientes = onSnapshot(clientesQuery, (snapshot) => {
+      const clientesData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       } as Cliente))
       setClientes(clientesData)
-      
-      // Load vendedores (usuarios con rol Vendedor)
-      const usuariosRef = collection(db, "usuarios")
-      const usuariosSnapshot = await getDocs(usuariosRef)
-      const vendedoresData = usuariosSnapshot.docs
+    }, (error) => {
+      console.error("Error loading clientes:", error)
+    })
+
+    // Real-time listener for vendedores (usuarios)
+    const usuariosRef = collection(db, "usuarios")
+    const unsubscribeUsuarios = onSnapshot(usuariosRef, (snapshot) => {
+      const vendedoresData = snapshot.docs
         .filter(doc => doc.data().rol === "Vendedor")
         .map(doc => ({
           id: doc.id,
           nombre: doc.data().nombre
         } as Vendedor))
       setVendedores(vendedoresData)
-      
-    } catch (error) {
-      console.error("Error loading data:", error)
-      toast({
-        title: "Error",
-        description: "No se pudieron cargar los datos",
-        variant: "destructive"
-      })
-    } finally {
-      setLoading(false)
+    }, (error) => {
+      console.error("Error loading vendedores:", error)
+    })
+
+    // Cleanup subscriptions on unmount
+    return () => {
+      unsubscribeCategorias()
+      unsubscribeClientes()
+      unsubscribeUsuarios()
     }
-  }
+  }, [toast])
 
   // Stats
   const totalCategorias = categorias.length
@@ -288,7 +295,6 @@ export default function CategoriasProveedoresClientesPage() {
       
       setAddCategoriaOpen(false)
       resetCatForm()
-      loadData()
     } catch (error) {
       console.error("Error adding categoria:", error)
       toast({
@@ -346,7 +352,6 @@ export default function CategoriasProveedoresClientesPage() {
       setEditCategoriaOpen(false)
       setSelectedCategoria(null)
       resetCatForm()
-      loadData()
     } catch (error) {
       console.error("Error updating categoria:", error)
       toast({
@@ -384,7 +389,6 @@ export default function CategoriasProveedoresClientesPage() {
       
       setDeleteCategoriaOpen(false)
       setSelectedCategoria(null)
-      loadData()
     } catch (error) {
       console.error("Error deleting categoria:", error)
       toast({
@@ -475,7 +479,6 @@ export default function CategoriasProveedoresClientesPage() {
       
       setAddClienteOpen(false)
       resetCliForm()
-      loadData()
     } catch (error) {
       console.error("Error adding cliente:", error)
       toast({
@@ -560,7 +563,6 @@ export default function CategoriasProveedoresClientesPage() {
       setEditClienteOpen(false)
       setSelectedCliente(null)
       resetCliForm()
-      loadData()
     } catch (error) {
       console.error("Error updating cliente:", error)
       toast({
@@ -599,7 +601,6 @@ export default function CategoriasProveedoresClientesPage() {
       
       setDeleteClienteOpen(false)
       setSelectedCliente(null)
-      loadData()
     } catch (error) {
       console.error("Error deleting cliente:", error)
       toast({

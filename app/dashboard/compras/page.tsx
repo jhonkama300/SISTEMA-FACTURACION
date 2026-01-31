@@ -33,12 +33,12 @@ import { PageHeader } from "@/components/ui/page-header"
 import { ShoppingBag, Plus, Search, Package, DollarSign, Calendar, Building2, Loader2, Receipt } from "lucide-react"
 import { 
   collection, 
-  getDocs, 
   addDoc, 
-  doc,
   query,
   orderBy,
-  Timestamp
+  Timestamp,
+  onSnapshot,
+  getDocs
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
@@ -88,17 +88,17 @@ export default function ComprasPage() {
   const [selectedProveedor, setSelectedProveedor] = useState("")
   const [items, setItems] = useState<CompraItem[]>([{ producto: "", cantidad: 1, precioUnitario: 0, subtotal: 0 }])
   
-  // Load data
-  const loadData = useCallback(async () => {
-    try {
-      setLoading(true)
-      if (!db) return
+  // Real-time data listeners
+  useEffect(() => {
+    if (typeof window === "undefined" || !db) return
 
-      // Load proveedores
-      const proveedoresRef = collection(db, "proveedores")
-      const proveedoresSnap = await getDocs(proveedoresRef)
+    setLoading(true)
+
+    // Real-time listener for proveedores
+    const proveedoresRef = collection(db, "proveedores")
+    const unsubscribeProveedores = onSnapshot(proveedoresRef, (snapshot) => {
       const proveedoresData: Proveedor[] = []
-      proveedoresSnap.forEach((doc) => {
+      snapshot.forEach((doc) => {
         const data = doc.data()
         proveedoresData.push({
           id: doc.id,
@@ -108,13 +108,16 @@ export default function ComprasPage() {
         })
       })
       setProveedores(proveedoresData)
+    }, (error) => {
+      console.error("Error loading proveedores:", error)
+    })
 
-      // Load compras
-      const comprasRef = collection(db, "compras")
-      const q = query(comprasRef, orderBy("createdAt", "desc"))
-      const comprasSnap = await getDocs(q)
+    // Real-time listener for compras
+    const comprasRef = collection(db, "compras")
+    const q = query(comprasRef, orderBy("createdAt", "desc"))
+    const unsubscribeCompras = onSnapshot(q, (snapshot) => {
       const comprasData: Compra[] = []
-      comprasSnap.forEach((doc) => {
+      snapshot.forEach((doc) => {
         const data = doc.data()
         comprasData.push({
           id: doc.id,
@@ -133,21 +136,23 @@ export default function ComprasPage() {
         })
       })
       setCompras(comprasData)
-    } catch (error) {
-      console.error("Error loading data:", error)
+      setLoading(false)
+    }, (error) => {
+      console.error("Error loading compras:", error)
       toast({
         title: "Error",
-        description: "Error al cargar los datos",
+        description: "Error al cargar las compras",
         variant: "destructive"
       })
-    } finally {
       setLoading(false)
+    })
+
+    // Cleanup subscriptions on unmount
+    return () => {
+      unsubscribeProveedores()
+      unsubscribeCompras()
     }
   }, [toast])
-
-  useEffect(() => {
-    loadData()
-  }, [loadData])
 
   const calculateItemSubtotal = (cantidad: number, precioUnitario: number) => {
     return cantidad * precioUnitario
@@ -228,7 +233,6 @@ export default function ComprasPage() {
 
       setIsCreateOpen(false)
       resetForm()
-      loadData()
     } catch (error) {
       console.error("Error creating compra:", error)
       toast({

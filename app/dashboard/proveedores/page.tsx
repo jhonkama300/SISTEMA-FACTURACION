@@ -5,7 +5,7 @@ import React from "react"
 import { useState, useEffect } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { db } from "@/lib/firebase"
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp } from "firebase/firestore"
+import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp, onSnapshot } from "firebase/firestore"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -51,7 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Truck, Plus, Search, Phone, Mail, Edit, Trash2, MoreVertical, Building2, CheckCircle2, Clock } from "lucide-react"
+import { Truck, Plus, Search, Phone, Mail, Edit, Trash2, MoreVertical, Building2, CheckCircle2, Clock, FolderPlus, Loader2 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 
 interface Proveedor {
@@ -96,51 +96,59 @@ export default function ProveedoresPage() {
   const [direccion, setDireccion] = useState("")
   const [categoriaId, setCategoriaId] = useState("")
   const [estado, setEstado] = useState<"activo" | "pendiente" | "inactivo">("activo")
+  
+  // New Category Dialog state
+  const [addCategoriaOpen, setAddCategoriaOpen] = useState(false)
+  const [nuevaCatNombre, setNuevaCatNombre] = useState("")
+  const [savingCategoria, setSavingCategoria] = useState(false)
 
   // Check if user is admin
   const isAdmin = user?.rol === "Administrador"
 
-  // Load data
+  // Real-time data listeners
   useEffect(() => {
-    if (typeof window !== "undefined" && db) {
-      loadData()
-    }
-  }, [])
+    if (typeof window === "undefined" || !db) return
 
-  const loadData = async () => {
-    try {
-      setLoading(true)
-      
-      // Load proveedores
-      const proveedoresRef = collection(db, "proveedores")
-      const proveedoresQuery = query(proveedoresRef, orderBy("createdAt", "desc"))
-      const proveedoresSnapshot = await getDocs(proveedoresQuery)
-      const proveedoresData = proveedoresSnapshot.docs.map(doc => ({
+    setLoading(true)
+
+    // Real-time listener for proveedores
+    const proveedoresRef = collection(db, "proveedores")
+    const proveedoresQuery = query(proveedoresRef, orderBy("createdAt", "desc"))
+    const unsubscribeProveedores = onSnapshot(proveedoresQuery, (snapshot) => {
+      const proveedoresData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       } as Proveedor))
       setProveedores(proveedoresData)
-      
-      // Load categorias
-      const categoriasRef = collection(db, "categorias")
-      const categoriasSnapshot = await getDocs(categoriasRef)
-      const categoriasData = categoriasSnapshot.docs.map(doc => ({
+      setLoading(false)
+    }, (error) => {
+      console.error("Error loading proveedores:", error)
+      toast({
+        title: "Error",
+        description: "No se pudieron cargar los proveedores",
+        variant: "destructive"
+      })
+      setLoading(false)
+    })
+
+    // Real-time listener for categorias
+    const categoriasRef = collection(db, "categorias")
+    const unsubscribeCategorias = onSnapshot(categoriasRef, (snapshot) => {
+      const categoriasData = snapshot.docs.map(doc => ({
         id: doc.id,
         nombre: doc.data().nombre
       } as Categoria))
       setCategorias(categoriasData)
-      
-    } catch (error) {
-      console.error("Error loading data:", error)
-      toast({
-        title: "Error",
-        description: "No se pudieron cargar los datos",
-        variant: "destructive"
-      })
-    } finally {
-      setLoading(false)
+    }, (error) => {
+      console.error("Error loading categorias:", error)
+    })
+
+    // Cleanup subscriptions on unmount
+    return () => {
+      unsubscribeProveedores()
+      unsubscribeCategorias()
     }
-  }
+  }, [toast])
 
   const resetForm = () => {
     setNombre("")
@@ -198,7 +206,6 @@ export default function ProveedoresPage() {
       
       setAddDialogOpen(false)
       resetForm()
-      loadData()
     } catch (error) {
       console.error("Error adding proveedor:", error)
       toast({
@@ -264,7 +271,6 @@ export default function ProveedoresPage() {
       setEditDialogOpen(false)
       setSelectedProveedor(null)
       resetForm()
-      loadData()
     } catch (error) {
       console.error("Error updating proveedor:", error)
       toast({
@@ -302,7 +308,6 @@ export default function ProveedoresPage() {
       
       setDeleteDialogOpen(false)
       setSelectedProveedor(null)
-      loadData()
     } catch (error) {
       console.error("Error deleting proveedor:", error)
       toast({
@@ -342,6 +347,51 @@ export default function ProveedoresPage() {
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0 }).format(value)
+  }
+
+  // Handler to add new category
+  const handleAddCategoria = async () => {
+    if (!nuevaCatNombre.trim()) {
+      toast({
+        title: "Error",
+        description: "El nombre de la categoría es requerido",
+        variant: "destructive"
+      })
+      return
+    }
+
+    setSavingCategoria(true)
+    try {
+      const newCatRef = await addDoc(collection(db, "categorias"), {
+        nombre: nuevaCatNombre.trim(),
+        descripcion: "",
+        color: "blue",
+        productosCount: 0,
+        estado: "activo",
+        createdAt: Timestamp.now(),
+        createdBy: user?.id
+      })
+      
+      // Auto-select the new category
+      setCategoriaId(newCatRef.id)
+      
+      toast({
+        title: "Éxito",
+        description: "Categoría creada correctamente"
+      })
+      
+      setAddCategoriaOpen(false)
+      setNuevaCatNombre("")
+    } catch (error) {
+      console.error("Error adding categoria:", error)
+      toast({
+        title: "Error",
+        description: "No se pudo crear la categoría",
+        variant: "destructive"
+      })
+    } finally {
+      setSavingCategoria(false)
+    }
   }
 
   if (loading) {
@@ -610,18 +660,35 @@ export default function ProveedoresPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="categoria">Categoría *</Label>
-                  <Select value={categoriaId} onValueChange={setCategoriaId} required>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccione una categoría" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categorias.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.id}>
-                          {cat.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="flex gap-2">
+                    <Select value={categoriaId} onValueChange={setCategoriaId}>
+                      <SelectTrigger className="flex-1">
+                        <SelectValue placeholder="Seleccione una categoría" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categorias.length === 0 ? (
+                          <div className="px-2 py-4 text-center text-sm text-muted-foreground">
+                            No hay categorías registradas
+                          </div>
+                        ) : (
+                          categorias.map((cat) => (
+                            <SelectItem key={cat.id} value={cat.id}>
+                              {cat.nombre}
+                            </SelectItem>
+                          ))
+                        )}
+                      </SelectContent>
+                    </Select>
+                    <Button 
+                      type="button" 
+                      variant="outline" 
+                      size="icon"
+                      onClick={() => setAddCategoriaOpen(true)}
+                      title="Nueva categoría"
+                    >
+                      <FolderPlus className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="estado">Estado</Label>
@@ -648,6 +715,52 @@ export default function ProveedoresPage() {
               <Button type="submit">Guardar</Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Category Dialog */}
+      <Dialog open={addCategoriaOpen} onOpenChange={setAddCategoriaOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <FolderPlus className="h-5 w-5 text-primary" />
+              Nueva Categoría
+            </DialogTitle>
+            <DialogDescription>
+              Crea una nueva categoría para los proveedores
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="nueva-cat-nombre">Nombre de la Categoría *</Label>
+              <Input
+                id="nueva-cat-nombre"
+                value={nuevaCatNombre}
+                onChange={(e) => setNuevaCatNombre(e.target.value)}
+                placeholder="Ej: Suministros de limpieza"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button 
+              type="button" 
+              variant="outline" 
+              onClick={() => {
+                setAddCategoriaOpen(false)
+                setNuevaCatNombre("")
+              }}
+              disabled={savingCategoria}
+            >
+              Cancelar
+            </Button>
+            <Button 
+              onClick={handleAddCategoria} 
+              disabled={savingCategoria || !nuevaCatNombre.trim()}
+            >
+              {savingCategoria && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Crear Categoría
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -715,18 +828,35 @@ export default function ProveedoresPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="edit-categoria">Categoría *</Label>
-                  <Select value={categoriaId} onValueChange={setCategoriaId} required>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Seleccione una categoría" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {categorias.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.id}>
-                          {cat.nombre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="flex gap-2">
+                    <Select value={categoriaId} onValueChange={setCategoriaId}>
+                      <SelectTrigger className="flex-1">
+                        <SelectValue placeholder="Seleccione una categoría" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categorias.length === 0 ? (
+                          <div className="px-2 py-4 text-center text-sm text-muted-foreground">
+                            No hay categorías registradas
+                          </div>
+                        ) : (
+                          categorias.map((cat) => (
+                            <SelectItem key={cat.id} value={cat.id}>
+                              {cat.nombre}
+                            </SelectItem>
+                          ))
+                        )}
+                      </SelectContent>
+                    </Select>
+                    <Button 
+                      type="button" 
+                      variant="outline" 
+                      size="icon"
+                      onClick={() => setAddCategoriaOpen(true)}
+                      title="Nueva categoría"
+                    >
+                      <FolderPlus className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="edit-estado">Estado</Label>

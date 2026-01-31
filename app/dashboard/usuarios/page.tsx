@@ -43,7 +43,8 @@ import {
   deleteDoc, 
   doc,
   query,
-  where
+  where,
+  onSnapshot
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
@@ -62,6 +63,10 @@ interface Usuario {
   foto?: string
   password?: string
   isVisible?: boolean
+}
+
+function loadUsers() {
+  // Function to load users from the database
 }
 
 export default function UsuariosPage() {
@@ -91,23 +96,23 @@ export default function UsuariosPage() {
     password: ""
   })
 
-  // Load users from Firestore
-  const loadUsers = useCallback(async () => {
-    try {
-      setLoading(true)
-      if (!db) {
-        toast({
-          title: "Error",
-          description: "Error de conexión con la base de datos",
-          variant: "destructive"
-        })
-        return
-      }
-      const usersRef = collection(db, "usuarios")
-      const querySnapshot = await getDocs(usersRef)
-      
+  // Real-time listener for users
+  useEffect(() => {
+    if (typeof window === "undefined" || !db) {
+      toast({
+        title: "Error",
+        description: "Error de conexión con la base de datos",
+        variant: "destructive"
+      })
+      return
+    }
+
+    setLoading(true)
+    const usersRef = collection(db, "usuarios")
+    
+    const unsubscribe = onSnapshot(usersRef, (snapshot) => {
       const usersData: Usuario[] = []
-      querySnapshot.forEach((doc) => {
+      snapshot.forEach((doc) => {
         const data = doc.data()
         // Only show users with isVisible === true (or undefined for backwards compatibility)
         if (data.isVisible === false) {
@@ -128,21 +133,20 @@ export default function UsuariosPage() {
       })
       
       setUsuarios(usersData)
-    } catch (error) {
+      setLoading(false)
+    }, (error) => {
       console.error("Error loading users:", error)
       toast({
         title: "Error",
         description: "Error al cargar los usuarios",
         variant: "destructive"
       })
-    } finally {
       setLoading(false)
-    }
-  }, [toast])
+    })
 
-  useEffect(() => {
-    loadUsers()
-  }, [loadUsers])
+    // Cleanup subscription on unmount
+    return () => unsubscribe()
+  }, [toast])
 
   const totalUsuarios = usuarios.length
   const administradores = usuarios.filter(u => u.rol === "Administrador").length
@@ -338,6 +342,35 @@ export default function UsuariosPage() {
 
       const userRef = doc(db, "usuarios", selectedUser.id)
       await updateDoc(userRef, updateData)
+
+      // If the user is a Vendedor and name changed, update all clients assigned to this vendor
+      if ((selectedUser.rol === "Vendedor" || formData.rol === "Vendedor") && 
+          formData.nombre !== selectedUser.nombre) {
+        try {
+          const clientesRef = collection(db, "clientes")
+          const q = query(clientesRef, where("vendedorId", "==", selectedUser.id))
+          const clientesSnapshot = await getDocs(q)
+          
+          const updatePromises = clientesSnapshot.docs.map(clienteDoc => {
+            return updateDoc(doc(db, "clientes", clienteDoc.id), {
+              vendedor: formData.nombre,
+              updatedAt: new Date().toISOString()
+            })
+          })
+          
+          await Promise.all(updatePromises)
+          
+          if (clientesSnapshot.docs.length > 0) {
+            toast({
+              title: "Clientes actualizados",
+              description: `Se actualizaron ${clientesSnapshot.docs.length} clientes con el nuevo nombre del vendedor`
+            })
+          }
+        } catch (clientError) {
+          console.error("Error updating clients:", clientError)
+          // Don't fail the entire operation, just log the error
+        }
+      }
       
       toast({
         title: "Usuario actualizado",
@@ -346,7 +379,6 @@ export default function UsuariosPage() {
       setIsEditOpen(false)
       setSelectedUser(null)
       resetForm()
-      loadUsers()
     } catch (error) {
       console.error("Error updating user:", error)
       toast({

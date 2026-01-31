@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { db } from "@/lib/firebase"
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp } from "firebase/firestore"
+import { collection, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp, getDocs, onSnapshot } from "firebase/firestore"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -117,49 +117,52 @@ export default function ClientesPage() {
   const isVendedor = user?.rol === "Vendedor"
   const canRegisterClients = isAdmin || isVendedor
 
-  // Load data
+  // Real-time data listeners
   useEffect(() => {
-    if (typeof window !== "undefined" && db) {
-      loadData()
-    }
-  }, [])
+    if (typeof window === "undefined" || !db) return
 
-  const loadData = async () => {
-    try {
-      setLoading(true)
-      
-      // Load clientes
-      const clientesRef = collection(db, "clientes")
-      const clientesQuery = query(clientesRef, orderBy("createdAt", "desc"))
-      const clientesSnapshot = await getDocs(clientesQuery)
-      const clientesData = clientesSnapshot.docs.map(doc => ({
+    setLoading(true)
+
+    // Real-time listener for clientes
+    const clientesRef = collection(db, "clientes")
+    const clientesQuery = query(clientesRef, orderBy("createdAt", "desc"))
+    const unsubscribeClientes = onSnapshot(clientesQuery, (snapshot) => {
+      const clientesData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data()
       } as Cliente))
       setClientes(clientesData)
-      
-      // Load vendedores (usuarios con rol Vendedor)
-      const usuariosRef = collection(db, "usuarios")
-      const usuariosSnapshot = await getDocs(usuariosRef)
-      const vendedoresData = usuariosSnapshot.docs
+      setLoading(false)
+    }, (error) => {
+      console.error("Error loading clientes:", error)
+      toast({
+        title: "Error",
+        description: "No se pudieron cargar los clientes",
+        variant: "destructive"
+      })
+      setLoading(false)
+    })
+
+    // Real-time listener for vendedores (usuarios)
+    const usuariosRef = collection(db, "usuarios")
+    const unsubscribeUsuarios = onSnapshot(usuariosRef, (snapshot) => {
+      const vendedoresData = snapshot.docs
         .filter(doc => doc.data().rol === "Vendedor")
         .map(doc => ({
           id: doc.id,
           nombre: doc.data().nombre
         } as Vendedor))
       setVendedores(vendedoresData)
-      
-    } catch (error) {
-      console.error("Error loading data:", error)
-      toast({
-        title: "Error",
-        description: "No se pudieron cargar los datos",
-        variant: "destructive"
-      })
-    } finally {
-      setLoading(false)
+    }, (error) => {
+      console.error("Error loading vendedores:", error)
+    })
+
+    // Cleanup subscriptions on unmount
+    return () => {
+      unsubscribeClientes()
+      unsubscribeUsuarios()
     }
-  }
+  }, [toast])
 
   // Stats
   const totalClientes = clientes.length
@@ -255,7 +258,6 @@ export default function ClientesPage() {
       
       setAddClienteOpen(false)
       resetClienteForm()
-      loadData()
     } catch (error) {
       console.error("Error adding cliente:", error)
       toast({
@@ -316,7 +318,6 @@ export default function ClientesPage() {
       setEditClienteOpen(false)
       setSelectedCliente(null)
       resetClienteForm()
-      loadData()
     } catch (error) {
       console.error("Error updating cliente:", error)
       toast({
@@ -349,7 +350,6 @@ export default function ClientesPage() {
       
       setDeleteClienteOpen(false)
       setSelectedCliente(null)
-      loadData()
     } catch (error) {
       console.error("Error deleting cliente:", error)
       toast({
@@ -376,6 +376,10 @@ export default function ClientesPage() {
   const openDeleteDialog = useCallback((cliente: Cliente) => {
     setSelectedCliente(cliente)
     setDeleteClienteOpen(true)
+  }, [])
+
+  const loadData = useCallback(() => {
+    // Function to load data if needed in the future
   }, [])
 
   return (
