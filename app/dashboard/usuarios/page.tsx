@@ -468,167 +468,6 @@ export default function UsuariosPage() {
     return nombre.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2)
   }
 
-  const UserForm = ({ isEdit = false }: { isEdit?: boolean }) => (
-    <div className="space-y-4 py-2">
-      {/* Photo Upload */}
-      <div className="flex flex-col items-center gap-3 p-4 bg-muted/30 rounded-lg">
-        <div className="relative">
-          <Avatar className="h-24 w-24 border-4 border-background shadow-lg">
-            {fotoPreview ? (
-              <AvatarImage src={fotoPreview || "/placeholder.svg"} alt="Preview" />
-            ) : (
-              <AvatarFallback className="text-2xl bg-primary/10 text-primary">
-                <Users className="h-10 w-10" />
-              </AvatarFallback>
-            )}
-          </Avatar>
-          {fotoPreview && (
-            <Button
-              type="button"
-              variant="destructive"
-              size="icon"
-              className="absolute -top-2 -right-2 h-8 w-8 rounded-full shadow-lg"
-              onClick={removeFoto}
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => fileInputRef.current?.click()}
-            className="gap-2"
-          >
-            <Upload className="h-4 w-4" />
-            Subir foto
-          </Button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={handleFileChange}
-          />
-        </div>
-      </div>
-
-      {/* Form Fields */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor="identificacion" className="flex items-center gap-2">
-            <IdCard className="h-4 w-4 text-muted-foreground" />
-            Número de Identificación *
-          </Label>
-          <Input
-            id="identificacion"
-            placeholder="Número de identificación"
-            value={formData.identificacion}
-            onChange={(e) => setFormData(prev => ({ ...prev, identificacion: e.target.value }))}
-            className="transition-all focus:scale-[1.01]"
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="nombre" className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-muted-foreground" />
-            Nombre completo *
-          </Label>
-          <Input
-            id="nombre"
-            placeholder="Nombre del usuario"
-            value={formData.nombre}
-            onChange={(e) => setFormData(prev => ({ ...prev, nombre: e.target.value }))}
-            className="transition-all focus:scale-[1.01]"
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="email" className="flex items-center gap-2">
-            <Mail className="h-4 w-4 text-muted-foreground" />
-            Correo electrónico
-          </Label>
-          <Input
-            id="email"
-            type="email"
-            placeholder="correo@empresa.com"
-            value={formData.email}
-            onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-            className="transition-all focus:scale-[1.01]"
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="telefono" className="flex items-center gap-2">
-            <Phone className="h-4 w-4 text-muted-foreground" />
-            Teléfono
-          </Label>
-          <Input
-            id="telefono"
-            placeholder="+1 234 567 8900"
-            value={formData.telefono}
-            onChange={(e) => setFormData(prev => ({ ...prev, telefono: e.target.value }))}
-            className="transition-all focus:scale-[1.01]"
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="password" className="flex items-center gap-2">
-            <Shield className="h-4 w-4 text-muted-foreground" />
-            Contraseña {isEdit && "(dejar vacío para no cambiar)"}
-          </Label>
-          <div className="relative">
-            <Input
-              id="password"
-              type={showPassword ? "text" : "password"}
-              placeholder="Contraseña"
-              value={formData.password}
-              onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
-              className="transition-all focus:scale-[1.01] pr-10"
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
-              onClick={() => setShowPassword(!showPassword)}
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </Button>
-          </div>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="rol">Rol</Label>
-          <Select value={formData.rol} onValueChange={(value: UserRole) => setFormData(prev => ({ ...prev, rol: value }))}>
-            <SelectTrigger id="rol" className="transition-all focus:scale-[1.01]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="Vendedor">Vendedor</SelectItem>
-              <SelectItem value="Administrador">Administrador</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-2 md:col-span-2">
-          <Label htmlFor="estado">Estado</Label>
-          <Select value={formData.estado} onValueChange={(value: "Activo" | "Inactivo") => setFormData(prev => ({ ...prev, estado: value }))}>
-            <SelectTrigger id="estado" className="transition-all focus:scale-[1.01]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="Activo">Activo</SelectItem>
-              <SelectItem value="Inactivo">Inactivo</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-    </div>
-  )
-
   return (
     <ProtectedRoute allowedRoles={["Administrador"]}>
       <div className="container mx-auto p-6 space-y-6 animate-in fade-in duration-500">
@@ -834,7 +673,160 @@ export default function UsuariosPage() {
                 Complete los datos para registrar un nuevo usuario en el sistema.
               </DialogDescription>
             </DialogHeader>
-            <UserForm isEdit={false} />
+            <div className="space-y-4 py-2">
+              {/* Photo Upload */}
+              <div className="flex flex-col items-center gap-3 p-4 bg-muted/30 rounded-lg">
+                <div className="relative">
+                  <Avatar className="h-24 w-24 border-4 border-background shadow-lg">
+                    {fotoPreview ? (
+                      <AvatarImage src={fotoPreview || "/placeholder.svg"} alt="Preview" />
+                    ) : (
+                      <AvatarFallback className="text-2xl bg-primary/10 text-primary">
+                        <Users className="h-10 w-10" />
+                      </AvatarFallback>
+                    )}
+                  </Avatar>
+                  {fotoPreview && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="icon"
+                      className="absolute -top-2 -right-2 h-8 w-8 rounded-full shadow-lg"
+                      onClick={removeFoto}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="gap-2"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Subir foto
+                  </Button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleFileChange}
+                  />
+                </div>
+              </div>
+
+              {/* Form Fields */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="create-identificacion" className="flex items-center gap-2">
+                    <IdCard className="h-4 w-4 text-muted-foreground" />
+                    Número de Identificación *
+                  </Label>
+                  <Input
+                    id="create-identificacion"
+                    placeholder="Número de identificación"
+                    value={formData.identificacion}
+                    onChange={(e) => setFormData(prev => ({ ...prev, identificacion: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-nombre" className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-muted-foreground" />
+                    Nombre completo *
+                  </Label>
+                  <Input
+                    id="create-nombre"
+                    placeholder="Nombre del usuario"
+                    value={formData.nombre}
+                    onChange={(e) => setFormData(prev => ({ ...prev, nombre: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-email" className="flex items-center gap-2">
+                    <Mail className="h-4 w-4 text-muted-foreground" />
+                    Correo electrónico
+                  </Label>
+                  <Input
+                    id="create-email"
+                    type="email"
+                    placeholder="correo@empresa.com"
+                    value={formData.email}
+                    onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-telefono" className="flex items-center gap-2">
+                    <Phone className="h-4 w-4 text-muted-foreground" />
+                    Teléfono
+                  </Label>
+                  <Input
+                    id="create-telefono"
+                    placeholder="+1 234 567 8900"
+                    value={formData.telefono}
+                    onChange={(e) => setFormData(prev => ({ ...prev, telefono: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-password" className="flex items-center gap-2">
+                    <Shield className="h-4 w-4 text-muted-foreground" />
+                    Contraseña
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="create-password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="Contraseña"
+                      value={formData.password}
+                      onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
+                      className="pr-10"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                      onClick={() => setShowPassword(!showPassword)}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="create-rol">Rol</Label>
+                  <Select value={formData.rol} onValueChange={(value: UserRole) => setFormData(prev => ({ ...prev, rol: value }))}>
+                    <SelectTrigger id="create-rol">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Vendedor">Vendedor</SelectItem>
+                      <SelectItem value="Administrador">Administrador</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="create-estado">Estado</Label>
+                  <Select value={formData.estado} onValueChange={(value: "Activo" | "Inactivo") => setFormData(prev => ({ ...prev, estado: value }))}>
+                    <SelectTrigger id="create-estado">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Activo">Activo</SelectItem>
+                      <SelectItem value="Inactivo">Inactivo</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => { setIsCreateOpen(false); resetForm() }} disabled={saving}>
                 Cancelar
@@ -868,7 +860,160 @@ export default function UsuariosPage() {
                 Modifica los datos del usuario seleccionado.
               </DialogDescription>
             </DialogHeader>
-            <UserForm isEdit={true} />
+            <div className="space-y-4 py-2">
+              {/* Photo Upload */}
+              <div className="flex flex-col items-center gap-3 p-4 bg-muted/30 rounded-lg">
+                <div className="relative">
+                  <Avatar className="h-24 w-24 border-4 border-background shadow-lg">
+                    {fotoPreview ? (
+                      <AvatarImage src={fotoPreview || "/placeholder.svg"} alt="Preview" />
+                    ) : (
+                      <AvatarFallback className="text-2xl bg-primary/10 text-primary">
+                        <Users className="h-10 w-10" />
+                      </AvatarFallback>
+                    )}
+                  </Avatar>
+                  {fotoPreview && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="icon"
+                      className="absolute -top-2 -right-2 h-8 w-8 rounded-full shadow-lg"
+                      onClick={removeFoto}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="gap-2"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Subir foto
+                  </Button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleFileChange}
+                  />
+                </div>
+              </div>
+
+              {/* Form Fields */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="edit-identificacion" className="flex items-center gap-2">
+                    <IdCard className="h-4 w-4 text-muted-foreground" />
+                    Número de Identificación *
+                  </Label>
+                  <Input
+                    id="edit-identificacion"
+                    placeholder="Número de identificación"
+                    value={formData.identificacion}
+                    onChange={(e) => setFormData(prev => ({ ...prev, identificacion: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="edit-nombre" className="flex items-center gap-2">
+                    <Users className="h-4 w-4 text-muted-foreground" />
+                    Nombre completo *
+                  </Label>
+                  <Input
+                    id="edit-nombre"
+                    placeholder="Nombre del usuario"
+                    value={formData.nombre}
+                    onChange={(e) => setFormData(prev => ({ ...prev, nombre: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="edit-email" className="flex items-center gap-2">
+                    <Mail className="h-4 w-4 text-muted-foreground" />
+                    Correo electrónico
+                  </Label>
+                  <Input
+                    id="edit-email"
+                    type="email"
+                    placeholder="correo@empresa.com"
+                    value={formData.email}
+                    onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="edit-telefono" className="flex items-center gap-2">
+                    <Phone className="h-4 w-4 text-muted-foreground" />
+                    Teléfono
+                  </Label>
+                  <Input
+                    id="edit-telefono"
+                    placeholder="+1 234 567 8900"
+                    value={formData.telefono}
+                    onChange={(e) => setFormData(prev => ({ ...prev, telefono: e.target.value }))}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="edit-password" className="flex items-center gap-2">
+                    <Shield className="h-4 w-4 text-muted-foreground" />
+                    Contraseña (dejar vacío para no cambiar)
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="edit-password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="Contraseña"
+                      value={formData.password}
+                      onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
+                      className="pr-10"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                      onClick={() => setShowPassword(!showPassword)}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="edit-rol">Rol</Label>
+                  <Select value={formData.rol} onValueChange={(value: UserRole) => setFormData(prev => ({ ...prev, rol: value }))}>
+                    <SelectTrigger id="edit-rol">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Vendedor">Vendedor</SelectItem>
+                      <SelectItem value="Administrador">Administrador</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="edit-estado">Estado</Label>
+                  <Select value={formData.estado} onValueChange={(value: "Activo" | "Inactivo") => setFormData(prev => ({ ...prev, estado: value }))}>
+                    <SelectTrigger id="edit-estado">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Activo">Activo</SelectItem>
+                      <SelectItem value="Inactivo">Inactivo</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => { setIsEditOpen(false); setSelectedUser(null); resetForm() }} disabled={saving}>
                 Cancelar
