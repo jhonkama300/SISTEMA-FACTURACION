@@ -10,9 +10,8 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'Panel de Administración',
+  title: 'AseoColombia',
   description: 'Sistema de gestión empresarial completo',
-  generator: 'v0.app',
   icons: {
     icon: [
       {

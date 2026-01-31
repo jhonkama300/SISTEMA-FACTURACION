@@ -39,12 +39,14 @@ import { useAuth } from "@/contexts/auth-context"
 const navItems = [
   { href: "/dashboard", label: "Panel Principal", icon: Home },
   { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart },
+  { href: "/dashboard/compras", label: "Compras", icon: Package },
   { href: "/dashboard/facturacion", label: "Facturación", icon: FileText },
   { href: "/dashboard/inventario", label: "Inventario", icon: Package },
-  { href: "/dashboard/categorias-proveedores", label: "Gestión Comercial", icon: FolderTree },
+  { href: "/dashboard/clientes", label: "Clientes", icon: Users },
+  { href: "/dashboard/proveedores-categorias", label: "Proveedores y Categorías", icon: FolderTree },
   { href: "/dashboard/reportes", label: "Reportes", icon: BarChart3 },
-  { href: "/dashboard/usuarios", label: "Usuarios", icon: Users },
-  { href: "/dashboard/configuracion", label: "Configuración", icon: Settings },
+  { href: "/dashboard/usuarios", label: "Usuarios", icon: Users, adminOnly: true },
+  { href: "/dashboard/configuracion", label: "Configuración", icon: Settings, adminOnly: true },
 ]
 
 export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) => void }) {
@@ -68,8 +70,8 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
   
   // Filter nav items based on user role
   const filteredNavItems = navItems.filter(item => {
-    // Only admins can access user management and configuration
-    if (item.href === "/dashboard/usuarios" || item.href === "/dashboard/configuracion") {
+    // Only admins can access items marked as adminOnly
+    if ('adminOnly' in item && item.adminOnly) {
       return user?.rol === "Administrador"
     }
     return true

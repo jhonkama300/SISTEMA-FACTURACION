@@ -9,14 +9,6 @@ import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -41,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { PageHeader } from "@/components/ui/page-header"
 import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard } from "lucide-react"
 import { 
   collection, 
@@ -55,6 +48,7 @@ import {
 import { db } from "@/lib/firebase"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
+import { useToast } from "@/hooks/use-toast"
 
 interface Usuario {
   id: string
@@ -71,6 +65,7 @@ interface Usuario {
 
 export default function UsuariosPage() {
   const { user: currentUser } = useAuth()
+  const { toast } = useToast()
   const [usuarios, setUsuarios] = useState<Usuario[]>([])
   const [busqueda, setBusqueda] = useState("")
   const [filtroRol, setFiltroRol] = useState("todos")
@@ -81,11 +76,7 @@ export default function UsuariosPage() {
   const [fotoPreview, setFotoPreview] = useState<string>("")
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [successMessage, setSuccessMessage] = useState<string | null>(null)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [showPassword, setShowPassword] = useState(false)
-  const [confirmCreateOpen, setConfirmCreateOpen] = useState(false)
-  const [confirmEditOpen, setConfirmEditOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   
   const [formData, setFormData] = useState({
@@ -104,7 +95,11 @@ export default function UsuariosPage() {
     try {
       setLoading(true)
       if (!db) {
-        setErrorMessage("Error de conexión con la base de datos")
+        toast({
+          title: "Error",
+          description: "Error de conexión con la base de datos",
+          variant: "destructive"
+        })
         return
       }
       const usersRef = collection(db, "usuarios")
@@ -129,11 +124,15 @@ export default function UsuariosPage() {
       setUsuarios(usersData)
     } catch (error) {
       console.error("Error loading users:", error)
-      setErrorMessage("Error al cargar los usuarios")
+      toast({
+        title: "Error",
+        description: "Error al cargar los usuarios",
+        variant: "destructive"
+      })
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [toast])
 
   useEffect(() => {
     loadUsers()
@@ -156,7 +155,11 @@ export default function UsuariosPage() {
     const file = e.target.files?.[0]
     if (file) {
       if (file.size > 2 * 1024 * 1024) {
-        setErrorMessage("La imagen es demasiado grande. Máximo 2MB")
+        toast({
+          title: "Error",
+          description: "La imagen es demasiado grande. Máximo 2MB",
+          variant: "destructive"
+        })
         return
       }
       const reader = new FileReader()
@@ -189,25 +192,29 @@ export default function UsuariosPage() {
       password: ""
     })
     setFotoPreview("")
-    setSuccessMessage(null)
-    setErrorMessage(null)
     setShowPassword(false)
   }
 
   const handleCreate = async () => {
     try {
       setSaving(true)
-      setErrorMessage(null)
 
-      // Validate required fields
       if (!formData.identificacion || !formData.nombre || !formData.password) {
-        setErrorMessage("Identificación, nombre y contraseña son obligatorios")
+        toast({
+          title: "Error",
+          description: "Identificación, nombre y contraseña son obligatorios",
+          variant: "destructive"
+        })
         setSaving(false)
         return
       }
 
       if (!db) {
-        setErrorMessage("Error de conexión con la base de datos")
+        toast({
+          title: "Error",
+          description: "Error de conexión con la base de datos",
+          variant: "destructive"
+        })
         setSaving(false)
         return
       }
@@ -218,7 +225,11 @@ export default function UsuariosPage() {
       const existingUsers = await getDocs(q)
       
       if (!existingUsers.empty) {
-        setErrorMessage("Ya existe un usuario con este número de identificación")
+        toast({
+          title: "Error",
+          description: "Ya existe un usuario con este número de identificación",
+          variant: "destructive"
+        })
         setSaving(false)
         return
       }
@@ -239,14 +250,20 @@ export default function UsuariosPage() {
 
       await addDoc(collection(db, "usuarios"), nuevoUsuario)
       
-      setSuccessMessage("Usuario creado exitosamente")
-      setConfirmCreateOpen(false)
+      toast({
+        title: "Usuario creado",
+        description: "El usuario se ha creado exitosamente"
+      })
       setIsCreateOpen(false)
       resetForm()
       loadUsers()
     } catch (error) {
       console.error("Error creating user:", error)
-      setErrorMessage("Error al crear el usuario")
+      toast({
+        title: "Error",
+        description: "Error al crear el usuario",
+        variant: "destructive"
+      })
     } finally {
       setSaving(false)
     }
@@ -257,17 +274,23 @@ export default function UsuariosPage() {
     
     try {
       setSaving(true)
-      setErrorMessage(null)
 
-      // Validate required fields
       if (!formData.identificacion || !formData.nombre) {
-        setErrorMessage("Identificación y nombre son obligatorios")
+        toast({
+          title: "Error",
+          description: "Identificación y nombre son obligatorios",
+          variant: "destructive"
+        })
         setSaving(false)
         return
       }
 
       if (!db) {
-        setErrorMessage("Error de conexión con la base de datos")
+        toast({
+          title: "Error",
+          description: "Error de conexión con la base de datos",
+          variant: "destructive"
+        })
         setSaving(false)
         return
       }
@@ -279,7 +302,11 @@ export default function UsuariosPage() {
         const existingUsers = await getDocs(q)
         
         if (!existingUsers.empty) {
-          setErrorMessage("Ya existe un usuario con este número de identificación")
+          toast({
+            title: "Error",
+            description: "Ya existe un usuario con este número de identificación",
+            variant: "destructive"
+          })
           setSaving(false)
           return
         }
@@ -305,15 +332,21 @@ export default function UsuariosPage() {
       const userRef = doc(db, "usuarios", selectedUser.id)
       await updateDoc(userRef, updateData)
       
-      setSuccessMessage("Usuario actualizado exitosamente")
-      setConfirmEditOpen(false)
+      toast({
+        title: "Usuario actualizado",
+        description: "El usuario se ha actualizado exitosamente"
+      })
       setIsEditOpen(false)
       setSelectedUser(null)
       resetForm()
       loadUsers()
     } catch (error) {
       console.error("Error updating user:", error)
-      setErrorMessage("Error al actualizar el usuario")
+      toast({
+        title: "Error",
+        description: "Error al actualizar el usuario",
+        variant: "destructive"
+      })
     } finally {
       setSaving(false)
     }
@@ -327,13 +360,21 @@ export default function UsuariosPage() {
       
       // Prevent deleting yourself
       if (selectedUser.id === currentUser?.id) {
-        setErrorMessage("No puedes eliminar tu propio usuario")
+        toast({
+          title: "Error",
+          description: "No puedes eliminar tu propio usuario",
+          variant: "destructive"
+        })
         setSaving(false)
         return
       }
 
       if (!db) {
-        setErrorMessage("Error de conexión con la base de datos")
+        toast({
+          title: "Error",
+          description: "Error de conexión con la base de datos",
+          variant: "destructive"
+        })
         setSaving(false)
         return
       }
@@ -341,13 +382,20 @@ export default function UsuariosPage() {
       const userRef = doc(db, "usuarios", selectedUser.id)
       await deleteDoc(userRef)
       
-      setSuccessMessage("Usuario eliminado exitosamente")
+      toast({
+        title: "Usuario eliminado",
+        description: "El usuario se ha eliminado exitosamente"
+      })
       setIsDeleteOpen(false)
       setSelectedUser(null)
       loadUsers()
     } catch (error) {
       console.error("Error deleting user:", error)
-      setErrorMessage("Error al eliminar el usuario")
+      toast({
+        title: "Error",
+        description: "Error al eliminar el usuario",
+        variant: "destructive"
+      })
     } finally {
       setSaving(false)
     }
@@ -366,7 +414,6 @@ export default function UsuariosPage() {
       password: ""
     })
     setFotoPreview(usuario.foto || "")
-    setErrorMessage(null)
     setIsEditOpen(true)
   }
 
@@ -379,14 +426,14 @@ export default function UsuariosPage() {
     switch (rol) {
       case "Administrador":
         return (
-          <Badge className="bg-primary/10 text-primary border-primary/20 hover:bg-primary/20">
+          <Badge className="bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 transition-colors">
             <Crown className="w-3 h-3 mr-1" />
             {rol}
           </Badge>
         )
       case "Vendedor":
         return (
-          <Badge className="bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800">
+          <Badge className="bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100 dark:bg-blue-900/30 dark:text-blue-400 dark:border-blue-800 transition-colors">
             <Shield className="w-3 h-3 mr-1" />
             {rol}
           </Badge>
@@ -398,12 +445,12 @@ export default function UsuariosPage() {
 
   const getEstadoBadge = (estado: string) => {
     return estado === "Activo" ? (
-      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800">
+      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-400 dark:border-emerald-800 transition-colors">
         <UserCheck className="w-3 h-3 mr-1" />
         Activo
       </Badge>
     ) : (
-      <Badge className="bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800">
+      <Badge className="bg-red-50 text-red-700 border-red-200 hover:bg-red-100 dark:bg-red-900/30 dark:text-red-400 dark:border-red-800 transition-colors">
         <UserX className="w-3 h-3 mr-1" />
         Inactivo
       </Badge>
@@ -414,150 +461,156 @@ export default function UsuariosPage() {
     return nombre.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2)
   }
 
-  const handleFormKeyDown = (e: React.KeyboardEvent) => {
-    // Prevent form submission on Enter key and stop propagation to dialog
-    if (e.key === "Enter") {
-      e.preventDefault()
-      e.stopPropagation()
-    }
-  }
-
   const UserForm = ({ isEdit = false }: { isEdit?: boolean }) => (
-    <div className="space-y-6" onKeyDown={handleFormKeyDown}>
-      {errorMessage && (
-        <Alert variant="destructive">
-          <AlertCircle className="h-4 w-4" />
-          <AlertDescription>{errorMessage}</AlertDescription>
-        </Alert>
-      )}
-      
+    <div className="space-y-4 py-2">
       {/* Photo Upload */}
-      <div className="flex flex-col items-center gap-4">
+      <div className="flex flex-col items-center gap-3 p-4 bg-muted/30 rounded-lg">
         <div className="relative">
-          <div className="w-24 h-24 rounded-full border-2 border-dashed border-muted-foreground/30 flex items-center justify-center overflow-hidden bg-muted">
+          <Avatar className="h-24 w-24 border-4 border-background shadow-lg">
             {fotoPreview ? (
-              <img src={fotoPreview || "/placeholder.svg"} alt="Preview" className="w-full h-full object-cover" />
+              <AvatarImage src={fotoPreview || "/placeholder.svg"} alt="Preview" />
             ) : (
-              <Users className="w-8 h-8 text-muted-foreground" />
+              <AvatarFallback className="text-2xl bg-primary/10 text-primary">
+                <Users className="h-10 w-10" />
+              </AvatarFallback>
             )}
-          </div>
+          </Avatar>
           {fotoPreview && (
-            <button
+            <Button
               type="button"
+              variant="destructive"
+              size="icon"
+              className="absolute -top-2 -right-2 h-8 w-8 rounded-full shadow-lg"
               onClick={removeFoto}
-              className="absolute -top-1 -right-1 bg-destructive text-destructive-foreground rounded-full p-1 shadow-md hover:bg-destructive/90 transition-colors"
             >
-              <X className="w-3 h-3" />
-            </button>
+              <X className="h-4 w-4" />
+            </Button>
           )}
         </div>
-        <div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/*"
-            onChange={handleFileChange}
-            className="hidden"
-            id="foto-upload"
-          />
+        <div className="flex gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => fileInputRef.current?.click()}
-            className="bg-transparent"
+            className="gap-2"
           >
-            <Upload className="w-4 h-4 mr-2" />
+            <Upload className="h-4 w-4" />
             Subir foto
           </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={handleFileChange}
+          />
         </div>
       </div>
 
+      {/* Form Fields */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label htmlFor="identificacion" className="flex items-center gap-2">
-            <IdCard className="h-4 w-4" />
+            <IdCard className="h-4 w-4 text-muted-foreground" />
             Número de Identificación *
           </Label>
           <Input
             id="identificacion"
+            placeholder="Número de identificación"
             value={formData.identificacion}
             onChange={(e) => setFormData(prev => ({ ...prev, identificacion: e.target.value }))}
-            placeholder="Número de identificación"
-            autoComplete="off"
+            className="transition-all focus:scale-[1.01]"
           />
         </div>
+
         <div className="space-y-2">
-          <Label htmlFor="nombre">Nombre completo *</Label>
+          <Label htmlFor="nombre" className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-muted-foreground" />
+            Nombre completo *
+          </Label>
           <Input
             id="nombre"
+            placeholder="Nombre del usuario"
             value={formData.nombre}
             onChange={(e) => setFormData(prev => ({ ...prev, nombre: e.target.value }))}
-            placeholder="Nombre del usuario"
-            autoComplete="off"
+            className="transition-all focus:scale-[1.01]"
           />
         </div>
+
         <div className="space-y-2">
-          <Label htmlFor="email">Correo electrónico</Label>
+          <Label htmlFor="email" className="flex items-center gap-2">
+            <Mail className="h-4 w-4 text-muted-foreground" />
+            Correo electrónico
+          </Label>
           <Input
             id="email"
             type="email"
+            placeholder="correo@empresa.com"
             value={formData.email}
             onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
-            placeholder="correo@empresa.com"
-            autoComplete="off"
+            className="transition-all focus:scale-[1.01]"
           />
         </div>
+
         <div className="space-y-2">
-          <Label htmlFor="telefono">Teléfono</Label>
+          <Label htmlFor="telefono" className="flex items-center gap-2">
+            <Phone className="h-4 w-4 text-muted-foreground" />
+            Teléfono
+          </Label>
           <Input
             id="telefono"
+            placeholder="+1 234 567 8900"
             value={formData.telefono}
             onChange={(e) => setFormData(prev => ({ ...prev, telefono: e.target.value }))}
-            placeholder="+1 234 567 8900"
-            autoComplete="off"
+            className="transition-all focus:scale-[1.01]"
           />
         </div>
+
         <div className="space-y-2">
           <Label htmlFor="password" className="flex items-center gap-2">
-            {isEdit ? "Nueva Contraseña (dejar vacío para mantener)" : "Contraseña *"}
+            <Shield className="h-4 w-4 text-muted-foreground" />
+            Contraseña {isEdit && "(dejar vacío para no cambiar)"}
           </Label>
           <div className="relative">
             <Input
               id="password"
               type={showPassword ? "text" : "password"}
+              placeholder="Contraseña"
               value={formData.password}
               onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
-              placeholder={isEdit ? "Nueva contraseña (opcional)" : "Contraseña"}
-              className="pr-10"
-              autoComplete="new-password"
+              className="transition-all focus:scale-[1.01] pr-10"
             />
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
+              className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
               onClick={() => setShowPassword(!showPassword)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
+            </Button>
           </div>
         </div>
+
         <div className="space-y-2">
           <Label htmlFor="rol">Rol</Label>
           <Select value={formData.rol} onValueChange={(value: UserRole) => setFormData(prev => ({ ...prev, rol: value }))}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar rol" />
+            <SelectTrigger id="rol" className="transition-all focus:scale-[1.01]">
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="Administrador">Administrador</SelectItem>
               <SelectItem value="Vendedor">Vendedor</SelectItem>
+              <SelectItem value="Administrador">Administrador</SelectItem>
             </SelectContent>
           </Select>
         </div>
+
         <div className="space-y-2 md:col-span-2">
           <Label htmlFor="estado">Estado</Label>
           <Select value={formData.estado} onValueChange={(value: "Activo" | "Inactivo") => setFormData(prev => ({ ...prev, estado: value }))}>
-            <SelectTrigger>
-              <SelectValue placeholder="Seleccionar estado" />
+            <SelectTrigger id="estado" className="transition-all focus:scale-[1.01]">
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="Activo">Activo</SelectItem>
@@ -569,119 +622,92 @@ export default function UsuariosPage() {
     </div>
   )
 
-  if (loading) {
-    return (
-      <ProtectedRoute allowedRoles={["Administrador"]}>
-        <div className="flex items-center justify-center min-h-[400px]">
-          <div className="flex flex-col items-center gap-4">
-            <Loader2 className="h-10 w-10 text-primary animate-spin" />
-            <p className="text-muted-foreground">Cargando usuarios...</p>
-          </div>
-        </div>
-      </ProtectedRoute>
-    )
-  }
-
   return (
     <ProtectedRoute allowedRoles={["Administrador"]}>
-      <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-foreground mb-2 text-balance">Gestión de Usuarios</h1>
-            <p className="text-muted-foreground text-pretty">
-              Administra los usuarios del sistema y sus permisos
-            </p>
-          </div>
-          <Button 
-            onClick={() => { resetForm(); setIsCreateOpen(true) }}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 transition-all duration-300 hover:shadow-lg hover:scale-105"
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Nuevo Usuario
-          </Button>
-        </div>
-
-        {/* Success Message */}
-        {successMessage && (
-          <Alert className="bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-900/30 dark:border-emerald-800 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4" />
-            <AlertDescription>{successMessage}</AlertDescription>
-          </Alert>
-        )}
+      <div className="container mx-auto p-6 space-y-6 animate-in fade-in duration-500">
+        <PageHeader
+          title="Gestión de Usuarios"
+          description="Administra los usuarios del sistema y sus permisos"
+        />
 
         {/* Stats Cards */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          <Card className="hover:shadow-lg transition-all duration-300 hover:-translate-y-1 group">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Total Usuarios</CardTitle>
-              <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-                <Users className="h-4 w-4 text-primary" />
-              </div>
+        <div className="grid gap-4 md:grid-cols-4">
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
+            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+              <CardTitle className="text-sm font-medium">Total Usuarios</CardTitle>
+              <Users className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-foreground">{totalUsuarios}</div>
-              <p className="text-xs text-muted-foreground mt-1">Registrados en el sistema</p>
+              <div className="text-2xl font-bold">{totalUsuarios}</div>
+              <p className="text-xs text-muted-foreground">Registrados en el sistema</p>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-300 hover:-translate-y-1 group">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Administradores</CardTitle>
-              <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-900/30 group-hover:bg-amber-100 dark:group-hover:bg-amber-900/50 transition-colors">
-                <Crown className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-              </div>
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
+            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+              <CardTitle className="text-sm font-medium">Administradores</CardTitle>
+              <Crown className="h-4 w-4 text-primary" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-foreground">{administradores}</div>
-              <p className="text-xs text-muted-foreground mt-1">Acceso completo</p>
+              <div className="text-2xl font-bold">{administradores}</div>
+              <p className="text-xs text-muted-foreground">Acceso administrativo</p>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-300 hover:-translate-y-1 group">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Vendedores</CardTitle>
-              <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-900/30 group-hover:bg-blue-100 dark:group-hover:bg-blue-900/50 transition-colors">
-                <Shield className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-              </div>
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
+            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+              <CardTitle className="text-sm font-medium">Vendedores</CardTitle>
+              <Shield className="h-4 w-4 text-blue-600" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-foreground">{vendedores}</div>
-              <p className="text-xs text-muted-foreground mt-1">Acceso limitado</p>
+              <div className="text-2xl font-bold">{vendedores}</div>
+              <p className="text-xs text-muted-foreground">Usuarios vendedores</p>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-300 hover:-translate-y-1 group">
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-muted-foreground">Usuarios Activos</CardTitle>
-              <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 group-hover:bg-emerald-100 dark:group-hover:bg-emerald-900/50 transition-colors">
-                <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              </div>
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
+            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+              <CardTitle className="text-sm font-medium">Usuarios Activos</CardTitle>
+              <UserCheck className="h-4 w-4 text-emerald-600" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold text-foreground">{usuariosActivos}</div>
-              <p className="text-xs text-muted-foreground mt-1">{totalUsuarios > 0 ? Math.round((usuariosActivos / totalUsuarios) * 100) : 0}% del total</p>
+              <div className="text-2xl font-bold">{usuariosActivos}</div>
+              <p className="text-xs text-muted-foreground">{((usuariosActivos / totalUsuarios) * 100).toFixed(0)}% del total</p>
             </CardContent>
           </Card>
         </div>
 
-        {/* Search and Filter */}
-        <Card className="animate-in slide-in-from-bottom-4 duration-500 delay-100">
-          <CardContent className="pt-6">
-            <div className="flex flex-col md:flex-row gap-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+        {/* Main Card */}
+        <Card className="animate-in slide-in-from-bottom duration-500">
+          <CardHeader>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle className="flex items-center gap-2">
+                  <Users className="h-5 w-5" />
+                  Lista de Usuarios
+                </CardTitle>
+                <CardDescription>{usuariosFiltrados.length} usuarios encontrados</CardDescription>
+              </div>
+              <Button onClick={() => { resetForm(); setIsCreateOpen(true) }} className="gap-2 transition-all hover:scale-105 shadow-md">
+                <Plus className="h-4 w-4" />
+                Nuevo Usuario
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center mb-6">
+              <div className="flex-1 relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  type="text"
                   placeholder="Buscar por nombre, email o identificación..."
                   value={busqueda}
                   onChange={(e) => setBusqueda(e.target.value)}
-                  className="pl-10 transition-all duration-300 focus:ring-2 focus:ring-primary/20"
+                  className="pl-9 transition-all focus:scale-[1.01]"
                 />
               </div>
               <Select value={filtroRol} onValueChange={setFiltroRol}>
-                <SelectTrigger className="w-full md:w-48">
-                  <SelectValue placeholder="Todos los roles" />
+                <SelectTrigger className="w-full sm:w-[200px] transition-all focus:scale-[1.01]">
+                  <SelectValue placeholder="Filtrar por rol" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos">Todos los roles</SelectItem>
@@ -690,118 +716,101 @@ export default function UsuariosPage() {
                 </SelectContent>
               </Select>
             </div>
-          </CardContent>
-        </Card>
 
-        {/* Users Table */}
-        <Card className="animate-in slide-in-from-bottom-4 duration-500 delay-200">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-primary" />
-              Lista de Usuarios
-            </CardTitle>
-            <CardDescription>{usuariosFiltrados.length} usuarios encontrados</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="rounded-md border overflow-hidden">
-              <Table>
-                <TableHeader>
-                  <TableRow className="bg-muted/50">
-                    <TableHead>Usuario</TableHead>
-                    <TableHead>Identificación</TableHead>
-                    <TableHead>Contacto</TableHead>
-                    <TableHead>Rol</TableHead>
-                    <TableHead>Estado</TableHead>
-                    <TableHead>Último Acceso</TableHead>
-                    <TableHead className="text-right">Acciones</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {usuariosFiltrados.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
-                        No se encontraron usuarios
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    usuariosFiltrados.map((usuario, index) => (
-                      <TableRow 
-                        key={usuario.id} 
-                        className="hover:bg-muted/50 transition-all duration-200 animate-in fade-in slide-in-from-left-4"
-                        style={{ animationDelay: `${index * 50}ms` }}
-                      >
-                        <TableCell>
-                          <div className="flex items-center gap-3">
-                            <Avatar className="h-10 w-10 border-2 border-muted transition-transform duration-300 hover:scale-110">
+            {loading ? (
+              <div className="flex items-center justify-center py-12">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              </div>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {usuariosFiltrados.length === 0 ? (
+                  <div className="col-span-full text-center py-12">
+                    <Users className="h-12 w-12 mx-auto text-muted-foreground/50 mb-4" />
+                    <p className="text-muted-foreground">No se encontraron usuarios</p>
+                  </div>
+                ) : (
+                  usuariosFiltrados.map((usuario) => (
+                    <Card 
+                      key={usuario.id} 
+                      className="group hover:shadow-xl transition-all duration-300 hover:scale-[1.02] cursor-pointer border-2 hover:border-primary/20"
+                    >
+                      <CardContent className="p-6">
+                        <div className="flex flex-col items-center text-center gap-4">
+                          <Avatar className="h-20 w-20 border-4 border-background shadow-lg group-hover:scale-110 transition-transform duration-300">
+                            {usuario.foto ? (
                               <AvatarImage src={usuario.foto || "/placeholder.svg"} alt={usuario.nombre} />
-                              <AvatarFallback className="bg-primary/10 text-primary font-medium">
+                            ) : (
+                              <AvatarFallback className="text-lg bg-primary/10 text-primary">
                                 {getInitials(usuario.nombre)}
                               </AvatarFallback>
-                            </Avatar>
-                            <span className="font-medium text-foreground">{usuario.nombre}</span>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 text-sm">
-                            <IdCard className="h-3 w-3 text-muted-foreground" />
-                            {usuario.identificacion}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                              <Mail className="h-3 w-3" />
-                              {usuario.email || "-"}
+                            )}
+                          </Avatar>
+
+                          <div className="w-full space-y-2">
+                            <h3 className="font-semibold text-lg line-clamp-1">{usuario.nombre}</h3>
+                            <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                              <IdCard className="h-4 w-4" />
+                              <span className="line-clamp-1">{usuario.identificacion}</span>
                             </div>
-                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                              <Phone className="h-3 w-3" />
-                              {usuario.telefono || "-"}
-                            </div>
+                            {usuario.email && (
+                              <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                                <Mail className="h-4 w-4" />
+                                <span className="line-clamp-1">{usuario.email}</span>
+                              </div>
+                            )}
+                            {usuario.telefono && (
+                              <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                                <Phone className="h-4 w-4" />
+                                <span>{usuario.telefono}</span>
+                              </div>
+                            )}
                           </div>
-                        </TableCell>
-                        <TableCell>{getRolBadge(usuario.rol)}</TableCell>
-                        <TableCell>{getEstadoBadge(usuario.estado)}</TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+
+                          <div className="flex gap-2 flex-wrap justify-center">
+                            {getRolBadge(usuario.rol)}
+                            {getEstadoBadge(usuario.estado)}
+                          </div>
+
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
                             <Calendar className="h-3 w-3" />
-                            {usuario.ultimoAcceso}
+                            <span>Último acceso: {usuario.ultimoAcceso}</span>
                           </div>
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1">
+
+                          <div className="flex gap-2 w-full pt-4 border-t">
                             <Button
-                              variant="ghost"
-                              size="icon"
+                              variant="outline"
+                              size="sm"
                               onClick={() => openEdit(usuario)}
-                              className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all duration-200 hover:scale-110"
+                              className="flex-1 gap-2 transition-all hover:scale-105"
                             >
                               <Edit className="h-4 w-4" />
+                              Editar
                             </Button>
                             <Button
-                              variant="ghost"
-                              size="icon"
+                              variant="outline"
+                              size="sm"
                               onClick={() => openDelete(usuario)}
-                              disabled={usuario.id === currentUser?.id}
-                              className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all duration-200 hover:scale-110 disabled:opacity-50"
+                              className="flex-1 gap-2 hover:bg-destructive hover:text-destructive-foreground transition-all hover:scale-105"
                             >
                               <Trash2 className="h-4 w-4" />
+                              Eliminar
                             </Button>
                           </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-            </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
 
         {/* Create Dialog */}
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogContent className="sm:max-w-[500px] animate-in zoom-in-95 duration-200">
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
+              <DialogTitle className="flex items-center gap-2 text-xl">
                 <Plus className="h-5 w-5 text-primary" />
                 Nuevo Usuario
               </DialogTitle>
@@ -811,116 +820,59 @@ export default function UsuariosPage() {
             </DialogHeader>
             <UserForm isEdit={false} />
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsCreateOpen(false)} className="bg-transparent" disabled={saving}>
+              <Button variant="outline" onClick={() => { setIsCreateOpen(false); resetForm() }} disabled={saving}>
                 Cancelar
               </Button>
-              <Button onClick={() => setConfirmCreateOpen(true)} className="transition-all duration-200 hover:scale-105" disabled={saving}>
+              <Button onClick={handleCreate} disabled={saving} className="gap-2 transition-transform hover:scale-105">
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                 Crear Usuario
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
 
-        {/* Confirm Create Dialog */}
-        <AlertDialog open={confirmCreateOpen} onOpenChange={setConfirmCreateOpen}>
-          <AlertDialogContent className="animate-in zoom-in-95 duration-200">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Confirmar Creación</AlertDialogTitle>
-              <AlertDialogDescription>
-                ¿Está seguro de que desea crear el usuario <strong>{formData.nombre || "sin nombre"}</strong> con identificación <strong>{formData.identificacion || "sin identificación"}</strong>?
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel className="bg-transparent" disabled={saving}>Cancelar</AlertDialogCancel>
-              <AlertDialogAction 
-                onClick={handleCreate} 
-                className="bg-primary text-primary-foreground hover:bg-primary/90 transition-all duration-200"
-                disabled={saving}
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Creando...
-                  </>
-                ) : (
-                  "Crear Usuario"
-                )}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-
         {/* Edit Dialog */}
         <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
-          <DialogContent className="sm:max-w-[500px] animate-in zoom-in-95 duration-200">
+          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
+              <DialogTitle className="flex items-center gap-2 text-xl">
                 <Edit className="h-5 w-5 text-primary" />
                 Editar Usuario
               </DialogTitle>
               <DialogDescription>
-                Modifique los datos del usuario seleccionado.
+                Modifica los datos del usuario seleccionado.
               </DialogDescription>
             </DialogHeader>
             <UserForm isEdit={true} />
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsEditOpen(false)} className="bg-transparent" disabled={saving}>
+              <Button variant="outline" onClick={() => { setIsEditOpen(false); setSelectedUser(null); resetForm() }} disabled={saving}>
                 Cancelar
               </Button>
-              <Button onClick={() => setConfirmEditOpen(true)} className="transition-all duration-200 hover:scale-105" disabled={saving}>
+              <Button onClick={handleEdit} disabled={saving} className="gap-2 transition-transform hover:scale-105">
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                 Guardar Cambios
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
 
-        {/* Confirm Edit Dialog */}
-        <AlertDialog open={confirmEditOpen} onOpenChange={setConfirmEditOpen}>
-          <AlertDialogContent className="animate-in zoom-in-95 duration-200">
-            <AlertDialogHeader>
-              <AlertDialogTitle>Confirmar Modificación</AlertDialogTitle>
-              <AlertDialogDescription>
-                ¿Está seguro de que desea guardar los cambios del usuario <strong>{selectedUser?.nombre}</strong>?
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel className="bg-transparent" disabled={saving}>Cancelar</AlertDialogCancel>
-              <AlertDialogAction 
-                onClick={handleEdit} 
-                className="bg-primary text-primary-foreground hover:bg-primary/90 transition-all duration-200"
-                disabled={saving}
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Guardando...
-                  </>
-                ) : (
-                  "Guardar Cambios"
-                )}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-
-        {/* Delete Confirmation */}
+        {/* Delete Dialog */}
         <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
-          <AlertDialogContent className="animate-in zoom-in-95 duration-200">
+          <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Confirmar Eliminación</AlertDialogTitle>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <AlertCircle className="h-5 w-5 text-destructive" />
+                Confirmar Eliminación
+              </AlertDialogTitle>
               <AlertDialogDescription>
-                ¿Está seguro de que desea eliminar al usuario <strong>{selectedUser?.nombre}</strong>? 
-                Esta acción no se puede deshacer.
+                ¿Estás seguro de que deseas eliminar el usuario <strong>{selectedUser?.nombre}</strong>? Esta acción no se puede deshacer.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel className="bg-transparent" disabled={saving}>Cancelar</AlertDialogCancel>
-              <AlertDialogAction 
-                onClick={handleDelete} 
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all duration-200 hover:scale-105"
-                disabled={saving}
-              >
-                {saving ? "Eliminando..." : "Eliminar"}
+              <AlertDialogCancel disabled={saving}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={handleDelete} disabled={saving} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+                {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                Eliminar
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

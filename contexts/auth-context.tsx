@@ -59,8 +59,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       setLoading(true)
       
-      // Check if db is available
-      if (!db) {
+      // Check if running on client side
+      if (typeof window === "undefined" || !db) {
         return { success: false, error: "Error de conexión con la base de datos" }
       }
       
