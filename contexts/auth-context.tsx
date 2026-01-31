@@ -86,10 +86,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: "Usuario inactivo. Contacte al administrador." }
       }
       
-      // Update last access
+      // Update last access with UTC-5 Bogotá timezone format
       const userRef = doc(db, "usuarios", userDoc.id)
       const now = new Date()
-      const ultimoAcceso = now.toISOString().slice(0, 16).replace("T", " ")
+      
+      // Format: "31 de enero de 2026 a las 9:43:15 a.m. UTC-5"
+      const months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+      
+      // Convert to UTC-5 (Bogotá)
+      const utcMinus5 = new Date(now.getTime() - (5 * 60 * 60 * 1000))
+      const day = utcMinus5.getUTCDate()
+      const month = months[utcMinus5.getUTCMonth()]
+      const year = utcMinus5.getUTCFullYear()
+      const hours = utcMinus5.getUTCHours()
+      const minutes = String(utcMinus5.getUTCMinutes()).padStart(2, '0')
+      const seconds = String(utcMinus5.getUTCSeconds()).padStart(2, '0')
+      const period = hours >= 12 ? 'p.m.' : 'a.m.'
+      const hours12 = hours % 12 || 12
+      
+      const ultimoAcceso = `${day} de ${month} de ${year} a las ${hours12}:${minutes}:${seconds} ${period} UTC-5`
+      
       await updateDoc(userRef, { 
         ultimoAcceso,
         lastLoginAt: Timestamp.now()

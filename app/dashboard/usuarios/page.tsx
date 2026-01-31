@@ -61,6 +61,7 @@ interface Usuario {
   ultimoAcceso: string
   foto?: string
   password?: string
+  isVisible?: boolean
 }
 
 export default function UsuariosPage() {
@@ -108,6 +109,10 @@ export default function UsuariosPage() {
       const usersData: Usuario[] = []
       querySnapshot.forEach((doc) => {
         const data = doc.data()
+        // Only show users with isVisible === true (or undefined for backwards compatibility)
+        if (data.isVisible === false) {
+          return
+        }
         usersData.push({
           id: doc.id,
           identificacion: data.identificacion || "",
@@ -118,6 +123,7 @@ export default function UsuariosPage() {
           estado: data.estado || "Activo",
           ultimoAcceso: data.ultimoAcceso || "-",
           foto: data.foto || "",
+          isVisible: data.isVisible !== false,
         })
       })
       
@@ -244,6 +250,7 @@ export default function UsuariosPage() {
         foto: formData.foto,
         password: formData.password,
         ultimoAcceso: "-",
+        isVisible: true,
         createdAt: new Date().toISOString(),
         createdBy: currentUser?.id || "unknown"
       }
@@ -808,7 +815,16 @@ export default function UsuariosPage() {
 
         {/* Create Dialog */}
         <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogContent 
+            className="max-w-2xl max-h-[90vh] overflow-y-auto"
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            onPointerDownOutside={(e) => {
+              const target = e.target as HTMLElement
+              if (target.tagName !== 'BUTTON') {
+                e.preventDefault()
+              }
+            }}
+          >
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-xl">
                 <Plus className="h-5 w-5 text-primary" />
@@ -833,7 +849,16 @@ export default function UsuariosPage() {
 
         {/* Edit Dialog */}
         <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogContent 
+            className="max-w-2xl max-h-[90vh] overflow-y-auto"
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            onPointerDownOutside={(e) => {
+              const target = e.target as HTMLElement
+              if (target.tagName !== 'BUTTON') {
+                e.preventDefault()
+              }
+            }}
+          >
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-xl">
                 <Edit className="h-5 w-5 text-primary" />
