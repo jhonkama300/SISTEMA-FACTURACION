@@ -34,7 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { PageHeader } from "@/components/ui/page-header"
-import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard } from "lucide-react"
+import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard, Truck } from "lucide-react"
 import { 
   collection, 
   getDocs, 
@@ -151,6 +151,7 @@ export default function UsuariosPage() {
   const totalUsuarios = usuarios.length
   const administradores = usuarios.filter(u => u.rol === "Administrador").length
   const vendedores = usuarios.filter(u => u.rol === "Vendedor").length
+  const distribuidores = usuarios.filter(u => u.rol === "Distribuidor").length
   const usuariosActivos = usuarios.filter(u => u.estado === "Activo").length
 
   const usuariosFiltrados = usuarios.filter(usuario => {
@@ -209,10 +210,44 @@ export default function UsuariosPage() {
     try {
       setSaving(true)
 
+      // Validación de campos requeridos
       if (!formData.identificacion || !formData.nombre || !formData.password) {
         toast({
           title: "Error",
           description: "Identificación, nombre y contraseña son obligatorios",
+          variant: "destructive"
+        })
+        setSaving(false)
+        return
+      }
+
+      // Validación de formato de email
+      if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+        toast({
+          title: "Error",
+          description: "El formato del email no es válido",
+          variant: "destructive"
+        })
+        setSaving(false)
+        return
+      }
+
+      // Validación de teléfono (solo números)
+      if (formData.telefono && !/^\d+$/.test(formData.telefono)) {
+        toast({
+          title: "Error",
+          description: "El teléfono debe contener solo números",
+          variant: "destructive"
+        })
+        setSaving(false)
+        return
+      }
+
+      // Validación de longitud de contraseña
+      if (formData.password.length < 6) {
+        toast({
+          title: "Error",
+          description: "La contraseña debe tener al menos 6 caracteres",
           variant: "destructive"
         })
         setSaving(false)
@@ -236,12 +271,30 @@ export default function UsuariosPage() {
       
       if (!existingUsers.empty) {
         toast({
-          title: "Error",
-          description: "Ya existe un usuario con este número de identificación",
-          variant: "destructive"
+          title: "Usuario Duplicado",
+          description: `Ya existe un usuario con la identificación ${formData.identificacion}. Por favor usa otra identificación.`,
+          variant: "destructive",
+          duration: 5000,
         })
         setSaving(false)
         return
+      }
+
+      // Check if email already exists (if provided)
+      if (formData.email) {
+        const emailQuery = query(usersRef, where("email", "==", formData.email))
+        const existingEmails = await getDocs(emailQuery)
+        
+        if (!existingEmails.empty) {
+          toast({
+            title: "Email Duplicado",
+            description: `El email ${formData.email} ya está registrado. Por favor usa otro email.`,
+            variant: "destructive",
+            duration: 5000,
+          })
+          setSaving(false)
+          return
+        }
       }
 
       const nuevoUsuario = {
@@ -509,7 +562,7 @@ export default function UsuariosPage() {
         />
 
         {/* Stats Cards */}
-        <div className="grid gap-4 md:grid-cols-4">
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
           <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
             <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
               <CardTitle className="text-sm font-medium">Total Usuarios</CardTitle>
@@ -540,6 +593,17 @@ export default function UsuariosPage() {
             <CardContent>
               <div className="text-2xl font-bold">{vendedores}</div>
               <p className="text-xs text-muted-foreground">Usuarios vendedores</p>
+            </CardContent>
+          </Card>
+
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
+            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+              <CardTitle className="text-sm font-medium">Distribuidores</CardTitle>
+              <Truck className="h-4 w-4 text-orange-600" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">{distribuidores}</div>
+              <p className="text-xs text-muted-foreground">Encargados de entregas</p>
             </CardContent>
           </Card>
 

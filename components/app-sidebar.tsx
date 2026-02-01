@@ -21,6 +21,7 @@ import {
   Settings,
   ShoppingCart,
   Truck,
+  Receipt // Import the Receipt icon
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -43,6 +44,7 @@ const navItems = [
   { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart, adminOnly: true, vendedorOnly: true },
   { href: "/dashboard/entregas", label: "Entregas", icon: Truck, adminOnly: true, distributorOnly: true },
   { href: "/dashboard/compras", label: "Compras", icon: Package, adminOnly: true, },
+  { href: "/dashboard/gastos", label: "Gastos", icon: Receipt, adminOnly: true, },
   { href: "/dashboard/facturacion", label: "Facturación", icon: FileText, adminOnly: true, },
   { href: "/dashboard/inventario", label: "Inventario", icon: Package, adminOnly: true, vendedorOnly: true },
   { href: "/dashboard/clientes", label: "Clientes", icon: Users },

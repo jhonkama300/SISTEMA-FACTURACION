@@ -126,6 +126,7 @@ export default function VentasPage() {
   const [productoOpen, setProductoOpen] = useState(false)
   const [items, setItems] = useState<ItemVenta[]>([])
   const [vendedorSeleccionado, setVendedorSeleccionado] = useState("")
+  const [distribuidorSeleccionado, setDistribuidorSeleccionado] = useState("")
   const [descuentoGlobal, setDescuentoGlobal] = useState(0)
   const [busquedaCliente, setBusquedaCliente] = useState("")
   const [busquedaProducto, setBusquedaProducto] = useState("")
@@ -138,6 +139,7 @@ export default function VentasPage() {
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [productos, setProductos] = useState<Producto[]>([])
   const [vendedores, setVendedores] = useState<string[]>([])
+  const [distribuidores, setDistribuidores] = useState<{id: string, nombre: string}[]>([])
   const [dataLoading, setDataLoading] = useState(true)
 
   // Auto-fill vendedor if user is Vendedor and disable editing
@@ -169,9 +171,10 @@ export default function VentasPage() {
         } as Producto))
         setProductos(productosData)
 
-        // Load vendedores (unique user names with role Vendedor)
+        // Load vendedores y distribuidores (unique user names with role Vendedor/Distribuidor)
         const usuariosSnapshot = await getDocs(collection(db, "usuarios"))
         const vendedoresData: string[] = []
+        const distribuidoresData: {id: string, nombre: string}[] = []
         usuariosSnapshot.docs.forEach(doc => {
           const userData = doc.data()
           if (userData.rol === "Vendedor" && userData.nombre) {
@@ -179,8 +182,15 @@ export default function VentasPage() {
               vendedoresData.push(userData.nombre)
             }
           }
+          if (userData.rol === "Distribuidor" && userData.nombre) {
+            distribuidoresData.push({
+              id: doc.id,
+              nombre: userData.nombre
+            })
+          }
         })
         setVendedores(vendedoresData)
+        setDistribuidores(distribuidoresData)
         
         setDataLoading(false)
       } catch (error) {
@@ -337,10 +347,9 @@ export default function VentasPage() {
         }
       }
 
-      // Create delivery (entrega) for distribuidor/vendedor
-      if (user.rol === "Distribuidor" || user.rol === "Vendedor") {
-        const distribuidorId = user.id
-        const distribuidorNombre = user.nombre
+      // Create delivery (entrega) if distribuidor is assigned
+      if (distribuidorSeleccionado) {
+        const distribuidorData = distribuidores.find(d => d.id === distribuidorSeleccionado)
 
         const productosList = items.map(item => ({
           nombre: item.producto.nombre,
@@ -360,8 +369,8 @@ export default function VentasPage() {
           total: total,
           estado: "Pendiente",
           fechaCreacion: Timestamp.now(),
-          distribuidorId: distribuidorId,
-          distribuidorNombre: distribuidorNombre,
+          distribuidorId: distribuidorSeleccionado,
+          distribuidorNombre: distribuidorData?.nombre || "No asignado",
         })
       }
 
@@ -613,8 +622,8 @@ export default function VentasPage() {
                                 />
                               </TableCell>
                               <TableCell>
-                                <div className="flex flex-col gap-1.5">
-                                  <div className="flex items-center gap-1">
+                                <div className="flex flex-col gap-2">
+                                  <div className="flex items-center gap-1.5">
                                     <Input
                                       type="number"
                                       min={0}
@@ -622,20 +631,20 @@ export default function VentasPage() {
                                       value={item.descuentoPorcentaje}
                                       onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
                                       placeholder="0"
-                                      className="w-12 text-center h-7 text-xs"
+                                      className="w-20 text-center h-9 text-sm"
                                     />
-                                    <Percent className="h-3 w-3 text-muted-foreground" />
+                                    <Percent className="h-4 w-4 text-muted-foreground" />
                                   </div>
-                                  <div className="flex items-center gap-1">
+                                  <div className="flex items-center gap-1.5">
                                     <Input
                                       type="number"
                                       min={0}
                                       value={item.descuentoBruto}
                                       onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
                                       placeholder="0"
-                                      className="w-12 text-center h-7 text-xs"
+                                      className="w-20 text-center h-9 text-sm"
                                     />
-                                    <DollarSign className="h-3 w-3 text-muted-foreground" />
+                                    <DollarSign className="h-4 w-4 text-muted-foreground" />
                                   </div>
                                 </div>
                               </TableCell>
@@ -841,6 +850,30 @@ export default function VentasPage() {
                   Vendedor asignado automáticamente
                 </p>
               )}
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Distribuidor (opcional)</label>
+                <Select 
+                  value={distribuidorSeleccionado} 
+                  onValueChange={setDistribuidorSeleccionado}
+                >
+                  <SelectTrigger className="bg-transparent">
+                    <SelectValue placeholder="Seleccionar distribuidor para entrega" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {distribuidores.map((distribuidor) => (
+                      <SelectItem key={distribuidor.id} value={distribuidor.id}>
+                        {distribuidor.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {distribuidorSeleccionado && (
+                  <p className="text-xs text-muted-foreground">
+                    Se creará una entrega asignada al distribuidor
+                  </p>
+                )}
+              </div>
 
               <Button 
                 className="w-full h-12 text-base btn-press" 
