@@ -62,7 +62,8 @@ import {
   deleteDoc,
   doc,
   updateDoc,
-  getDocs
+  getDocs,
+  where
 } from "firebase/firestore"
 import { db, getDb } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
@@ -110,6 +111,7 @@ export default function GastosPage() {
   const { user } = useAuth()
   const { toast } = useToast()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const abonoFileInputRef = useRef<HTMLInputElement>(null)
 
   const [gastos, setGastos] = useState<Gasto[]>([])
   const [proveedores, setProveedores] = useState<{id: string, nombre: string}[]>([])
@@ -120,7 +122,11 @@ export default function GastosPage() {
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isViewOpen, setIsViewOpen] = useState(false)
   const [isAbonoOpen, setIsAbonoOpen] = useState(false)
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false)
+  const [isCreateConfirmOpen, setIsCreateConfirmOpen] = useState(false)
+  const [isEditConfirmOpen, setIsEditConfirmOpen] = useState(false)
   const [selectedGasto, setSelectedGasto] = useState<Gasto | null>(null)
+  const [gastoToDelete, setGastoToDelete] = useState<Gasto | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [soportesPreviews, setSoportesPreviews] = useState<string[]>([])
@@ -129,7 +135,6 @@ export default function GastosPage() {
     nota: "",
     soportes: [] as string[]
   })
-  const [abonoFileInputRef] = useState(useRef<HTMLInputElement>(null))
   const [formData, setFormData] = useState({
     nombre: "",
     descripcion: "",
@@ -195,7 +200,7 @@ export default function GastosPage() {
     return () => unsubscribe()
   }, [user, toast])
 
-  const handleCreateGasto = async () => {
+  const handleCreateGasto = () => {
     if (!user || !formData.nombre || !formData.categoria || formData.valor <= 0) {
       toast({
         title: "Error",
@@ -204,6 +209,11 @@ export default function GastosPage() {
       })
       return
     }
+    setIsCreateConfirmOpen(true)
+  }
+
+  const confirmCreateGasto = async () => {
+    if (!user) return
 
     // Validate monto pagado doesn't exceed total
     if (formData.montoPagado > formData.valor) {
@@ -221,6 +231,16 @@ export default function GastosPage() {
 
       const saldoPendiente = formData.valor - formData.montoPagado
       
+      // Auto-calculate payment status based on amounts
+      let estadoPago: "Pendiente" | "Parcial" | "Pagado"
+      if (formData.montoPagado === 0) {
+        estadoPago = "Pendiente"
+      } else if (formData.montoPagado >= formData.valor) {
+        estadoPago = "Pagado"
+      } else {
+        estadoPago = "Parcial"
+      }
+      
       // Create initial payment history if there's a payment
       const historialPagos = formData.montoPagado > 0 ? [{
         fecha: Timestamp.now(),
@@ -229,14 +249,16 @@ export default function GastosPage() {
         nota: "Pago inicial"
       }] : []
 
+      const proveedorNombre = formData.proveedor || "Sin proveedor"
+
       await addDoc(collection(db, "gastos"), {
         nombre: formData.nombre,
         descripcion: formData.descripcion,
         categoria: formData.categoria,
         fecha: Timestamp.fromDate(new Date(formData.fecha)),
         valor: formData.valor,
-        proveedor: formData.proveedor || "Sin proveedor",
-        estadoPago: formData.estadoPago,
+        proveedor: proveedorNombre,
+        estadoPago: estadoPago,
         montoPagado: formData.montoPagado,
         saldoPendiente: saldoPendiente,
         soportes: soportesPreviews,
@@ -245,12 +267,32 @@ export default function GastosPage() {
         createdAt: Timestamp.now(),
       })
 
+      // Update provider debt if provider is selected
+      if (proveedorNombre !== "Sin proveedor") {
+        const proveedorQuery = query(
+          collection(db, "proveedores"),
+          where("nombre", "==", proveedorNombre)
+        )
+        const proveedorSnapshot = await getDocs(proveedorQuery)
+        
+        if (!proveedorSnapshot.empty) {
+          const proveedorDoc = proveedorSnapshot.docs[0]
+          const proveedorData = proveedorDoc.data()
+          const nuevaDeuda = (proveedorData.deuda || 0) + saldoPendiente
+          
+          await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
+            deuda: nuevaDeuda
+          })
+        }
+      }
+
       toast({
         title: "Éxito",
         description: "Gasto registrado correctamente",
       })
 
       setIsCreateOpen(false)
+      setIsCreateConfirmOpen(false)
       resetForm()
     } catch (error) {
       console.error("Error creating gasto:", error)
@@ -264,7 +306,12 @@ export default function GastosPage() {
     }
   }
 
-  const handleUpdateGasto = async () => {
+  const handleUpdateGasto = () => {
+    if (!selectedGasto || !user) return
+    setIsEditConfirmOpen(true)
+  }
+
+  const confirmUpdateGasto = async () => {
     if (!selectedGasto || !user) return
 
     try {
@@ -287,6 +334,7 @@ export default function GastosPage() {
       })
 
       setIsEditOpen(false)
+      setIsEditConfirmOpen(false)
       resetForm()
     } catch (error) {
       console.error("Error updating gasto:", error)
@@ -300,22 +348,59 @@ export default function GastosPage() {
     }
   }
 
-  const handleAbonoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleDeleteGasto = (gasto: Gasto) => {
+    setGastoToDelete(gasto)
+    setIsDeleteOpen(true)
+  }
+
+  const confirmDeleteGasto = async () => {
+    if (!gastoToDelete) return
+
+    try {
+      setSaving(true)
+      const db = getDb()
+      await deleteDoc(doc(db, "gastos", gastoToDelete.id))
+
+      toast({
+        title: "Éxito",
+        description: "Gasto eliminado correctamente",
+      })
+      
+      setIsDeleteOpen(false)
+      setGastoToDelete(null)
+    } catch (error) {
+      console.error("Error deleting gasto:", error)
+      toast({
+        title: "Error",
+        description: "No se pudo eliminar el gasto",
+        variant: "destructive",
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleAbonoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (!files || !selectedGasto) return
 
     const newSoportes: string[] = []
     
-    for (const file of Array.from(files)) {
+    Array.from(files).forEach((file) => {
       try {
-        const timestamp = Date.now()
-        const randomId = Math.random().toString(36).substring(7)
-        const extension = file.name.split('.').pop()
-        const filename = `abono_${timestamp}_${randomId}.${extension}`
-        
-        // Store path relative to gasto folder
-        const relativePath = `/gastos/${selectedGasto.id}/${filename}`
-        newSoportes.push(relativePath)
+        // Validate file is an image
+        if (!file.type.startsWith('image/')) {
+          toast({
+            title: "Error",
+            description: "Solo se permiten archivos de imagen",
+            variant: "destructive",
+          })
+          return
+        }
+
+        // Create object URL for preview (lightweight, not stored in Firebase)
+        const objectUrl = URL.createObjectURL(file)
+        newSoportes.push(objectUrl)
       } catch (error) {
         console.error("Error uploading abono file:", error)
         toast({
@@ -324,77 +409,93 @@ export default function GastosPage() {
           variant: "destructive",
         })
       }
-    }
+    })
     
-    setAbonoData({ ...abonoData, soportes: [...abonoData.soportes, ...newSoportes] })
+    if (newSoportes.length > 0) {
+      setAbonoData({ ...abonoData, soportes: [...abonoData.soportes, ...newSoportes] })
+    }
   }
 
   const handleRemoveAbonoSoporte = (index: number) => {
-    const newSoportes = [...abonoData.soportes]
-    newSoportes.splice(index, 1)
-    setAbonoData({ ...abonoData, soportes: newSoportes })
+    setAbonoData(prevData => ({
+      ...prevData,
+      soportes: prevData.soportes.filter((_, i) => i !== index)
+    }))
   }
 
   const handleAbono = async () => {
-    if (!selectedGasto || !user) return
-    
-    // Validate abono amount
-    if (abonoData.monto <= 0) {
+    if (!selectedGasto || !user || abonoData.monto <= 0 || abonoData.monto > selectedGasto.saldoPendiente) {
       toast({
         title: "Error",
-        description: "El monto del abono debe ser mayor a 0",
+        description: "Por favor completa todos los campos requeridos y verifica el monto",
         variant: "destructive",
       })
       return
     }
-    
-    const nuevoMontoPagado = selectedGasto.montoPagado + abonoData.monto
-    
-    if (nuevoMontoPagado > selectedGasto.valor) {
-      toast({
-        title: "Error",
-        description: "El abono excede el saldo pendiente",
-        variant: "destructive",
-      })
-      return
-    }
-    
+
     try {
       setSaving(true)
       const db = getDb()
-      
-      const nuevoSaldo = selectedGasto.valor - nuevoMontoPagado
-      const nuevoEstado: "Pendiente" | "Parcial" | "Pagado" = 
-        nuevoSaldo === 0 ? "Pagado" : (nuevoMontoPagado > 0 ? "Parcial" : "Pendiente")
-      
-      const nuevoPago = {
-        fecha: Timestamp.now(),
-        monto: abonoData.monto,
-        usuario: user.nombre,
-        nota: abonoData.nota || "",
-        soportes: abonoData.soportes || []
+
+      const nuevoMontoPagado = selectedGasto.montoPagado + abonoData.monto
+      const nuevoSaldoPendiente = selectedGasto.valor - nuevoMontoPagado
+
+      // Update payment status based on new amounts
+      let nuevoEstadoPago: "Pendiente" | "Parcial" | "Pagado"
+      if (nuevoMontoPagado === 0) {
+        nuevoEstadoPago = "Pendiente"
+      } else if (nuevoMontoPagado >= selectedGasto.valor) {
+        nuevoEstadoPago = "Pagado"
+      } else {
+        nuevoEstadoPago = "Parcial"
       }
-      
+
+      // Update gasto document
       await updateDoc(doc(db, "gastos", selectedGasto.id), {
+        estadoPago: nuevoEstadoPago,
         montoPagado: nuevoMontoPagado,
-        saldoPendiente: nuevoSaldo,
-        estadoPago: nuevoEstado,
-        historialPagos: [...(selectedGasto.historialPagos || []).map(p => ({
-          ...p,
-          fecha: p.fecha instanceof Date ? Timestamp.fromDate(p.fecha) : p.fecha
-        })), nuevoPago]
+        saldoPendiente: nuevoSaldoPendiente,
+        historialPagos: [
+          ...(selectedGasto.historialPagos || []),
+          {
+            fecha: Timestamp.now(),
+            monto: abonoData.monto,
+            usuario: user.nombre,
+            nota: abonoData.nota,
+            soportes: abonoData.soportes
+          }
+        ]
       })
-      
+
+      // Update provider debt if provider is selected
+      if (selectedGasto.proveedor !== "Sin proveedor") {
+        const proveedorQuery = query(
+          collection(db, "proveedores"),
+          where("nombre", "==", selectedGasto.proveedor)
+        )
+        const proveedorSnapshot = await getDocs(proveedorQuery)
+        
+        if (!proveedorSnapshot.empty) {
+          const proveedorDoc = proveedorSnapshot.docs[0]
+          const proveedorData = proveedorDoc.data()
+          const nuevaDeuda = (proveedorData.deuda || 0) - abonoData.monto
+          
+          await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
+            deuda: nuevaDeuda
+          })
+        }
+      }
+
       toast({
         title: "Éxito",
-        description: `Abono de ${formatCurrency(abonoData.monto)} registrado correctamente`,
+        description: "Abono registrado correctamente",
       })
-      
+
       setIsAbonoOpen(false)
       setAbonoData({ monto: 0, nota: "", soportes: [] })
-      setSelectedGasto(null)
+      resetForm()
     } catch (error) {
-      console.error("Error adding abono:", error)
+      console.error("Error creating abono:", error)
       toast({
         title: "Error",
         description: "No se pudo registrar el abono",
@@ -403,109 +504,6 @@ export default function GastosPage() {
     } finally {
       setSaving(false)
     }
-  }
-
-  const handleDeleteGasto = async (gasto: Gasto) => {
-    if (!confirm(`¿Estás seguro de eliminar el gasto "${gasto.nombre}"?`)) return
-
-    try {
-      const db = getDb()
-      await deleteDoc(doc(db, "gastos", gasto.id))
-
-      toast({
-        title: "Éxito",
-        description: "Gasto eliminado correctamente",
-      })
-    } catch (error) {
-      console.error("Error deleting gasto:", error)
-      toast({
-        title: "Error",
-        description: "No se pudo eliminar el gasto",
-        variant: "destructive",
-      })
-    }
-  }
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (!files) return
-
-    const newPreviews: string[] = []
-    
-    for (const file of Array.from(files)) {
-      try {
-        // Generate unique filename
-        const timestamp = Date.now()
-        const randomId = Math.random().toString(36).substring(7)
-        const extension = file.name.split('.').pop()
-        const filename = `gasto_${timestamp}_${randomId}.${extension}`
-        
-        // Convert file to base64 for preview
-        const reader = new FileReader()
-        reader.onloadend = () => {
-          if (reader.result) {
-            // For preview, use the base64 data
-            const previewUrl = reader.result as string
-            newPreviews.push(`/gastos/${filename}`)
-            
-            // Save file to public/gastos/ folder
-            // Note: In a real implementation, you would upload to a server
-            // For now, we'll store the path that would be used
-            if (newPreviews.length === files.length) {
-              setSoportesPreviews([...soportesPreviews, ...newPreviews])
-            }
-          }
-        }
-        reader.readAsDataURL(file)
-      } catch (error) {
-        console.error("Error uploading file:", error)
-        toast({
-          title: "Error",
-          description: "No se pudo cargar el archivo",
-          variant: "destructive",
-        })
-      }
-    }
-  }
-
-  const removeSoporte = (index: number) => {
-    setSoportesPreviews(soportesPreviews.filter((_, i) => i !== index))
-  }
-
-  const resetForm = () => {
-    setFormData({
-      nombre: "",
-      descripcion: "",
-      categoria: "",
-      fecha: new Date().toISOString().split('T')[0],
-      valor: 0,
-      proveedor: "",
-      estadoPago: "Pendiente",
-      montoPagado: 0,
-    })
-    setSoportesPreviews([])
-    setSelectedGasto(null)
-  }
-
-  const openEditDialog = (gasto: Gasto) => {
-    setSelectedGasto(gasto)
-    setFormData({
-      nombre: gasto.nombre,
-      descripcion: gasto.descripcion,
-      categoria: gasto.categoria,
-      fecha: gasto.fecha.toISOString().split('T')[0],
-      valor: gasto.valor,
-      proveedor: gasto.proveedor,
-      estadoPago: gasto.estadoPago,
-      montoPagado: gasto.montoPagado,
-    })
-    setSoportesPreviews(gasto.soportes || [])
-    setIsEditOpen(true)
-  }
-
-  const openViewDialog = (gasto: Gasto) => {
-    setSelectedGasto(gasto)
-    setIsViewOpen(true)
   }
 
   const gastosFiltrados = gastos.filter(gasto => {
@@ -547,6 +545,80 @@ export default function GastosPage() {
   const totalPagado = gastos.reduce((sum, g) => sum + g.montoPagado, 0)
   const totalPendiente = gastos.reduce((sum, g) => sum + g.saldoPendiente, 0)
   const gastosPendientes = gastos.filter(g => g.estadoPago === "Pendiente").length
+
+  const resetForm = () => {
+    setFormData({
+      nombre: "",
+      descripcion: "",
+      categoria: "",
+      fecha: new Date().toISOString().split('T')[0],
+      valor: 0,
+      proveedor: "",
+      estadoPago: "Pendiente" as const,
+      montoPagado: 0,
+    })
+    setSoportesPreviews([])
+  }
+
+  const openViewDialog = (gasto: Gasto) => {
+    setSelectedGasto(gasto)
+    setIsViewOpen(true)
+  }
+
+  const openEditDialog = (gasto: Gasto) => {
+    setSelectedGasto(gasto)
+    setFormData({
+      nombre: gasto.nombre,
+      descripcion: gasto.descripcion,
+      categoria: gasto.categoria,
+      fecha: gasto.fecha.toISOString().split('T')[0],
+      valor: gasto.valor,
+      proveedor: gasto.proveedor,
+      estadoPago: gasto.estadoPago,
+      montoPagado: gasto.montoPagado,
+    })
+    setIsEditOpen(true)
+  }
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (!files) return
+
+    const newPreviews: string[] = []
+    
+    Array.from(files).forEach((file) => {
+      try {
+        // Validate file is an image
+        if (!file.type.startsWith('image/')) {
+          toast({
+            title: "Error",
+            description: "Solo se permiten archivos de imagen",
+            variant: "destructive",
+          })
+          return
+        }
+
+        // Create object URL for preview (lightweight, not stored in Firebase)
+        const objectUrl = URL.createObjectURL(file)
+        newPreviews.push(objectUrl)
+      } catch (error) {
+        console.error("Error uploading file:", error)
+        toast({
+          title: "Error",
+          description: "No se pudo cargar el archivo",
+          variant: "destructive",
+        })
+      }
+    })
+
+    if (newPreviews.length > 0) {
+      setSoportesPreviews([...soportesPreviews, ...newPreviews])
+    }
+  }
+
+  const removeSoporte = (index: number) => {
+    setSoportesPreviews(prevPreviews => prevPreviews.filter((_, i) => i !== index))
+  }
 
   return (
     <ProtectedRoute>
@@ -680,65 +752,98 @@ export default function GastosPage() {
             </div>
 
             {/* Gastos Table */}
-            <Card>
-              <CardHeader>
-                <CardTitle>Gastos Registrados</CardTitle>
-                <CardDescription>
-                  {gastosFiltrados.length} gasto{gastosFiltrados.length !== 1 ? "s" : ""}
-                </CardDescription>
+            <Card className="shadow-md">
+              <CardHeader className="border-b bg-muted/30">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <CardTitle className="text-xl">Gastos Registrados</CardTitle>
+                    <CardDescription className="mt-1">
+                      {gastosFiltrados.length} gasto{gastosFiltrados.length !== 1 ? "s" : ""} encontrado{gastosFiltrados.length !== 1 ? "s" : ""}
+                    </CardDescription>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="px-3 py-1">
+                      <Receipt className="h-3 w-3 mr-1" />
+                      Total: {formatCurrency(totalGastos)}
+                    </Badge>
+                  </div>
+                </div>
               </CardHeader>
-              <CardContent>
+              <CardContent className="p-0">
                 {loading ? (
                   <div className="flex items-center justify-center h-64">
-                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                    <div className="text-center space-y-3">
+                      <Loader2 className="h-10 w-10 animate-spin text-primary mx-auto" />
+                      <p className="text-sm text-muted-foreground">Cargando gastos...</p>
+                    </div>
                   </div>
                 ) : gastosFiltrados.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-64 gap-2">
-                    <Receipt className="h-12 w-12 text-muted-foreground/50" />
-                    <p className="text-muted-foreground">No hay gastos registrados</p>
+                  <div className="flex flex-col items-center justify-center h-64 gap-3">
+                    <div className="h-16 w-16 rounded-full bg-muted/30 flex items-center justify-center">
+                      <Receipt className="h-8 w-8 text-muted-foreground/50" />
+                    </div>
+                    <div className="text-center">
+                      <p className="font-medium text-muted-foreground">No hay gastos registrados</p>
+                      <p className="text-sm text-muted-foreground/70 mt-1">Comienza registrando un nuevo gasto</p>
+                    </div>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <Table>
                       <TableHeader>
-                        <TableRow>
-                          <TableHead>Nombre</TableHead>
-                          <TableHead>Categoría</TableHead>
-                          <TableHead>Proveedor</TableHead>
-                          <TableHead>Fecha</TableHead>
-                          <TableHead className="text-right">Valor</TableHead>
-                          <TableHead className="text-right">Pagado</TableHead>
-                          <TableHead className="text-right">Pendiente</TableHead>
-                          <TableHead>Estado</TableHead>
-                          <TableHead className="text-right">Acciones</TableHead>
+                        <TableRow className="bg-muted/50 hover:bg-muted/50">
+                          <TableHead className="font-semibold">Nombre</TableHead>
+                          <TableHead className="font-semibold">Categoría</TableHead>
+                          <TableHead className="font-semibold">Proveedor</TableHead>
+                          <TableHead className="font-semibold">Fecha</TableHead>
+                          <TableHead className="text-right font-semibold">Valor Total</TableHead>
+                          <TableHead className="text-right font-semibold">Pagado</TableHead>
+                          <TableHead className="text-right font-semibold">Pendiente</TableHead>
+                          <TableHead className="font-semibold">Estado</TableHead>
+                          <TableHead className="text-right font-semibold">Acciones</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {gastosFiltrados.map((gasto) => (
-                          <TableRow key={gasto.id} className="animate-fade-in">
-                            <TableCell>
-                              <div className="font-medium">{gasto.nombre}</div>
-                              {gasto.descripcion && (
-                                <div className="text-xs text-muted-foreground truncate max-w-[200px]">
-                                  {gasto.descripcion}
-                                </div>
-                              )}
+                          <TableRow key={gasto.id} className="hover:bg-muted/30 transition-colors">
+                            <TableCell className="py-4">
+                              <div>
+                                <div className="font-semibold text-foreground">{gasto.nombre}</div>
+                                {gasto.descripcion && (
+                                  <div className="text-xs text-muted-foreground truncate max-w-[250px] mt-0.5">
+                                    {gasto.descripcion}
+                                  </div>
+                                )}
+                              </div>
                             </TableCell>
                             <TableCell>
-                              <Badge variant="outline">{gasto.categoria}</Badge>
+                              <Badge variant="outline" className="font-medium">
+                                {gasto.categoria}
+                              </Badge>
                             </TableCell>
-                            <TableCell>{gasto.proveedor || "-"}</TableCell>
-                            <TableCell className="text-sm">
-                              {gasto.fecha.toLocaleDateString('es-CO')}
+                            <TableCell>
+                              <span className="text-sm font-medium">{gasto.proveedor || "-"}</span>
                             </TableCell>
-                            <TableCell className="text-right font-medium">
-                              {formatCurrency(gasto.valor)}
+                            <TableCell>
+                              <div className="flex items-center gap-1.5 text-sm">
+                                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                                {gasto.fecha.toLocaleDateString('es-CO')}
+                              </div>
                             </TableCell>
-                            <TableCell className="text-right text-green-600">
-                              {formatCurrency(gasto.montoPagado)}
+                            <TableCell className="text-right">
+                              <span className="font-bold text-foreground">
+                                {formatCurrency(gasto.valor)}
+                              </span>
                             </TableCell>
-                            <TableCell className="text-right text-destructive">
-                              {formatCurrency(gasto.saldoPendiente)}
+                            <TableCell className="text-right">
+                              <span className="font-semibold text-green-600">
+                                {formatCurrency(gasto.montoPagado)}
+                              </span>
+                            </TableCell>
+                            <TableCell className="text-right">
+                              <span className="font-semibold text-destructive">
+                                {formatCurrency(gasto.saldoPendiente)}
+                              </span>
                             </TableCell>
                             <TableCell>{getEstadoBadge(gasto.estadoPago)}</TableCell>
                             <TableCell>
@@ -1263,21 +1368,15 @@ export default function GastosPage() {
                                 {pago.soportes.map((soporte, idx) => (
                                   <div
                                     key={idx}
-                                    className="relative group cursor-pointer"
-                                    onClick={() => window.open(soporte, '_blank')}
+                                    className="relative group"
                                   >
-                                    {soporte.endsWith('.pdf') ? (
-                                      <div className="bg-red-50 border border-red-200 rounded p-2 flex items-center justify-center h-20 hover:bg-red-100 transition-colors">
-                                        <FileText className="h-8 w-8 text-red-500" />
-                                      </div>
-                                    ) : (
-                                      <img
-                                        src={soporte || "/placeholder.svg"}
-                                        alt={`Soporte ${idx + 1}`}
-                                        className="w-full h-20 object-cover rounded border border-border hover:opacity-80 transition-opacity"
-                                      />
-                                    )}
-                                    <p className="text-xs text-center mt-1 truncate">{soporte.split('/').pop()}</p>
+                                    <img
+                                      src={soporte || "/placeholder.svg"}
+                                      alt={`Soporte ${idx + 1}`}
+                                      className="w-full h-20 object-cover rounded border border-border hover:opacity-80 transition-opacity cursor-pointer"
+                                      onClick={() => window.open(soporte, '_blank')}
+                                    />
+                                    <p className="text-xs text-center mt-1 text-muted-foreground">Imagen {idx + 1}</p>
                                   </div>
                                 ))}
                               </div>
@@ -1365,7 +1464,7 @@ export default function GastosPage() {
                     <input
                       ref={abonoFileInputRef}
                       type="file"
-                      accept="image/*,.pdf"
+                      accept="image/*"
                       multiple
                       onChange={handleAbonoFileUpload}
                       className="hidden"
@@ -1386,12 +1485,12 @@ export default function GastosPage() {
                       {abonoData.soportes.map((soporte, index) => (
                         <div key={index} className="flex items-center justify-between bg-muted/50 p-2 rounded-md">
                           <div className="flex items-center gap-2">
-                            {soporte.endsWith('.pdf') ? (
-                              <FileText className="h-4 w-4 text-red-500" />
-                            ) : (
-                              <ImageIcon className="h-4 w-4 text-blue-500" />
-                            )}
-                            <span className="text-sm truncate max-w-[200px]">{soporte.split('/').pop()}</span>
+                            <img
+                              src={soporte || "/placeholder.svg"}
+                              alt={`Preview ${index + 1}`}
+                              className="h-10 w-10 object-cover rounded border"
+                            />
+                            <span className="text-sm truncate max-w-[150px]">Imagen {index + 1}</span>
                           </div>
                           <Button
                             type="button"
@@ -1417,6 +1516,82 @@ export default function GastosPage() {
               <Button onClick={handleAbono} disabled={saving}>
                 {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Registrar Abono
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Create Confirmation Dialog */}
+        <Dialog open={isCreateConfirmOpen} onOpenChange={setIsCreateConfirmOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Confirmar Registro de Gasto</DialogTitle>
+              <DialogDescription>
+                ¿Estás seguro de que deseas registrar este gasto?
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2 py-4">
+              <p className="text-sm"><strong>Nombre:</strong> {formData.nombre}</p>
+              <p className="text-sm"><strong>Valor:</strong> {formatCurrency(formData.valor)}</p>
+              <p className="text-sm"><strong>Categoría:</strong> {formData.categoria}</p>
+              {formData.proveedor && <p className="text-sm"><strong>Proveedor:</strong> {formData.proveedor}</p>}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsCreateConfirmOpen(false)} className="bg-transparent">
+                Cancelar
+              </Button>
+              <Button onClick={confirmCreateGasto} disabled={saving}>
+                {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Confirmar
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Edit Confirmation Dialog */}
+        <Dialog open={isEditConfirmOpen} onOpenChange={setIsEditConfirmOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Confirmar Actualización</DialogTitle>
+              <DialogDescription>
+                ¿Estás seguro de que deseas actualizar este gasto?
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsEditConfirmOpen(false)} className="bg-transparent">
+                Cancelar
+              </Button>
+              <Button onClick={confirmUpdateGasto} disabled={saving}>
+                {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Confirmar
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Delete Confirmation Dialog */}
+        <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Confirmar Eliminación</DialogTitle>
+              <DialogDescription>
+                ¿Estás seguro de que deseas eliminar este gasto?
+              </DialogDescription>
+            </DialogHeader>
+            {gastoToDelete && (
+              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4">
+                <p className="font-semibold text-destructive">{gastoToDelete.nombre}</p>
+                <p className="text-sm text-muted-foreground mt-1">Valor: {formatCurrency(gastoToDelete.valor)}</p>
+                <p className="text-xs text-muted-foreground mt-2">Esta acción no se puede deshacer.</p>
+              </div>
+            )}
+            <DialogFooter>
+              <Button variant="outline" onClick={() => { setIsDeleteOpen(false); setGastoToDelete(null); }} className="bg-transparent">
+                Cancelar
+              </Button>
+              <Button variant="destructive" onClick={confirmDeleteGasto} disabled={saving}>
+                {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Eliminar
               </Button>
             </DialogFooter>
           </DialogContent>
