@@ -10,10 +10,12 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Eye, EyeOff, AlertCircle } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
+import { useCompanyConfig } from "@/contexts/company-config-context"
 
 export default function LoginPage() {
   const router = useRouter()
   const { login, isAuthenticated, loading: authLoading } = useAuth()
+  const { config } = useCompanyConfig()
   const [showPassword, setShowPassword] = useState(false)
   const [identificacion, setIdentificacion] = useState("")
   const [password, setPassword] = useState("")
@@ -85,8 +87,8 @@ export default function LoginPage() {
           <div className="flex justify-center mb-8">
             <div className="relative w-48 h-20">
               <Image
-                src="/images/logo.jpeg"
-                alt="Aseo Colombia - Distribuciones y Suministro"
+                src={config?.logo || "/images/logo.jpeg"}
+                alt={`${config?.nombre || "Aseo Colombia"} - Sistema de Gestión`}
                 fill
                 className="object-contain"
                 priority

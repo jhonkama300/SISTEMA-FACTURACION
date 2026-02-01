@@ -10,7 +10,7 @@ import {
   updateDoc,
   Timestamp 
 } from "firebase/firestore"
-import { db } from "@/lib/firebase"
+import { db, getDb } from "@/lib/firebase"
 
 export type UserRole = "Administrador" | "Vendedor"
 
@@ -87,7 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       
       // Update last access with UTC-5 Bogotá timezone format
-      const userRef = doc(db, "usuarios", userDoc.id)
+      const userRef = doc(getDb(), "usuarios", userDoc.id)
       const now = new Date()
       
       // Format: "31 de enero de 2026 a las 9:43:15 a.m. UTC-5"

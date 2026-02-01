@@ -35,7 +35,7 @@ import {
 } from "lucide-react"
 import Image from "next/image"
 import { doc, getDoc, setDoc } from "firebase/firestore"
-import { db } from "@/lib/firebase"
+import { db, getDb } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 
@@ -96,7 +96,7 @@ export default function ConfiguracionPage() {
           setLoading(false)
           return
         }
-        const docRef = doc(db, "configuracion", "empresa")
+        const docRef = doc(getDb(), "configuracion", "empresa")
         const docSnap = await getDoc(docRef)
         
         if (docSnap.exists()) {
@@ -106,7 +106,7 @@ export default function ConfiguracionPage() {
         }
 
         // Load inventory configuration
-        const inventoryDocRef = doc(db, "configuracion", "inventario")
+        const inventoryDocRef = doc(getDb(), "configuracion", "inventario")
         const inventoryDocSnap = await getDoc(inventoryDocRef)
         
         if (inventoryDocSnap.exists()) {
@@ -168,7 +168,7 @@ export default function ConfiguracionPage() {
         return
       }
       
-      const docRef = doc(db, "configuracion", "empresa")
+      const docRef = doc(getDb(), "configuracion", "empresa")
       await setDoc(docRef, {
         ...formData,
         updatedAt: new Date().toISOString(),
@@ -176,7 +176,7 @@ export default function ConfiguracionPage() {
       })
 
       // Save inventory configuration
-      const inventoryDocRef = doc(db, "configuracion", "inventario")
+      const inventoryDocRef = doc(getDb(), "configuracion", "inventario")
       await setDoc(inventoryDocRef, {
         ...inventoryConfig,
         updatedAt: new Date().toISOString(),

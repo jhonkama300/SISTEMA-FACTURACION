@@ -1,9 +1,11 @@
 "use client"
 
+import { Separator } from "@/components/ui/separator"
+
 import React, { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
 import { collection, addDoc, updateDoc, deleteDoc, doc, getDocs, onSnapshot, Timestamp, getDoc } from "firebase/firestore"
-import { db } from "@/lib/firebase"
+import { db, getDb } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -104,6 +106,7 @@ interface Categoria {
   id: string
   codigo: string
   nombre: string
+  productosCount?: number
 }
 
 interface Proveedor {
@@ -144,6 +147,7 @@ export default function InventarioPage() {
   
   const [searchTerm, setSearchTerm] = useState("")
   const [filterCategoria, setFilterCategoria] = useState("all")
+  const [filterProveedor, setFilterProveedor] = useState("all")
   const [filterEstado, setFilterEstado] = useState("all")
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 10
@@ -151,9 +155,9 @@ export default function InventarioPage() {
   // Dialog states
   const [addDialogOpen, setAddDialogOpen] = useState(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [imageModalOpen, setImageModalOpen] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  
+  const [detailDialogOpen, setDetailDialogOpen] = useState(false)
+  const [imageModalOpen, setImageModalOpen] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<Producto | null>(null)
   const [images, setImages] = useState<string[]>([])
   
@@ -170,9 +174,10 @@ export default function InventarioPage() {
 
   // Load stock configuration
   useEffect(() => {
+    if (!db) return
     const loadStockConfig = async () => {
       try {
-        const docRef = doc(db, "configuracion", "inventario")
+        const docRef = doc(getDb(), "configuracion", "inventario")
         const docSnap = await getDoc(docRef)
         if (docSnap.exists()) {
           setStockConfig(docSnap.data() as StockConfig)
@@ -186,6 +191,7 @@ export default function InventarioPage() {
 
   // Load productos from Firestore
   useEffect(() => {
+    if (!db) return
     const unsubscribe = onSnapshot(collection(db, "productos"), (snapshot) => {
       const productosData = snapshot.docs.map((doc) => ({
         id: doc.id,
@@ -199,6 +205,7 @@ export default function InventarioPage() {
 
   // Load categorias from Firestore
   useEffect(() => {
+    if (!db) return
     const unsubscribe = onSnapshot(collection(db, "categorias"), (snapshot) => {
       const categoriasData = snapshot.docs.map((doc) => ({
         id: doc.id,
@@ -211,6 +218,7 @@ export default function InventarioPage() {
 
   // Load proveedores from Firestore
   useEffect(() => {
+    if (!db) return
     const unsubscribe = onSnapshot(collection(db, "proveedores"), (snapshot) => {
       const proveedoresData = snapshot.docs.map((doc) => ({
         id: doc.id,
@@ -261,9 +269,10 @@ export default function InventarioPage() {
       p.categoria.toLowerCase().includes(searchTerm.toLowerCase())
     
     const matchesCategoria = filterCategoria === "all" || p.categoriaId === filterCategoria
+    const matchesProveedor = filterProveedor === "all" || p.proveedorId === filterProveedor
     const matchesEstado = filterEstado === "all" || p.estado === filterEstado
     
-    return matchesSearch && matchesCategoria && matchesEstado
+    return matchesSearch && matchesCategoria && matchesProveedor && matchesEstado
   })
 
   // Pagination logic
@@ -275,7 +284,7 @@ export default function InventarioPage() {
   // Reset to page 1 when filters change
   useEffect(() => {
     setCurrentPage(1)
-  }, [searchTerm, filterCategoria, filterEstado])
+  }, [searchTerm, filterCategoria, filterProveedor, filterEstado])
 
   const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
@@ -339,6 +348,15 @@ export default function InventarioPage() {
       return
     }
     
+    if (!db) {
+      toast({
+        title: "Error",
+        description: "Error de conexión con la base de datos",
+        variant: "destructive"
+      })
+      return
+    }
+    
     try {
       const stock = Number.parseInt(formStock) || 0
       const categoria = categorias.find(c => c.id === formCategoriaId)
@@ -364,7 +382,7 @@ export default function InventarioPage() {
 
       // Update category product count
       if (formCategoriaId && categoria) {
-        const catRef = doc(db, "categorias", formCategoriaId)
+        const catRef = doc(getDb(), "categorias", formCategoriaId)
         const currentCount = categoria.productosCount || 0
         await updateDoc(catRef, {
           productosCount: currentCount + 1
@@ -401,13 +419,22 @@ export default function InventarioPage() {
       return
     }
     
+    if (!db) {
+      toast({
+        title: "Error",
+        description: "Error de conexión con la base de datos",
+        variant: "destructive"
+      })
+      return
+    }
+    
     try {
       const stock = Number.parseInt(formStock) || 0
       const categoria = categorias.find(c => c.id === formCategoriaId)
       const proveedor = proveedores.find(p => p.id === formProveedorId)
       const oldCategoriaId = selectedProduct.categoriaId
       
-      await updateDoc(doc(db, "productos", selectedProduct.id), {
+      await updateDoc(doc(getDb(), "productos", selectedProduct.id), {
         codigo: formCodigo,
         nombre: formNombre,
         descripcion: formDescripcion,
@@ -431,7 +458,7 @@ export default function InventarioPage() {
         if (oldCategoriaId) {
           const oldCat = categorias.find(c => c.id === oldCategoriaId)
           if (oldCat) {
-            const oldCatRef = doc(db, "categorias", oldCategoriaId)
+            const oldCatRef = doc(getDb(), "categorias", oldCategoriaId)
             const oldCount = oldCat.productosCount || 0
             await updateDoc(oldCatRef, {
               productosCount: Math.max(0, oldCount - 1)
@@ -440,7 +467,7 @@ export default function InventarioPage() {
         }
         // Increase new category count
         if (formCategoriaId && categoria) {
-          const newCatRef = doc(db, "categorias", formCategoriaId)
+          const newCatRef = doc(getDb(), "categorias", formCategoriaId)
           const newCount = categoria.productosCount || 0
           await updateDoc(newCatRef, {
             productosCount: newCount + 1
@@ -464,7 +491,7 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, images, categorias, proveedores, stockConfig, user, toast, resetProductForm])
+  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, images, categorias, proveedores, stockConfig, user, toast, resetProductForm])
 
   const openEditDialog = useCallback((producto: Producto) => {
     setSelectedProduct(producto)
@@ -476,7 +503,6 @@ export default function InventarioPage() {
     setFormStock(producto.stock.toString())
     setFormPrecioCompra(producto.precioCompra.toString())
     setFormPrecioVenta(producto.precioVenta.toString())
-    setFormPorcentaje(producto.porcentaje.toString())
     setImages(producto.imagen ? [producto.imagen] : [])
     setEditDialogOpen(true)
   }, [])
@@ -494,14 +520,23 @@ export default function InventarioPage() {
   const handleDelete = useCallback(async () => {
     if (!selectedProduct) return
     
+    if (!db) {
+      toast({
+        title: "Error",
+        description: "Error de conexión con la base de datos",
+        variant: "destructive"
+      })
+      return
+    }
+    
     try {
-      await deleteDoc(doc(db, "productos", selectedProduct.id))
+      await deleteDoc(doc(getDb(), "productos", selectedProduct.id))
 
       // Decrease category product count
       if (selectedProduct.categoriaId) {
         const categoria = categorias.find(c => c.id === selectedProduct.categoriaId)
         if (categoria) {
-          const catRef = doc(db, "categorias", selectedProduct.categoriaId)
+          const catRef = doc(getDb(), "categorias", selectedProduct.categoriaId)
           const currentCount = categoria.productosCount || 0
           await updateDoc(catRef, {
             productosCount: Math.max(0, currentCount - 1)
@@ -572,7 +607,7 @@ export default function InventarioPage() {
         </div>
       </div>
 
-      {/* Stats Grid */}
+       {/* Stats Grid */}
 <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
   <Card className="bg-card border-border shadow-sm card-hover animate-slide-up">
     <CardHeader className="flex flex-row items-center justify-between pb-1.5 space-y-0">
@@ -697,6 +732,20 @@ export default function InventarioPage() {
                 ))}
               </SelectContent>
             </Select>
+            <Select value={filterProveedor} onValueChange={setFilterProveedor}>
+              <SelectTrigger className="w-full md:w-[200px] bg-background">
+                <SelectValue placeholder="Todos los proveedores" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos los proveedores</SelectItem>
+                <SelectItem value="sin-proveedor">Sin proveedor</SelectItem>
+                {proveedores.map((prov) => (
+                  <SelectItem key={prov.id} value={prov.id}>
+                    {prov.empresa}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Select value={filterEstado} onValueChange={setFilterEstado}>
               <SelectTrigger className="w-full md:w-[180px] bg-background">
                 <SelectValue placeholder="Todos" />
@@ -750,7 +799,13 @@ export default function InventarioPage() {
                   paginatedProducts.map((producto) => (
                     <TableRow 
                       key={producto.id} 
-                      className="hover:bg-muted/40 transition-colors"
+                      className={`transition-colors ${
+                        producto.stock === 0 
+                          ? 'bg-red-50 dark:bg-red-950/20 hover:bg-red-100 dark:hover:bg-red-950/30 border-l-4 border-l-red-500' 
+                          : producto.stock <= stockConfig.stockBajo 
+                          ? 'bg-amber-50 dark:bg-amber-950/20 hover:bg-amber-100 dark:hover:bg-amber-950/30 border-l-4 border-l-amber-500' 
+                          : 'hover:bg-muted/40'
+                      }`}
                     >
                       <TableCell className="font-mono text-sm font-medium">
                         {producto.codigo}
@@ -821,6 +876,14 @@ export default function InventarioPage() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-[160px]">
+                            <DropdownMenuItem onClick={() => {
+                              setSelectedProduct(producto)
+                              setDetailDialogOpen(true)
+                            }}>
+                              <Eye className="mr-2 h-4 w-4" />
+                              Ver Detalle
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
                             <DropdownMenuItem onClick={() => openEditDialog(producto)}>
                               <Edit className="mr-2 h-4 w-4" />
                               Editar
@@ -1157,31 +1220,17 @@ export default function InventarioPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="edit-porcentaje">Porcentaje de Ganancia (%)</Label>
-                  <Input
-                    id="edit-porcentaje"
-                    type="number"
-                    value={formPorcentaje}
-                    onChange={(e) => handlePorcentajeChange(e.target.value)}
-                    placeholder="0"
-                    step="0.01"
-                    min="0"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-precioVenta">Precio de Venta</Label>
-                  <Input
-                    id="edit-precioVenta"
-                    type="number"
-                    value={formPrecioVenta}
-                    onChange={(e) => setFormPrecioVenta(e.target.value)}
-                    placeholder="0.00"
-                    step="0.01"
-                    min="0"
-                  />
-                </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-precioVenta">Precio de Venta</Label>
+                <Input
+                  id="edit-precioVenta"
+                  type="number"
+                  value={formPrecioVenta}
+                  onChange={(e) => setFormPrecioVenta(e.target.value)}
+                  placeholder="0.00"
+                  step="0.01"
+                  min="0"
+                />
               </div>
 
               <div className="space-y-2">
@@ -1269,6 +1318,152 @@ export default function InventarioPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Product Detail Dialog */}
+      <Dialog open={detailDialogOpen} onOpenChange={setDetailDialogOpen}>
+        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-bold">Detalle del Producto</DialogTitle>
+            <DialogDescription>
+              Información completa del producto
+            </DialogDescription>
+          </DialogHeader>
+          {selectedProduct && (
+            <div className="space-y-6">
+              {/* Product Image */}
+              {selectedProduct.imagen && (
+                <div className="relative w-full h-64 rounded-lg overflow-hidden bg-muted border border-border">
+                  <img
+                    src={selectedProduct.imagen || "/placeholder.svg"}
+                    alt={selectedProduct.nombre}
+                    className="w-full h-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
+                    onClick={() => openImageModal(selectedProduct)}
+                  />
+                </div>
+              )}
+
+              {/* Product Info Grid */}
+              <div className="grid gap-6 md:grid-cols-2">
+                <div className="space-y-4">
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Código</Label>
+                    <p className="text-lg font-mono font-medium mt-1">{selectedProduct.codigo}</p>
+                  </div>
+                  
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Nombre</Label>
+                    <p className="text-lg font-semibold mt-1">{selectedProduct.nombre}</p>
+                  </div>
+                  
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Descripción</Label>
+                    <p className="text-sm text-foreground mt-1 whitespace-pre-wrap">
+                      {selectedProduct.descripcion || "Sin descripción"}
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Categoría</Label>
+                    <div className="mt-1">
+                      <Badge variant="outline" className="text-sm">
+                        {selectedProduct.categoria}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Proveedor</Label>
+                    <p className="text-sm text-foreground mt-1">{selectedProduct.proveedor}</p>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Stock Disponible</Label>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span className="text-3xl font-bold">{selectedProduct.stock}</span>
+                      <span className="text-sm text-muted-foreground">unidades</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Precio de Compra</Label>
+                    <p className="text-lg font-semibold mt-1">{formatCurrency(selectedProduct.precioCompra)}</p>
+                  </div>
+
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Precio de Venta</Label>
+                    <p className="text-lg font-semibold text-emerald-600 mt-1">
+                      {formatCurrency(selectedProduct.precioVenta)}
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Utilidad por Unidad</Label>
+                    <p className="text-lg font-semibold text-emerald-600 mt-1">
+                      {formatCurrency(selectedProduct.precioVenta - selectedProduct.precioCompra)}
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Utilidad Total</Label>
+                    <p className="text-xl font-bold text-emerald-600 mt-1">
+                      {formatCurrency((selectedProduct.precioVenta - selectedProduct.precioCompra) * selectedProduct.stock)}
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-sm font-semibold text-muted-foreground">Estado</Label>
+                    <div className="mt-1">
+                      {getEstadoBadge(selectedProduct.estado, selectedProduct.stock)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Value Summary Card */}
+              <Card className="bg-muted/50 border-border">
+                <CardHeader>
+                  <CardTitle className="text-sm font-semibold">Resumen de Valores</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-muted-foreground">Valor de Compra (Inventario)</span>
+                    <span className="text-sm font-semibold">
+                      {formatCurrency(selectedProduct.precioCompra * selectedProduct.stock)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm text-muted-foreground">Valor de Venta (Inventario)</span>
+                    <span className="text-sm font-semibold text-emerald-600">
+                      {formatCurrency(selectedProduct.precioVenta * selectedProduct.stock)}
+                    </span>
+                  </div>
+                  <Separator />
+                  <div className="flex justify-between items-center">
+                    <span className="text-sm font-semibold">Ganancia Potencial</span>
+                    <span className="text-base font-bold text-emerald-600">
+                      {formatCurrency((selectedProduct.precioVenta - selectedProduct.precioCompra) * selectedProduct.stock)}
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDetailDialogOpen(false)} className="bg-transparent">
+              Cerrar
+            </Button>
+            <Button onClick={() => {
+              setDetailDialogOpen(false)
+              openEditDialog(selectedProduct!)
+            }}>
+              <Edit className="mr-2 h-4 w-4" />
+              Editar Producto
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

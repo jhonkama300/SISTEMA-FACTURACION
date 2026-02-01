@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
-import { db } from "@/lib/firebase"
+import { db, getDb } from "@/lib/firebase"
 import { collection, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp, getDocs, onSnapshot } from "firebase/firestore"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -311,7 +311,7 @@ export default function ClientesPage() {
     try {
       const vendedorNombre = vendedores.find(v => v.id === cliVendedor)?.nombre || selectedCliente.vendedor
       
-      await updateDoc(doc(db, "clientes", selectedCliente.id), {
+      await updateDoc(doc(getDb(), "clientes", selectedCliente.id), {
         codigo: cliCodigo,
         poblacion: cliPoblacion,
         nombre: cliNombre,
@@ -356,7 +356,7 @@ export default function ClientesPage() {
     }
     
     try {
-      await deleteDoc(doc(db, "clientes", selectedCliente.id))
+      await deleteDoc(doc(getDb(), "clientes", selectedCliente.id))
       
       toast({
         title: "Éxito",

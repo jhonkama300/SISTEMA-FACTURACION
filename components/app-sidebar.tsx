@@ -35,6 +35,7 @@ import {
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/contexts/auth-context"
+import { useCompanyConfig } from "@/contexts/company-config-context"
 
 const navItems = [
   { href: "/dashboard", label: "Panel Principal", icon: Home },
@@ -54,6 +55,7 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
   const router = useRouter()
   const { theme, setTheme, resolvedTheme } = useTheme()
   const { user, logout } = useAuth()
+  const { config } = useCompanyConfig()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
   const [isMobileOpen, setIsMobileOpen] = useState(false)
@@ -104,8 +106,8 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
             isExpanded || isMobile ? "w-full h-16" : "w-12 h-12"
           )}>
             <Image
-              src="/images/logo.jpeg"
-              alt="Aseo Colombia - Distribuciones y Suministro"
+              src={config?.logo || "/images/logo.jpeg"}
+              alt={`${config?.nombre || "Aseo Colombia"} - Sistema de Gestión`}
               fill
               className="object-contain"
               priority

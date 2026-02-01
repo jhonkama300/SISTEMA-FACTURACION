@@ -43,4 +43,15 @@ if (typeof window !== "undefined") {
   initializeFirebase()
 }
 
+// Helper function to ensure db is initialized
+export function getDb(): Firestore {
+  if (!db) {
+    initializeFirebase()
+  }
+  if (!db) {
+    throw new Error("Firestore not initialized")
+  }
+  return db
+}
+
 export { app, db, auth }

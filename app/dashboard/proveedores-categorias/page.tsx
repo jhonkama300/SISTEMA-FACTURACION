@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
-import { db } from "@/lib/firebase"
+import { db, getDb } from "@/lib/firebase"
 import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp, onSnapshot } from "firebase/firestore"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -66,7 +66,8 @@ import {
   Clock,
   Truck,
   FolderPlus,
-  Loader2
+  Loader2,
+  Eye
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 
@@ -159,107 +160,97 @@ export default function ProveedoresCategoriasPage() {
   const [nuevaCatNombre, setNuevaCatNombre] = useState("")
   const [savingCategoria, setSavingCategoria] = useState(false)
 
+  // Pedidos modal state
+  const [pedidosModalOpen, setPedidosModalOpen] = useState(false)
+  const [selectedProveedorPedidos, setSelectedProveedorPedidos] = useState<Proveedor | null>(null)
+  const [comprasProveedor, setComprasProveedor] = useState<any[]>([])
+  const [loadingCompras, setLoadingCompras] = useState(false)
+
   // Check roles
   const isAdmin = user?.rol === "Administrador"
 
-  // Real-time data listeners
-  useEffect(() => {
-    if (typeof window === "undefined" || !db) return
-
-    setLoading(true)
-
-    // Real-time listener for categorias
-    const categoriasRef = collection(db, "categorias")
-    const categoriasQuery = query(categoriasRef, orderBy("createdAt", "desc"))
-    const unsubscribeCategorias = onSnapshot(categoriasQuery, (snapshot) => {
-      const categoriasData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      } as Categoria))
-      setCategorias(categoriasData)
-      setLoading(false)
-    }, (error) => {
-      console.error("Error loading categorias:", error)
-      toast({
-        title: "Error",
-        description: "No se pudieron cargar las categorías",
-        variant: "destructive"
-      })
-      setLoading(false)
-    })
-
-    // Real-time listener for proveedores
-    const proveedoresRef = collection(db, "proveedores")
-    const proveedoresQuery = query(proveedoresRef, orderBy("createdAt", "desc"))
-    const unsubscribeProveedores = onSnapshot(proveedoresQuery, (snapshot) => {
-      const proveedoresData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      } as Proveedor))
-      setProveedores(proveedoresData)
-    }, (error) => {
-      console.error("Error loading proveedores:", error)
-      toast({
-        title: "Error",
-        description: "No se pudieron cargar los proveedores",
-        variant: "destructive"
-      })
-    })
-
-    // Cleanup subscriptions on unmount
-    return () => {
-      unsubscribeCategorias()
-      unsubscribeProveedores()
+  // Función para inicializar campos faltantes en proveedores
+  const initializeProveedoresFields = async () => {
+    if (!db) return
+    
+    try {
+      const proveedoresRef = collection(db, "proveedores")
+      const snapshot = await getDocs(proveedoresRef)
+      
+      for (const docSnap of snapshot.docs) {
+        const data = docSnap.data()
+        if (data.pedidos === undefined || data.deuda === undefined) {
+          await updateDoc(doc(getDb(), "proveedores", docSnap.id), {
+            pedidos: data.pedidos ?? 0,
+            deuda: data.deuda ?? 0
+          })
+        }
+      }
+    } catch (error) {
+      console.error("Error inicializando proveedores:", error)
     }
-  }, [toast])
+  }
 
-  // Stats
-  const totalCategorias = categorias.length
-  const categoriasActivas = categorias.filter(c => c.estado === "activo").length
-  const totalProveedores = proveedores.length
-  const proveedoresActivos = proveedores.filter(p => p.estado === "activo").length
-  const deudaTotal = proveedores.reduce((acc, p) => acc + p.deuda, 0)
-  const pedidosTotal = proveedores.reduce((acc, p) => acc + p.pedidos, 0)
-  
-  // Filtered data
-  const filteredCategorias = categorias.filter(c => 
-    c.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    c.descripcion.toLowerCase().includes(searchTerm.toLowerCase())
-  )
-  
-  const filteredProveedores = proveedores.filter(p =>
-    p.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.contacto.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    p.codigo.toLowerCase().includes(searchTerm.toLowerCase())
-  )
-  
-  // Category handlers
+  // Load data
+  useEffect(() => {
+    if (!db) return
+    
+    // Inicializar campos de proveedores existentes
+    initializeProveedoresFields()
+    
+    const fetchCategorias = async () => {
+      if (!db) return
+      try {
+        const categoriasRef = collection(db, "categorias")
+        const snapshot = await getDocs(categoriasRef)
+        setCategorias(snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        })) as Categoria[])
+      } catch (error) {
+        console.error("Error fetching categorías:", error)
+      }
+    }
+
+    const fetchProveedores = async () => {
+      if (!db) return
+      try {
+        const proveedoresRef = collection(db, "proveedores")
+        const snapshot = await getDocs(proveedoresRef)
+        setProveedores(snapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        })) as Proveedor[])
+      } catch (error) {
+        console.error("Error fetching proveedores:", error)
+      }
+    }
+
+    fetchCategorias()
+    fetchProveedores()
+
+    setLoading(false)
+  }, [db])
+
   const resetCatForm = useCallback(() => {
     setCatNombre("")
     setCatDescripcion("")
     setCatColor("blue")
   }, [])
-  
+
   const handleAddCategoria = useCallback(async (e: React.FormEvent) => {
     e.preventDefault()
-    
-    if (!isAdmin) {
-      toast({
-        title: "Acceso denegado",
-        description: "Solo los administradores pueden registrar categorías",
-        variant: "destructive"
-      })
-      return
-    }
     
     if (!catNombre) {
       toast({
         title: "Error",
-        description: "El nombre es requerido",
+        description: "Complete todos los campos requeridos",
         variant: "destructive"
       })
       return
     }
+    
+    if (!db) return
     
     try {
       await addDoc(collection(db, "categorias"), {
@@ -287,7 +278,7 @@ export default function ProveedoresCategoriasPage() {
         variant: "destructive"
       })
     }
-  }, [isAdmin, catNombre, catDescripcion, catColor, user, resetCatForm, toast])
+  }, [catNombre, catDescripcion, catColor, user, resetCatForm, toast])
 
   const handleEditCategoria = useCallback(async (e: React.FormEvent) => {
     e.preventDefault()
@@ -301,8 +292,10 @@ export default function ProveedoresCategoriasPage() {
       return
     }
     
+    if (!db) return
+    
     try {
-      await updateDoc(doc(db, "categorias", selectedCategoria.id), {
+      await updateDoc(doc(getDb(), "categorias", selectedCategoria.id), {
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
@@ -329,10 +322,10 @@ export default function ProveedoresCategoriasPage() {
   }, [selectedCategoria, catNombre, catDescripcion, catColor, user, resetCatForm, toast])
 
   const handleDeleteCategoria = useCallback(async () => {
-    if (!selectedCategoria) return
+    if (!selectedCategoria || !db) return
     
     try {
-      await deleteDoc(doc(db, "categorias", selectedCategoria.id))
+      await deleteDoc(doc(getDb(), "categorias", selectedCategoria.id))
       
       toast({
         title: "Éxito",
@@ -399,6 +392,8 @@ export default function ProveedoresCategoriasPage() {
       return
     }
     
+    if (!db) return
+    
     try {
       const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
       
@@ -449,10 +444,12 @@ export default function ProveedoresCategoriasPage() {
       return
     }
     
+    if (!db) return
+    
     try {
       const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
       
-      await updateDoc(doc(db, "proveedores", selectedProveedor.id), {
+      await updateDoc(doc(getDb(), "proveedores", selectedProveedor.id), {
         codigo: provCodigo,
         nombre: provNombre,
         empresa: provEmpresa,
@@ -487,10 +484,10 @@ export default function ProveedoresCategoriasPage() {
   }, [selectedProveedor, provCodigo, provNombre, provEmpresa, provNit, provContacto, provTelefono, provEmail, provDireccion, provCategoriaId, provEstado, categorias, user, resetProveedorForm, toast])
 
   const handleDeleteProveedor = useCallback(async () => {
-    if (!selectedProveedor) return
+    if (!selectedProveedor || !db) return
     
     try {
-      await deleteDoc(doc(db, "proveedores", selectedProveedor.id))
+      await deleteDoc(doc(getDb(), "proveedores", selectedProveedor.id))
       
       toast({
         title: "Éxito",
@@ -565,7 +562,56 @@ export default function ProveedoresCategoriasPage() {
   }
 
   const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0 }).format(value)
+    return new Intl.NumberFormat("es-CO", {
+      style: "currency",
+      currency: "COP",
+      minimumFractionDigits: 0,
+    }).format(value)
+  }
+
+  const handleVerPedidos = async (proveedor: Proveedor) => {
+    setSelectedProveedorPedidos(proveedor)
+    setPedidosModalOpen(true)
+    setLoadingCompras(true)
+    
+    if (!db) return
+    
+    try {
+      const comprasRef = collection(db, "compras")
+      const q = query(comprasRef, orderBy("createdAt", "desc"))
+      const snapshot = await getDocs(q)
+      
+      const todasCompras = snapshot.docs.map(doc => {
+        const data = doc.data()
+        return {
+          id: doc.id,
+          proveedorId: data.proveedorId,
+          numeroCompra: data.numeroCompra,
+          items: data.items,
+          total: data.total,
+          estado: data.estado,
+          fecha: data.fecha?.toDate() || new Date()
+        }
+      })
+      
+      // Filtrar solo las compras de este proveedor
+      const comprasDelProveedor = todasCompras.filter(c => c.proveedorId === proveedor.id)
+      setComprasProveedor(comprasDelProveedor)
+    } catch (error) {
+      console.error("Error loading compras:", error)
+      toast({
+        title: "Error",
+        description: "No se pudieron cargar las compras",
+        variant: "destructive"
+      })
+    } finally {
+      setLoadingCompras(false)
+    }
+  }
+
+  const handleIrACompra = (compraId: string) => {
+    // Navegar a la página de compras con el ID de la compra
+    window.location.href = `/dashboard/compras?compraId=${compraId}`
   }
 
   // Handler to add new category from proveedor form
@@ -578,6 +624,8 @@ export default function ProveedoresCategoriasPage() {
       })
       return
     }
+
+    if (!db) return
 
     setSavingCategoria(true)
     try {
@@ -612,6 +660,23 @@ export default function ProveedoresCategoriasPage() {
       setSavingCategoria(false)
     }
   }
+
+  const totalProveedores = proveedores.length
+  const proveedoresActivos = proveedores.filter(p => p.estado === "activo").length
+  const totalCategorias = categorias.length
+  const categoriasActivas = categorias.filter(c => c.estado === "activo").length
+  const deudaTotal = proveedores.reduce((sum, p) => sum + p.deuda, 0)
+
+  const filteredProveedores = proveedores.filter(proveedor => 
+    proveedor.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    proveedor.empresa.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    proveedor.codigo.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  const filteredCategorias = categorias.filter(categoria => 
+    categoria.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    categoria.descripcion.toLowerCase().includes(searchTerm.toLowerCase())
+  )
 
   if (loading) {
     return (
@@ -792,7 +857,16 @@ export default function ProveedoresCategoriasPage() {
                           <TableCell>
                             <Badge variant="outline">{getCategoriaName(proveedor.categoriaId)}</Badge>
                           </TableCell>
-                          <TableCell className="text-center">{proveedor.pedidos}</TableCell>
+                          <TableCell className="text-center">
+                            <Button 
+                              variant="ghost" 
+                              size="sm"
+                              onClick={() => handleVerPedidos(proveedor)}
+                              className="font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50"
+                            >
+                              {proveedor.pedidos}
+                            </Button>
+                          </TableCell>
                           <TableCell>
                             <span className={`font-semibold ${
                               proveedor.deuda !== 0 ? "text-orange-600" : "text-green-600"
@@ -1448,6 +1522,101 @@ export default function ProveedoresCategoriasPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Modal de Pedidos del Proveedor */}
+      <Dialog open={pedidosModalOpen} onOpenChange={setPedidosModalOpen}>
+        <DialogContent className="w-full h-full max-w-[1200px] max-h-[90vh] flex flex-col">
+          <DialogHeader className="flex-shrink-0">
+            <DialogTitle>Compras del Proveedor</DialogTitle>
+            <DialogDescription>
+              {selectedProveedorPedidos?.nombre} - {selectedProveedorPedidos?.empresa}
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="space-y-4 flex-1 overflow-y-auto">
+            {loadingCompras ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              </div>
+            ) : comprasProveedor.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">
+                No hay compras registradas para este proveedor
+              </div>
+            ) : (
+              <div className="border rounded-lg">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Número</TableHead>
+                      <TableHead>Fecha</TableHead>
+                      <TableHead>Items</TableHead>
+                      <TableHead>Total</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead className="text-right">Acción</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {comprasProveedor.map((compra) => (
+                      <TableRow key={compra.id} className="hover:bg-muted/50">
+                        <TableCell className="font-mono text-sm">{compra.numeroCompra}</TableCell>
+                        <TableCell className="text-sm">
+                          {compra.fecha?.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{compra.items?.length || 0}</Badge>
+                        </TableCell>
+                        <TableCell className="font-semibold">${compra.total?.toLocaleString()}</TableCell>
+                        <TableCell>
+                          <Badge variant={
+                            compra.estado === "Recibida" ? "default" :
+                            compra.estado === "Aprobada" ? "default" :
+                            compra.estado === "Pendiente" ? "secondary" :
+                            "destructive"
+                          }>
+                            {compra.estado}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleIrACompra(compra.id)}
+                            className="gap-1"
+                          >
+                            <Eye className="h-4 w-4" />
+                            Ver Detalle
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+
+            <div className="border-t pt-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">Total de compras</p>
+                  <p className="text-2xl font-bold">{comprasProveedor.length}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Monto total</p>
+                  <p className="text-2xl font-bold text-orange-600">
+                    {formatCurrency(comprasProveedor.reduce((sum, c) => sum + (c.total || 0), 0))}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="flex-shrink-0">
+            <Button variant="outline" onClick={() => setPedidosModalOpen(false)}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

@@ -46,7 +46,7 @@ import {
   where,
   onSnapshot
 } from "firebase/firestore"
-import { db } from "@/lib/firebase"
+import { db, getDb } from "@/lib/firebase"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
@@ -340,7 +340,7 @@ export default function UsuariosPage() {
         updateData.password = formData.password
       }
 
-      const userRef = doc(db, "usuarios", selectedUser.id)
+      const userRef = doc(getDb(), "usuarios", selectedUser.id)
       await updateDoc(userRef, updateData)
 
       // If the user is a Vendedor and name changed, update all clients assigned to this vendor
@@ -352,7 +352,7 @@ export default function UsuariosPage() {
           const clientesSnapshot = await getDocs(q)
           
           const updatePromises = clientesSnapshot.docs.map(clienteDoc => {
-            return updateDoc(doc(db, "clientes", clienteDoc.id), {
+            return updateDoc(doc(getDb(), "clientes", clienteDoc.id), {
               vendedor: formData.nombre,
               updatedAt: new Date().toISOString()
             })
@@ -418,7 +418,7 @@ export default function UsuariosPage() {
         return
       }
 
-      const userRef = doc(db, "usuarios", selectedUser.id)
+      const userRef = doc(getDb(), "usuarios", selectedUser.id)
       await deleteDoc(userRef)
       
       toast({
