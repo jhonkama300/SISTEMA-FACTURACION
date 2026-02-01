@@ -20,6 +20,7 @@ import {
   FolderTree,
   Settings,
   ShoppingCart,
+  Truck,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -39,17 +40,17 @@ import { useCompanyConfig } from "@/contexts/company-config-context"
 
 const navItems = [
   { href: "/dashboard", label: "Panel Principal", icon: Home },
-  { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart },
-  { href: "/dashboard/compras", label: "Compras", icon: Package },
-  { href: "/dashboard/facturacion", label: "Facturación", icon: FileText },
-  { href: "/dashboard/inventario", label: "Inventario", icon: Package },
+  { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart, adminOnly: true, vendedorOnly: true },
+  { href: "/dashboard/entregas", label: "Entregas", icon: Truck, adminOnly: true, distributorOnly: true },
+  { href: "/dashboard/compras", label: "Compras", icon: Package, adminOnly: true, },
+  { href: "/dashboard/facturacion", label: "Facturación", icon: FileText, adminOnly: true, },
+  { href: "/dashboard/inventario", label: "Inventario", icon: Package, adminOnly: true, vendedorOnly: true },
   { href: "/dashboard/clientes", label: "Clientes", icon: Users },
-  { href: "/dashboard/proveedores-categorias", label: "Proveedores y Categorías", icon: FolderTree },
-  { href: "/dashboard/reportes", label: "Reportes", icon: BarChart3 },
+  { href: "/dashboard/proveedores-categorias", label: "Proveedores y Categorías", icon: FolderTree , adminOnly: true },
+  { href: "/dashboard/reportes", label: "Reportes", icon: BarChart3, adminOnly: true },
   { href: "/dashboard/usuarios", label: "Usuarios", icon: Users, adminOnly: true },
   { href: "/dashboard/configuracion", label: "Configuración", icon: Settings, adminOnly: true },
 ]
-
 export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) => void }) {
   const pathname = usePathname()
   const router = useRouter()
@@ -75,6 +76,10 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
     // Only admins can access items marked as adminOnly
     if ('adminOnly' in item && item.adminOnly) {
       return user?.rol === "Administrador"
+    }
+    // Only distributors can access items marked as distributorOnly
+    if ('distributorOnly' in item && item.distributorOnly) {
+      return user?.rol === "Distribuidor"
     }
     return true
   })

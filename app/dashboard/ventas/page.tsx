@@ -1,75 +1,73 @@
 "use client"
 
-import { useState, useMemo } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { useMemo } from "react"
+import { DollarSign } from "lucide-react" // Import DollarSign
+import { ShoppingCart } from "lucide-react" // Import ShoppingCart
+import { Search } from "lucide-react" // Import Search
+import { Tag } from "lucide-react" // Import Tag
+import { UserCheck } from "lucide-react" // Import UserCheck
+
+import { DialogFooter } from "@/components/ui/dialog"
+import { DialogDescription } from "@/components/ui/dialog"
+import { DialogTitle } from "@/components/ui/dialog"
+import { DialogHeader } from "@/components/ui/dialog"
+import { DialogContent } from "@/components/ui/dialog"
+import { Dialog } from "@/components/ui/dialog"
+import { AlertDialogAction } from "@/components/ui/alert-dialog"
+import { AlertDialogCancel } from "@/components/ui/alert-dialog"
+import { AlertDialogFooter } from "@/components/ui/alert-dialog"
+import { AlertDialogDescription } from "@/components/ui/alert-dialog"
+import { AlertDialogTitle } from "@/components/ui/alert-dialog"
+import { AlertDialogHeader } from "@/components/ui/alert-dialog"
+import { AlertDialogContent } from "@/components/ui/alert-dialog"
+import { AlertDialog } from "@/components/ui/alert-dialog"
+import { SelectItem } from "@/components/ui/select"
+import { SelectContent } from "@/components/ui/select"
+import { SelectValue } from "@/components/ui/select"
+import { SelectTrigger } from "@/components/ui/select"
+import { Select } from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
+import { TableCell } from "@/components/ui/table"
+import { TableBody } from "@/components/ui/table"
+import { TableHead } from "@/components/ui/table"
+import { TableRow } from "@/components/ui/table"
+import { TableHeader } from "@/components/ui/table"
+import { Table } from "@/components/ui/table"
 import { Label } from "@/components/ui/label"
-import { Badge } from "@/components/ui/badge"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { 
-  ShoppingCart, 
-  Plus, 
-  Search, 
-  Trash2,
-  User,
-  Package,
-  DollarSign,
-  Percent,
-  FileText,
-  CheckCircle2,
-  ChevronsUpDown,
-  Check,
-  X,
-  Calculator,
-  Send,
-} from "lucide-react"
 import { cn } from "@/lib/utils"
+import { CommandItem } from "@/components/ui/command"
+import { CommandGroup } from "@/components/ui/command"
+import { CommandEmpty } from "@/components/ui/command"
+import { CommandList } from "@/components/ui/command"
+import { CommandInput } from "@/components/ui/command"
+import { Command } from "@/components/ui/command"
+import { PopoverContent } from "@/components/ui/popover"
+import { Button } from "@/components/ui/button"
+import { PopoverTrigger } from "@/components/ui/popover"
+import { Popover } from "@/components/ui/popover"
+import { CardContent } from "@/components/ui/card"
+import { CardDescription } from "@/components/ui/card"
+import { CardTitle } from "@/components/ui/card"
+import { CardHeader } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
+import { useState, useEffect } from "react"
+import { doc, getDoc, updateDoc, collection, addDoc, getDocs, query, where, Timestamp } from "firebase/firestore"
+import { getDb } from "@/lib/firebase"
+import { useAuth } from "@/contexts/auth-context"
+import { useToast } from "@/hooks/use-toast"
+import { FileText } from "lucide-react"
+import { User } from "lucide-react"
+import { ChevronsUpDown } from "lucide-react"
+import { Check } from "lucide-react"
+import { Package } from "lucide-react"
+import { Plus } from "lucide-react"
+import { Percent } from "lucide-react"
+import { X } from "lucide-react"
+import { Calculator } from "lucide-react"
+import { Send } from "lucide-react"
+import { CheckCircle2 } from "lucide-react"
+import { Loader2 } from "lucide-react"
 
 // Types
 interface Cliente {
@@ -89,7 +87,8 @@ interface Producto {
   codigo: string
   nombre: string
   descripcion: string
-  precio: number
+  precioVenta: number
+  precioCompra: number
   stock: number
   categoria: string
 }
@@ -98,7 +97,8 @@ interface ItemVenta {
   producto: Producto
   cantidad: number
   precioUnitario: number
-  descuento: number
+  descuentoPorcentaje: number
+  descuentoBruto: number
   subtotal: number
 }
 
@@ -115,33 +115,12 @@ interface Venta {
   estado: "completada" | "pendiente" | "anulada"
 }
 
-// Mock data
-const clientesMock: Cliente[] = [
-  { id: 1, codigo: "CLI-001", poblacion: "Bogotá", nombre: "Juan Carlos Rodríguez", negocio: "Supermercado El Ahorro", direccion: "Cra 15 #45-23, Chapinero", telefono: "+57 311 234 5678", nit: "900.123.456-7", vendedor: "María García" },
-  { id: 2, codigo: "CLI-002", poblacion: "Medellín", nombre: "Patricia Gómez", negocio: "Tienda La Economía", direccion: "Cll 50 #32-10, El Poblado", telefono: "+57 315 876 5432", nit: "800.234.567-8", vendedor: "Juan Pérez" },
-  { id: 3, codigo: "CLI-003", poblacion: "Cali", nombre: "Roberto Sánchez", negocio: "Minimercado Don Robe", direccion: "Av. 6N #25-45, Granada", telefono: "+57 300 123 4567", nit: "901.345.678-9", vendedor: "Ana López" },
-  { id: 4, codigo: "CLI-004", poblacion: "Barranquilla", nombre: "Carmen López", negocio: "Droguería Salud Plus", direccion: "Cra 43 #78-12, Alto Prado", telefono: "+57 318 765 4321", nit: "802.456.789-0", vendedor: "María García" },
-  { id: 5, codigo: "CLI-005", poblacion: "Cartagena", nombre: "Luis Martínez", negocio: "Ferretería El Constructor", direccion: "Cll 30 #15-67, Manga", telefono: "+57 312 987 6543", nit: "903.567.890-1", vendedor: "Carlos Ruiz" },
-  { id: 6, codigo: "CLI-006", poblacion: "EL DIFICIL", nombre: "ROBERTO ANIBAL MONTES", negocio: "EL MEJOR ABASTOS PAISA", direccion: "CARRERA 5 No 4-129 BARRIO CENTRO", telefono: "3246360115", nit: "0", vendedor: "Jair Torres" },
-]
-
-const productosMock: Producto[] = [
-  { id: 1, codigo: "333", nombre: "Escoba DB Plus X5 Doc", descripcion: "Escoba de alta calidad", precio: 353600, stock: 50, categoria: "Escobas" },
-  { id: 2, codigo: "349", nombre: "Escoba DB Colombia X5 Doc", descripcion: "Escoba nacional premium", precio: 353600, stock: 45, categoria: "Escobas" },
-  { id: 3, codigo: "140", nombre: "Coca Algodon 160 Color Promoción X 13 Und", descripcion: "Trapero de algodón multicolor", precio: 90000, stock: 100, categoria: "Traperos" },
-  { id: 4, codigo: "501", nombre: "Trapero Industrial X12", descripcion: "Trapero para uso industrial", precio: 450000, stock: 30, categoria: "Traperos" },
-  { id: 5, codigo: "502", nombre: "Guantes de Latex Caja X100", descripcion: "Guantes desechables", precio: 552500, stock: 200, categoria: "Higiene" },
-  { id: 6, codigo: "601", nombre: "Jabón Líquido 1L", descripcion: "Jabón multiusos", precio: 180000, stock: 80, categoria: "Limpieza" },
-  { id: 7, codigo: "602", nombre: "Desinfectante Multiusos 500ml", descripcion: "Desinfectante concentrado", precio: 138666, stock: 120, categoria: "Limpieza" },
-  { id: 8, codigo: "701", nombre: "Escoba Suave Premium", descripcion: "Escoba para interiores", precio: 195000, stock: 60, categoria: "Escobas" },
-  { id: 9, codigo: "801", nombre: "Kit Limpieza Completo", descripcion: "Kit con todos los implementos", precio: 200000, stock: 25, categoria: "Kits" },
-  { id: 10, codigo: "802", nombre: "Cepillo Industrial Grande", descripcion: "Cepillo de cerdas duras", precio: 98000, stock: 40, categoria: "Cepillos" },
-]
-
-const vendedores = ["María García", "Juan Pérez", "Ana López", "Carlos Ruiz", "Jair Torres", "Laura Sánchez"]
+// Mock data removed - using Firebase instead
 
 export default function VentasPage() {
   // State
+  const { user } = useAuth()
+  const { toast } = useToast()
   const [clienteSeleccionado, setClienteSeleccionado] = useState<Cliente | null>(null)
   const [clienteOpen, setClienteOpen] = useState(false)
   const [productoOpen, setProductoOpen] = useState(false)
@@ -153,35 +132,103 @@ export default function VentasPage() {
   const [confirmVentaOpen, setConfirmVentaOpen] = useState(false)
   const [ventaExitosa, setVentaExitosa] = useState(false)
   const [ultimaVenta, setUltimaVenta] = useState<Venta | null>(null)
+  const [isLoading, setIsLoading] = useState(false)
+  
+  // Firebase data
+  const [clientes, setClientes] = useState<Cliente[]>([])
+  const [productos, setProductos] = useState<Producto[]>([])
+  const [vendedores, setVendedores] = useState<string[]>([])
+  const [dataLoading, setDataLoading] = useState(true)
+
+  // Auto-fill vendedor if user is Vendedor and disable editing
+  useEffect(() => {
+    if (user && user.rol === "Vendedor") {
+      setVendedorSeleccionado(user.nombre)
+    }
+  }, [user])
+
+  // Load data from Firebase
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const db = getDb()
+        
+        // Load clientes
+        const clientesSnapshot = await getDocs(collection(db, "clientes"))
+        const clientesData: Cliente[] = clientesSnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        } as Cliente))
+        setClientes(clientesData)
+
+        // Load productos
+        const productosSnapshot = await getDocs(collection(db, "productos"))
+        const productosData: Producto[] = productosSnapshot.docs.map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        } as Producto))
+        setProductos(productosData)
+
+        // Load vendedores (unique user names with role Vendedor)
+        const usuariosSnapshot = await getDocs(collection(db, "usuarios"))
+        const vendedoresData: string[] = []
+        usuariosSnapshot.docs.forEach(doc => {
+          const userData = doc.data()
+          if (userData.rol === "Vendedor" && userData.nombre) {
+            if (!vendedoresData.includes(userData.nombre)) {
+              vendedoresData.push(userData.nombre)
+            }
+          }
+        })
+        setVendedores(vendedoresData)
+        
+        setDataLoading(false)
+      } catch (error) {
+        console.error("Error loading data:", error)
+        toast({
+          title: "Error",
+          description: "No se pudieron cargar los datos",
+          variant: "destructive",
+        })
+        setDataLoading(false)
+      }
+    }
+
+    loadData()
+  }, [])
 
   // Calculated values
-  const subtotal = useMemo(() => items.reduce((acc, item) => acc + item.subtotal, 0), [items])
-  const descuentoTotalItems = useMemo(() => items.reduce((acc, item) => acc + (item.precioUnitario * item.cantidad * item.descuento / 100), 0), [items])
-  const descuentoGlobalMonto = useMemo(() => subtotal * descuentoGlobal / 100, [subtotal, descuentoGlobal])
-  const total = useMemo(() => subtotal - descuentoGlobalMonto, [subtotal, descuentoGlobalMonto])
+  const precioTotalBase = items.reduce((acc, item) => acc + (item.cantidad * item.precioUnitario), 0)
+  const descuentoTotalItems = items.reduce((acc, item) => {
+    const precioBase = item.cantidad * item.precioUnitario
+    return acc + item.descuentoBruto + (precioBase * item.descuentoPorcentaje / 100)
+  }, 0)
+  const subtotal = precioTotalBase - descuentoTotalItems
+  const descuentoGlobalMonto = subtotal * descuentoGlobal / 100
+  const total = subtotal - descuentoGlobalMonto
 
   // Filtered clients
   const clientesFiltrados = useMemo(() => {
-    if (!busquedaCliente) return clientesMock
+    if (!busquedaCliente) return clientes
     const search = busquedaCliente.toLowerCase()
-    return clientesMock.filter(c => 
+    return clientes.filter(c => 
       c.nombre.toLowerCase().includes(search) ||
       c.negocio.toLowerCase().includes(search) ||
       c.codigo.toLowerCase().includes(search) ||
       c.nit.toLowerCase().includes(search)
     )
-  }, [busquedaCliente])
+  }, [busquedaCliente, clientes])
 
   // Filtered products
   const productosFiltrados = useMemo(() => {
-    if (!busquedaProducto) return productosMock
+    if (!busquedaProducto) return productos
     const search = busquedaProducto.toLowerCase()
-    return productosMock.filter(p => 
+    return productos.filter(p => 
       p.nombre.toLowerCase().includes(search) ||
       p.codigo.toLowerCase().includes(search) ||
       p.categoria.toLowerCase().includes(search)
     )
-  }, [busquedaProducto])
+  }, [busquedaProducto, productos])
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(value)
@@ -196,19 +243,24 @@ export default function VentasPage() {
   }
 
   const handleAddProducto = (producto: Producto) => {
+    // Get price from producto, fallback to 0 if undefined
+    const precioInicial = producto.precioVenta || 0
+    
     const existingIndex = items.findIndex(item => item.producto.id === producto.id)
     if (existingIndex >= 0) {
       const newItems = [...items]
       newItems[existingIndex].cantidad += 1
-      newItems[existingIndex].subtotal = newItems[existingIndex].cantidad * newItems[existingIndex].precioUnitario * (1 - newItems[existingIndex].descuento / 100)
+      const precioBase = newItems[existingIndex].cantidad * newItems[existingIndex].precioUnitario
+      newItems[existingIndex].subtotal = precioBase - newItems[existingIndex].descuentoBruto - (precioBase * newItems[existingIndex].descuentoPorcentaje / 100)
       setItems(newItems)
     } else {
       setItems([...items, {
         producto,
         cantidad: 1,
-        precioUnitario: producto.precio,
-        descuento: 0,
-        subtotal: producto.precio
+        precioUnitario: precioInicial,
+        descuentoPorcentaje: 0,
+        descuentoBruto: 0,
+        subtotal: precioInicial
       }])
     }
     setProductoOpen(false)
@@ -217,14 +269,22 @@ export default function VentasPage() {
 
   const handleUpdateItem = (index: number, field: keyof ItemVenta, value: number) => {
     const newItems = [...items]
+    const item = newItems[index]
+    
     if (field === 'cantidad') {
-      newItems[index].cantidad = value
+      item.cantidad = Math.max(1, value)
     } else if (field === 'precioUnitario') {
-      newItems[index].precioUnitario = value
-    } else if (field === 'descuento') {
-      newItems[index].descuento = Math.min(100, Math.max(0, value))
+      item.precioUnitario = Math.max(0, value)
+    } else if (field === 'descuentoPorcentaje') {
+      item.descuentoPorcentaje = Math.min(100, Math.max(0, value))
+    } else if (field === 'descuentoBruto') {
+      item.descuentoBruto = Math.max(0, value)
     }
-    newItems[index].subtotal = newItems[index].cantidad * newItems[index].precioUnitario * (1 - newItems[index].descuento / 100)
+    
+    // Calculate subtotal
+    const precioBase = item.cantidad * item.precioUnitario
+    item.subtotal = precioBase - item.descuentoBruto - (precioBase * item.descuentoPorcentaje / 100)
+    
     setItems(newItems)
   }
 
@@ -232,31 +292,105 @@ export default function VentasPage() {
     setItems(items.filter((_, i) => i !== index))
   }
 
-  const handleConfirmVenta = () => {
-    if (!clienteSeleccionado || items.length === 0) return
+  const handleConfirmVenta = async () => {
+    if (!clienteSeleccionado || items.length === 0 || !user) return
 
-    const nuevaVenta: Venta = {
-      id: Date.now(),
-      fecha: new Date().toISOString(),
-      cliente: clienteSeleccionado,
-      items: items,
-      subtotal: subtotal,
-      descuentoTotal: descuentoGlobalMonto + descuentoTotalItems,
-      total: total,
-      vendedor: vendedorSeleccionado,
-      noFactura: `FAC-${String(Date.now()).slice(-6)}`,
-      estado: "completada"
+    setIsLoading(true)
+    try {
+      const db = getDb()
+      const noFactura = `FAC-${String(Date.now()).slice(-6)}`
+      
+      const nuevaVenta: Venta = {
+        id: Date.now(),
+        fecha: new Date().toISOString(),
+        cliente: clienteSeleccionado,
+        items: items,
+        subtotal: subtotal,
+        descuentoTotal: descuentoGlobalMonto + descuentoTotalItems,
+        total: total,
+        vendedor: vendedorSeleccionado,
+        noFactura: noFactura,
+        estado: "completada"
+      }
+
+      // Save sale to Firebase
+      const ventaRef = await addDoc(collection(db, "ventas"), {
+        ...nuevaVenta,
+        vendedorId: user.id,
+        vendedorNombre: user.nombre,
+        createdAt: Timestamp.now(),
+      })
+
+      // Update inventory for each product
+      for (const item of items) {
+        const productRef = doc(db, "productos", String(item.producto.id))
+        const productDoc = await getDoc(productRef)
+        
+        if (productDoc.exists()) {
+          const currentStock = productDoc.data().stock || 0
+          const newStock = Math.max(0, currentStock - item.cantidad)
+          
+          await updateDoc(productRef, {
+            stock: newStock,
+            ultimaActualizacion: Timestamp.now(),
+          })
+        }
+      }
+
+      // Create delivery (entrega) for distribuidor/vendedor
+      if (user.rol === "Distribuidor" || user.rol === "Vendedor") {
+        const distribuidorId = user.id
+        const distribuidorNombre = user.nombre
+
+        const productosList = items.map(item => ({
+          nombre: item.producto.nombre,
+          codigo: item.producto.codigo,
+          cantidad: item.cantidad,
+          precioUnitario: item.precioUnitario,
+        }))
+
+        await addDoc(collection(db, "entregas"), {
+          ventaId: ventaRef.id,
+          clienteId: clienteSeleccionado.id,
+          clienteNombre: clienteSeleccionado.nombre,
+          clienteDireccion: clienteSeleccionado.direccion,
+          clienteTelefono: clienteSeleccionado.telefono,
+          clienteNegocio: clienteSeleccionado.negocio,
+          productos: productosList,
+          total: total,
+          estado: "Pendiente",
+          fechaCreacion: Timestamp.now(),
+          distribuidorId: distribuidorId,
+          distribuidorNombre: distribuidorNombre,
+        })
+      }
+
+      setUltimaVenta(nuevaVenta)
+      setConfirmVentaOpen(false)
+      setVentaExitosa(true)
+      
+      toast({
+        title: "Éxito",
+        description: "Venta, inventario e entrega actualizados correctamente",
+      })
+
+      // Reset form
+      setClienteSeleccionado(null)
+      setItems([])
+      if (user.rol !== "Vendedor") {
+        setVendedorSeleccionado("")
+      }
+      setDescuentoGlobal(0)
+    } catch (error) {
+      console.error("Error creating venta:", error)
+      toast({
+        title: "Error",
+        description: "No se pudo crear la venta",
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoading(false)
     }
-
-    setUltimaVenta(nuevaVenta)
-    setConfirmVentaOpen(false)
-    setVentaExitosa(true)
-    
-    // Reset form
-    setClienteSeleccionado(null)
-    setItems([])
-    setVendedorSeleccionado("")
-    setDescuentoGlobal(0)
   }
 
   const handleNuevaVenta = () => {
@@ -266,22 +400,26 @@ export default function VentasPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
+      {/* Loading Indicator */}
+      {dataLoading && (
+        <div className="flex items-center justify-center p-8 bg-muted/50 rounded-lg border">
+          <Loader2 className="h-5 w-5 animate-spin mr-2" />
+          <p className="text-muted-foreground">Cargando datos...</p>
+        </div>
+      )}
+
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-foreground mb-1 text-balance">Nueva Venta</h1>
-          <p className="text-muted-foreground text-pretty">Registra ventas y genera facturas automáticamente.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-sm py-1.5 px-3">
-            <FileText className="w-4 h-4 mr-2" />
-            Las ventas se guardan en Facturación
-          </Badge>
-        </div>
+      <div>
+        <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-1 text-balance">
+          Nueva Venta
+        </h1>
+        <p className="text-muted-foreground text-pretty">
+          Registra ventas y gestiona descuentos con cálculo automático.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Main Form - Left Side */}
+        {/* Main Form */}
         <div className="lg:col-span-2 space-y-6">
           {/* Client Selection */}
           <Card className="card-hover animate-slide-up">
@@ -308,7 +446,7 @@ export default function VentasPage() {
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-full p-0" align="start">
+                <PopoverContent className="w-[400px] p-0" align="end">
                   <Command>
                     <CommandInput 
                       placeholder="Buscar cliente..." 
@@ -323,7 +461,7 @@ export default function VentasPage() {
                             key={cliente.id}
                             value={cliente.nombre}
                             onSelect={() => handleSelectCliente(cliente)}
-                            className="cursor-pointer"
+                            className="cursor-pointer hover:bg-accent/50"
                           >
                             <Check
                               className={cn(
@@ -331,9 +469,9 @@ export default function VentasPage() {
                                 clienteSeleccionado?.id === cliente.id ? "opacity-100" : "opacity-0"
                               )}
                             />
-                            <div className="flex flex-col">
-                              <span className="font-medium">{cliente.codigo} - {cliente.nombre}</span>
-                              <span className="text-xs text-muted-foreground">{cliente.negocio} | {cliente.poblacion}</span>
+                            <div className="flex flex-col py-1">
+                              <span className="font-medium text-sm text-foreground">{cliente.codigo} - {cliente.nombre}</span>
+                              <span className="text-xs text-muted-foreground mt-0.5">{cliente.negocio} | {cliente.poblacion}</span>
                             </div>
                           </CommandItem>
                         ))}
@@ -344,30 +482,30 @@ export default function VentasPage() {
               </Popover>
 
               {clienteSeleccionado && (
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 p-4 bg-muted/30 rounded-lg border animate-scale-in">
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2 md:gap-4 p-2.5 md:p-4 bg-muted/30 rounded-lg border animate-scale-in">
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Código</Label>
-                    <p className="font-medium text-sm">{clienteSeleccionado.codigo}</p>
+                    <p className="font-medium text-xs md:text-sm">{clienteSeleccionado.codigo}</p>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">NIT</Label>
-                    <p className="font-medium text-sm">{clienteSeleccionado.nit}</p>
+                    <p className="font-medium text-xs md:text-sm">{clienteSeleccionado.nit}</p>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Teléfono</Label>
-                    <p className="font-medium text-sm">{clienteSeleccionado.telefono}</p>
+                    <p className="font-medium text-xs md:text-sm truncate">{clienteSeleccionado.telefono}</p>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Negocio</Label>
-                    <p className="font-medium text-sm">{clienteSeleccionado.negocio}</p>
+                    <p className="font-medium text-xs md:text-sm truncate">{clienteSeleccionado.negocio}</p>
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Población</Label>
-                    <p className="font-medium text-sm">{clienteSeleccionado.poblacion}</p>
+                    <p className="font-medium text-xs md:text-sm truncate">{clienteSeleccionado.poblacion}</p>
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 col-span-2 md:col-span-1">
                     <Label className="text-xs text-muted-foreground">Dirección</Label>
-                    <p className="font-medium text-sm truncate">{clienteSeleccionado.direccion}</p>
+                    <p className="font-medium text-xs md:text-sm truncate">{clienteSeleccionado.direccion}</p>
                   </div>
                 </div>
               )}
@@ -395,7 +533,7 @@ export default function VentasPage() {
                   <PopoverContent className="w-[400px] p-0" align="end">
                     <Command>
                       <CommandInput 
-                        placeholder="Buscar producto por nombre o código..." 
+                        placeholder="Buscar producto..." 
                         value={busquedaProducto}
                         onValueChange={setBusquedaProducto}
                       />
@@ -407,12 +545,12 @@ export default function VentasPage() {
                               key={producto.id}
                               value={producto.nombre}
                               onSelect={() => handleAddProducto(producto)}
-                              className="cursor-pointer"
+                              className="cursor-pointer hover:bg-accent/50"
                             >
-                              <div className="flex flex-col flex-1">
-                                <span className="font-medium">{producto.codigo} - {producto.nombre}</span>
-                                <span className="text-xs text-muted-foreground">
-                                  {formatCurrency(producto.precio)} | Stock: {producto.stock} | {producto.categoria}
+                              <div className="flex flex-col flex-1 py-1">
+                                <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
+                                <span className="text-xs text-muted-foreground mt-0.5">
+                                  {formatCurrency(producto.precioVenta)} | Stock: {producto.stock} | {producto.categoria}
                                 </span>
                               </div>
                             </CommandItem>
@@ -432,75 +570,177 @@ export default function VentasPage() {
                   <p className="text-sm">Usa el botón "Agregar Producto" para comenzar</p>
                 </div>
               ) : (
-                <div className="border rounded-lg overflow-hidden">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-muted/50">
-                        <TableHead>Código</TableHead>
-                        <TableHead>Producto</TableHead>
-                        <TableHead className="text-center w-24">Cant.</TableHead>
-                        <TableHead className="text-right">Precio Unit.</TableHead>
-                        <TableHead className="text-center w-24">Desc. %</TableHead>
-                        <TableHead className="text-right">Subtotal</TableHead>
-                        <TableHead className="w-10"></TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {items.map((item, index) => (
-                        <TableRow key={item.producto.id} className="animate-fade-in">
-                          <TableCell className="font-mono text-sm">{item.producto.codigo}</TableCell>
-                          <TableCell>
-                            <div className="font-medium">{item.producto.nombre}</div>
-                            <div className="text-xs text-muted-foreground">{item.producto.categoria}</div>
-                          </TableCell>
-                          <TableCell>
-                            <Input
-                              type="number"
-                              min={1}
-                              max={item.producto.stock}
-                              value={item.cantidad}
-                              onChange={(e) => handleUpdateItem(index, 'cantidad', parseInt(e.target.value) || 1)}
-                              className="w-20 text-center"
-                            />
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Input
-                              type="number"
-                              value={item.precioUnitario}
-                              onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
-                              className="w-32 text-right"
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-1">
-                              <Input
-                                type="number"
-                                min={0}
-                                max={100}
-                                value={item.descuento}
-                                onChange={(e) => handleUpdateItem(index, 'descuento', parseFloat(e.target.value) || 0)}
-                                className="w-16 text-center"
-                              />
-                              <Percent className="h-4 w-4 text-muted-foreground" />
+                <div className="space-y-3 md:space-y-4">
+                  {/* Desktop table - hidden on mobile */}
+                  <div className="hidden md:block border rounded-lg overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-muted/50">
+                          <TableHead>Producto</TableHead>
+                          <TableHead className="text-center w-20">Cant.</TableHead>
+                          <TableHead className="text-right w-28">Precio Unit.</TableHead>
+                          <TableHead className="text-center">Descuentos</TableHead>
+                          <TableHead className="text-right w-32">Subtotal</TableHead>
+                          <TableHead className="w-10"></TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {items.map((item, index) => {
+                          const precioBase = item.cantidad * item.precioUnitario
+                          const descuentoNeto = item.descuentoBruto + (precioBase * item.descuentoPorcentaje / 100)
+                          
+                          return (
+                            <TableRow key={item.producto.id} className="animate-fade-in">
+                              <TableCell>
+                                <div className="font-medium">{item.producto.nombre}</div>
+                                <div className="text-xs text-muted-foreground">{item.producto.codigo}</div>
+                              </TableCell>
+                              <TableCell>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  value={item.cantidad}
+                                  onChange={(e) => handleUpdateItem(index, 'cantidad', parseInt(e.target.value) || 1)}
+                                  className="w-16 text-center"
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <Input
+                                  type="number"
+                                  value={item.precioUnitario}
+                                  onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
+                                  className="w-24 text-right"
+                                />
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex flex-col gap-1.5">
+                                  <div className="flex items-center gap-1">
+                                    <Input
+                                      type="number"
+                                      min={0}
+                                      max={100}
+                                      value={item.descuentoPorcentaje}
+                                      onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
+                                      placeholder="0"
+                                      className="w-12 text-center h-7 text-xs"
+                                    />
+                                    <Percent className="h-3 w-3 text-muted-foreground" />
+                                  </div>
+                                  <div className="flex items-center gap-1">
+                                    <Input
+                                      type="number"
+                                      min={0}
+                                      value={item.descuentoBruto}
+                                      onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
+                                      placeholder="0"
+                                      className="w-12 text-center h-7 text-xs"
+                                    />
+                                    <DollarSign className="h-3 w-3 text-muted-foreground" />
+                                  </div>
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-right font-semibold">
+                                {formatCurrency(item.subtotal)}
+                              </TableCell>
+                              <TableCell>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() => handleRemoveItem(index)}
+                                  className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                                >
+                                  <X className="h-4 w-4" />
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                      </TableBody>
+                    </Table>
+                  </div>
+
+                  {/* Mobile cards - visible only on mobile */}
+                  <div className="md:hidden space-y-3">
+                    {items.map((item, index) => {
+                      const precioBase = item.cantidad * item.precioUnitario
+                      const descuentoNeto = item.descuentoBruto + (precioBase * item.descuentoPorcentaje / 100)
+                      
+                      return (
+                        <div key={item.producto.id} className="border rounded-lg p-3 space-y-3 bg-card">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex-1 min-w-0">
+                              <p className="font-semibold text-sm text-foreground truncate">{item.producto.nombre}</p>
+                              <p className="text-xs text-muted-foreground font-mono">{item.producto.codigo}</p>
                             </div>
-                          </TableCell>
-                          <TableCell className="text-right font-semibold">
-                            {formatCurrency(item.subtotal)}
-                          </TableCell>
-                          <TableCell>
                             <Button
                               variant="ghost"
                               size="icon"
                               onClick={() => handleRemoveItem(index)}
-                              className="h-8 w-8 text-destructive hover:bg-destructive/10"
+                              className="h-7 w-7 text-destructive hover:bg-destructive/10 flex-shrink-0"
                             >
-                              <X className="h-4 w-4" />
+                              <X className="h-3.5 w-3.5" />
                             </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className="space-y-1">
+                              <label className="text-xs text-muted-foreground">Cantidad</label>
+                              <Input
+                                type="number"
+                                min={1}
+                                value={item.cantidad}
+                                onChange={(e) => handleUpdateItem(index, 'cantidad', parseInt(e.target.value) || 1)}
+                                className="h-8 text-sm font-semibold"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-xs text-muted-foreground">Precio Unit.</label>
+                              <Input
+                                type="number"
+                                value={item.precioUnitario}
+                                onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
+                                className="h-8 text-sm font-semibold"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="border-t pt-2 space-y-2">
+                            <p className="text-xs text-muted-foreground font-semibold">Descuentos</p>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="flex items-end gap-1">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={item.descuentoPorcentaje}
+                                  onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
+                                  placeholder="0"
+                                  className="h-8 text-sm flex-1"
+                                />
+                                <span className="text-xs text-muted-foreground font-semibold pb-2">%</span>
+                              </div>
+                              <div className="flex items-end gap-1">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  value={item.descuentoBruto}
+                                  onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
+                                  placeholder="0"
+                                  className="h-8 text-sm flex-1"
+                                />
+                                <DollarSign className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0 pb-2" />
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="border-t pt-2 flex justify-between items-center">
+                            <span className="text-xs text-muted-foreground">Subtotal</span>
+                            <span className="font-bold text-base">{formatCurrency(item.subtotal)}</span>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
                 </div>
               )}
             </CardContent>
@@ -509,48 +749,35 @@ export default function VentasPage() {
 
         {/* Summary - Right Side */}
         <div className="space-y-6">
-          {/* Vendor Selection */}
-          <Card className="card-hover animate-slide-up delay-150">
-            <CardHeader>
-              <CardTitle className="text-base">Vendedor</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Select value={vendedorSeleccionado} onValueChange={setVendedorSeleccionado}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Seleccionar vendedor" />
-                </SelectTrigger>
-                <SelectContent>
-                  {vendedores.map((v) => (
-                    <SelectItem key={v} value={v}>{v}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </CardContent>
-          </Card>
-
-          {/* Totals */}
           <Card className="card-hover animate-slide-up delay-200 sticky top-4">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Calculator className="h-5 w-5 text-primary" />
-                Resumen de Venta
+                Resumen
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-3">
                 <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Subtotal ({items.length} items)</span>
-                  <span className="font-medium">{formatCurrency(subtotal)}</span>
+                  <span className="text-muted-foreground">Precio Total ({items.length} items)</span>
+                  <span className="font-medium">{formatCurrency(precioTotalBase)}</span>
                 </div>
                 
                 {descuentoTotalItems > 0 && (
                   <div className="flex justify-between text-sm text-orange-600 dark:text-orange-400">
                     <span>Descuentos por producto</span>
-                    <span>-{formatCurrency(descuentoTotalItems)}</span>
+                    <span className="font-semibold">-{formatCurrency(descuentoTotalItems)}</span>
                   </div>
                 )}
 
-                <div className="flex items-center gap-2">
+                <div className="bg-muted/50 rounded-md p-3">
+                  <div className="flex justify-between text-sm font-semibold">
+                    <span>Subtotal después de descuentos</span>
+                    <span>{formatCurrency(subtotal)}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-2">
                   <Label className="text-sm text-muted-foreground flex-1">Descuento global</Label>
                   <div className="flex items-center gap-1 w-24">
                     <Input
@@ -568,17 +795,52 @@ export default function VentasPage() {
                 {descuentoGlobal > 0 && (
                   <div className="flex justify-between text-sm text-orange-600 dark:text-orange-400">
                     <span>Descuento global ({descuentoGlobal}%)</span>
-                    <span>-{formatCurrency(descuentoGlobalMonto)}</span>
+                    <span className="font-semibold">-{formatCurrency(descuentoGlobalMonto)}</span>
                   </div>
                 )}
 
-                <div className="border-t pt-3">
+                <div className="border-t pt-3 mt-4">
                   <div className="flex justify-between text-lg font-bold">
-                    <span>TOTAL</span>
-                    <span className="text-primary">{formatCurrency(total)}</span>
+                    <span>TOTAL A PAGAR</span>
+                    <span className="text-primary text-xl">{formatCurrency(total)}</span>
                   </div>
                 </div>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* Vendor Selection and Action Button */}
+          <Card className="card-hover animate-slide-up delay-300">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <UserCheck className="h-5 w-5 text-primary" />
+                Vendedor
+              </CardTitle>
+              <CardDescription>Asigna el vendedor responsable de la venta.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Select 
+                value={vendedorSeleccionado} 
+                onValueChange={setVendedorSeleccionado}
+                disabled={user?.rol === "Vendedor"}
+              >
+                <SelectTrigger className="bg-transparent">
+                  <SelectValue placeholder="Seleccionar vendedor" />
+                </SelectTrigger>
+                <SelectContent>
+                  {vendedores.map((vendedor) => (
+                    <SelectItem key={vendedor} value={vendedor}>
+                      {vendedor}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              {user?.rol === "Vendedor" && (
+                <p className="text-xs text-muted-foreground bg-muted/50 p-2 rounded-md">
+                  Vendedor asignado automáticamente
+                </p>
+              )}
 
               <Button 
                 className="w-full h-12 text-base btn-press" 
@@ -642,9 +904,16 @@ export default function VentasPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmVenta}>
-              Confirmar Venta
+            <AlertDialogCancel disabled={isLoading}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmVenta} disabled={isLoading}>
+              {isLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Procesando...
+                </>
+              ) : (
+                "Confirmar Venta"
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

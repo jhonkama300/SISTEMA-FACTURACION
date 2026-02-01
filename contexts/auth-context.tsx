@@ -12,7 +12,7 @@ import {
 } from "firebase/firestore"
 import { db, getDb } from "@/lib/firebase"
 
-export type UserRole = "Administrador" | "Vendedor"
+export type UserRole = "Administrador" | "Vendedor" | "Distribuidor"
 
 export interface Usuario {
   id: string

@@ -591,6 +591,7 @@ export default function UsuariosPage() {
                   <SelectItem value="todos">Todos los roles</SelectItem>
                   <SelectItem value="Administrador">Administrador</SelectItem>
                   <SelectItem value="Vendedor">Vendedor</SelectItem>
+                  <SelectItem value="Distribuidor">Distribuidor</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -840,6 +841,7 @@ export default function UsuariosPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="Vendedor">Vendedor</SelectItem>
+                      <SelectItem value="Distribuidor">Distribuidor</SelectItem>
                       <SelectItem value="Administrador">Administrador</SelectItem>
                     </SelectContent>
                   </Select>
@@ -1027,6 +1029,7 @@ export default function UsuariosPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="Vendedor">Vendedor</SelectItem>
+                      <SelectItem value="Distribuidor">Distribuidor</SelectItem>
                       <SelectItem value="Administrador">Administrador</SelectItem>
                     </SelectContent>
                   </Select>
