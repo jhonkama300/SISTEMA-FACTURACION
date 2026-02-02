@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+
 import { Textarea } from "@/components/ui/textarea"
 import {
   Table,
@@ -67,7 +67,9 @@ import {
   Truck,
   FolderPlus,
   Loader2,
-  Eye
+  Eye,
+  DollarSign,
+  Receipt
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 
@@ -123,7 +125,6 @@ export default function ProveedoresCategoriasPage() {
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [proveedores, setProveedores] = useState<Proveedor[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState("proveedores")
   const [searchTerm, setSearchTerm] = useState("")
   
   // Dialogs - Categorias
@@ -165,6 +166,12 @@ export default function ProveedoresCategoriasPage() {
   const [selectedProveedorPedidos, setSelectedProveedorPedidos] = useState<Proveedor | null>(null)
   const [comprasProveedor, setComprasProveedor] = useState<any[]>([])
   const [loadingCompras, setLoadingCompras] = useState(false)
+
+  // Gastos (Deuda) modal state
+  const [gastosModalOpen, setGastosModalOpen] = useState(false)
+  const [selectedProveedorGastos, setSelectedProveedorGastos] = useState<Proveedor | null>(null)
+  const [gastosProveedor, setGastosProveedor] = useState<any[]>([])
+  const [loadingGastos, setLoadingGastos] = useState(false)
 
   // Check roles
   const isAdmin = user?.rol === "Administrador"
@@ -614,6 +621,59 @@ export default function ProveedoresCategoriasPage() {
     window.location.href = `/dashboard/compras?compraId=${compraId}`
   }
 
+  const handleVerGastos = async (proveedor: Proveedor) => {
+    setSelectedProveedorGastos(proveedor)
+    setGastosModalOpen(true)
+    setLoadingGastos(true)
+    
+    if (!db) return
+    
+    try {
+      const gastosRef = collection(db, "gastos")
+      const q = query(gastosRef, orderBy("fecha", "desc"))
+      const snapshot = await getDocs(q)
+      
+      const todosGastos = snapshot.docs.map(doc => {
+        const data = doc.data()
+        return {
+          id: doc.id,
+          proveedorId: data.proveedorId || null,
+          proveedorNombre: data.proveedor || "",
+          numeroComprobante: data.numeroComprobante || "",
+          concepto: data.nombre || data.concepto || "",
+          descripcion: data.descripcion || "",
+          monto: data.valor || data.monto || 0,
+          abonado: data.montoPagado || data.abonado || 0,
+          categoria: data.categoria || "",
+          fecha: data.fecha?.toDate() || new Date(),
+          estadoPago: data.estadoPago || "Pendiente"
+        }
+      })
+      
+      // Filtrar por proveedorId O por nombre del proveedor (para gastos existentes sin ID)
+      const gastosDelProveedor = todosGastos.filter(g => 
+        g.proveedorId === proveedor.id || 
+        g.proveedorNombre === proveedor.nombre ||
+        g.proveedorNombre === proveedor.empresa
+      )
+      setGastosProveedor(gastosDelProveedor)
+    } catch (error) {
+      console.error("Error loading gastos:", error)
+      toast({
+        title: "Error",
+        description: "No se pudieron cargar los gastos",
+        variant: "destructive"
+      })
+    } finally {
+      setLoadingGastos(false)
+    }
+  }
+
+  const handleIrAGasto = (gastoId: string) => {
+    // Navegar a la página de gastos con el ID del gasto
+    window.location.href = `/dashboard/gastos?gastoId=${gastoId}`
+  }
+
   // Handler to add new category from proveedor form
   const handleAddCategoriaFromProv = async () => {
     if (!nuevaCatNombre.trim()) {
@@ -691,15 +751,15 @@ export default function ProveedoresCategoriasPage() {
       {/* Header */}
       <div>
         <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-1 text-balance">
-          Proveedores y Categorías
+          Proveedores
         </h1>
         <p className="text-muted-foreground text-pretty">
-          Administra los proveedores y categorías del sistema
+          Administra los proveedores del sistema
         </p>
       </div>
 
       {/* Stats */}
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
         <Card className="hover:shadow-md transition-shadow">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -731,20 +791,6 @@ export default function ProveedoresCategoriasPage() {
         <Card className="hover:shadow-md transition-shadow">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
-              Total Categorías
-            </CardTitle>
-            <div className="p-2 rounded-lg bg-purple-50">
-              <FolderTree className="h-4 w-4 text-purple-600" />
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-foreground">{totalCategorias}</div>
-            <p className="text-xs text-muted-foreground mt-1">{categoriasActivas} activas</p>
-          </CardContent>
-        </Card>
-        <Card className="hover:shadow-md transition-shadow">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
               Deuda Total
             </CardTitle>
             <div className="p-2 rounded-lg bg-orange-50">
@@ -753,27 +799,13 @@ export default function ProveedoresCategoriasPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-foreground">{formatCurrency(deudaTotal)}</div>
-            <p className="text-xs text-muted-foreground mt-1">{proveedores.filter(p => p.deuda > 0).length} proveedores</p>
+            <p className="text-xs text-muted-foreground mt-1">{proveedores.filter(p => p.deuda > 0).length} con deuda</p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="proveedores" className="flex items-center gap-2">
-            <Building2 className="h-4 w-4" />
-            <span>Proveedores</span>
-          </TabsTrigger>
-          <TabsTrigger value="categorias" className="flex items-center gap-2">
-            <FolderTree className="h-4 w-4" />
-            <span>Categorías</span>
-          </TabsTrigger>
-        </TabsList>
-
-        {/* Proveedores Tab */}
-        <TabsContent value="proveedores" className="space-y-4">
-          <Card>
+      {/* Lista de Proveedores */}
+      <Card>
             <CardHeader>
               <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                 <div>
@@ -806,7 +838,87 @@ export default function ProveedoresCategoriasPage() {
               </div>
             </CardHeader>
             <CardContent>
-              <div className="rounded-md border">
+              {/* Vista móvil: Cards */}
+              <div className="lg:hidden space-y-4">
+                {filteredProveedores.length === 0 ? (
+                  <div className="text-center text-muted-foreground py-8">
+                    No se encontraron proveedores
+                  </div>
+                ) : (
+                  filteredProveedores.map((proveedor) => (
+                    <Card key={proveedor.id} className="border shadow-sm">
+                      <CardContent className="p-4">
+                        <div className="flex items-start justify-between mb-3">
+                          <div>
+                            <p className="font-semibold text-foreground">{proveedor.empresa || proveedor.nombre}</p>
+                            <p className="text-xs text-muted-foreground">{proveedor.codigo}</p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {getEstadoBadge(proveedor.estado)}
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" className="h-8 w-8">
+                                  <MoreVertical className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => openEditProveedor(proveedor)}>
+                                  <Edit className="mr-2 h-4 w-4" />
+                                  Editar
+                                </DropdownMenuItem>
+                                <DropdownMenuItem 
+                                  className="text-red-600"
+                                  onClick={() => openDeleteProveedor(proveedor)}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Eliminar
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </div>
+                        
+                        <div className="grid grid-cols-2 gap-2 text-sm mb-3">
+                          <div className="flex items-center gap-1 text-muted-foreground">
+                            <Phone className="h-3 w-3" />
+                            <span className="truncate">{proveedor.telefono || "-"}</span>
+                          </div>
+                          <div className="flex items-center gap-1 text-muted-foreground">
+                            <Mail className="h-3 w-3" />
+                            <span className="truncate">{proveedor.email || "-"}</span>
+                          </div>
+                        </div>
+                        
+                        <div className="flex items-center justify-between pt-3 border-t">
+                          <div className="flex items-center gap-3">
+                            <Button 
+                              variant="ghost" 
+                              size="sm"
+                              onClick={() => handleVerPedidos(proveedor)}
+                              className="font-semibold text-blue-600 hover:text-blue-700 hover:bg-blue-50 h-8 px-2"
+                            >
+                              {proveedor.pedidos} pedidos
+                            </Button>
+                          </div>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleVerGastos(proveedor)}
+                            className={`font-semibold h-8 px-2 ${
+                              proveedor.deuda !== 0 ? "text-orange-600 hover:text-orange-700 hover:bg-orange-50" : "text-green-600 hover:text-green-700 hover:bg-green-50"
+                            }`}
+                          >
+                            {formatCurrency(proveedor.deuda)}
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))
+                )}
+              </div>
+              
+              {/* Vista desktop: Tabla */}
+              <div className="hidden lg:block rounded-md border">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -868,11 +980,16 @@ export default function ProveedoresCategoriasPage() {
                             </Button>
                           </TableCell>
                           <TableCell>
-                            <span className={`font-semibold ${
-                              proveedor.deuda !== 0 ? "text-orange-600" : "text-green-600"
-                            }`}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleVerGastos(proveedor)}
+                              className={`font-semibold ${
+                                proveedor.deuda !== 0 ? "text-orange-600 hover:text-orange-700 hover:bg-orange-50" : "text-green-600 hover:text-green-700 hover:bg-green-50"
+                              }`}
+                            >
                               {formatCurrency(proveedor.deuda)}
-                            </span>
+                            </Button>
                           </TableCell>
                           <TableCell>{getEstadoBadge(proveedor.estado)}</TableCell>
                           <TableCell className="text-right">
@@ -905,109 +1022,8 @@ export default function ProveedoresCategoriasPage() {
               </div>
             </CardContent>
           </Card>
-        </TabsContent>
 
-        {/* Categorías Tab */}
-        <TabsContent value="categorias" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <FolderTree className="h-5 w-5 text-primary" />
-                    Categorías de Productos
-                  </CardTitle>
-                  <CardDescription>
-                    Organiza tus productos por categorías
-                  </CardDescription>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="relative">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input
-                      type="text"
-                      placeholder="Buscar categorías..."
-                      className="pl-9 w-full md:w-64"
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                  </div>
-                  {isAdmin && (
-                    <Button onClick={() => setAddCategoriaOpen(true)}>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Nueva
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {filteredCategorias.length === 0 ? (
-                  <div className="col-span-full text-center text-muted-foreground py-8">
-                    No se encontraron categorías
-                  </div>
-                ) : (
-                  filteredCategorias.map((categoria) => (
-                    <Card key={categoria.id} className="hover:shadow-md transition-shadow">
-                      <CardHeader className="pb-3">
-                        <div className="flex items-start justify-between">
-                          <div className="flex items-center gap-3">
-                            <div className={`w-3 h-3 rounded-full ${getColorClass(categoria.color)}`} />
-                            <div>
-                              <CardTitle className="text-base">{categoria.nombre}</CardTitle>
-                              <CardDescription className="text-sm mt-1">
-                                {categoria.descripcion}
-                              </CardDescription>
-                            </div>
-                          </div>
-                          {isAdmin && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon" className="h-8 w-8">
-                                  <MoreHorizontal className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => openEditCategoria(categoria)}>
-                                  <Edit className="mr-2 h-4 w-4" />
-                                  Editar
-                                </DropdownMenuItem>
-                                <DropdownMenuItem 
-                                  className="text-destructive"
-                                  onClick={() => openDeleteCategoria(categoria)}
-                                >
-                                  <Trash2 className="mr-2 h-4 w-4" />
-                                  Eliminar
-                                </DropdownMenuItem>
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          )}
-                        </div>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <Package className="h-4 w-4 text-muted-foreground" />
-                            <span className="text-sm text-muted-foreground">
-                              {categoria.productosCount} productos
-                            </span>
-                          </div>
-                          <Badge variant={categoria.estado === "activo" ? "default" : "secondary"}>
-                            {categoria.estado}
-                          </Badge>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Add Categoria Dialog */}
+      {/* Add Categoria Dialog - kept for adding categories from proveedor form */}
       <Dialog open={addCategoriaOpen} onOpenChange={setAddCategoriaOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -1612,6 +1628,112 @@ export default function ProveedoresCategoriasPage() {
 
           <DialogFooter className="flex-shrink-0">
             <Button variant="outline" onClick={() => setPedidosModalOpen(false)}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Gastos del Proveedor (Deuda) */}
+      <Dialog open={gastosModalOpen} onOpenChange={setGastosModalOpen}>
+        <DialogContent className="w-full h-full max-w-[1200px] max-h-[90vh] flex flex-col">
+          <DialogHeader className="flex-shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              <Receipt className="h-5 w-5 text-orange-600" />
+              Gastos del Proveedor
+            </DialogTitle>
+            <DialogDescription>
+              {selectedProveedorGastos?.nombre} - {selectedProveedorGastos?.empresa}
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="space-y-4 flex-1 overflow-y-auto">
+            {loadingGastos ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              </div>
+            ) : gastosProveedor.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">
+                No hay gastos registrados para este proveedor
+              </div>
+            ) : (
+              <div className="border rounded-lg">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Comprobante</TableHead>
+                      <TableHead>Concepto</TableHead>
+                      <TableHead>Fecha</TableHead>
+                      <TableHead>Categoría</TableHead>
+                      <TableHead className="text-right">Monto</TableHead>
+                      <TableHead className="text-right">Abonado</TableHead>
+                      <TableHead className="text-right">Saldo</TableHead>
+                      <TableHead className="text-right">Acción</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {gastosProveedor.map((gasto) => {
+                      const saldo = gasto.monto - gasto.abonado
+                      return (
+                        <TableRow key={gasto.id} className="hover:bg-muted/50">
+                          <TableCell className="font-mono text-sm">{gasto.numeroComprobante || 'N/A'}</TableCell>
+                          <TableCell className="font-medium">{gasto.concepto}</TableCell>
+                          <TableCell className="text-sm">
+                            {gasto.fecha?.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline">{gasto.categoria}</Badge>
+                          </TableCell>
+                          <TableCell className="text-right font-semibold">{formatCurrency(gasto.monto)}</TableCell>
+                          <TableCell className="text-right text-green-600">{formatCurrency(gasto.abonado)}</TableCell>
+                          <TableCell className="text-right">
+                            <span className={`font-semibold ${saldo > 0 ? 'text-orange-600' : 'text-green-600'}`}>
+                              {formatCurrency(saldo)}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleIrAGasto(gasto.id)}
+                              className="gap-1"
+                            >
+                              <Eye className="h-4 w-4" />
+                              Ver Detalle
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+
+            <div className="border-t pt-4">
+              <div className="grid grid-cols-3 gap-4">
+                <div>
+                  <p className="text-sm text-muted-foreground">Total de gastos</p>
+                  <p className="text-2xl font-bold">{gastosProveedor.length}</p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Total gastado</p>
+                  <p className="text-2xl font-bold text-gray-700">
+                    {formatCurrency(gastosProveedor.reduce((sum, g) => sum + (g.monto || 0), 0))}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-sm text-muted-foreground">Deuda pendiente</p>
+                  <p className="text-2xl font-bold text-orange-600">
+                    {formatCurrency(gastosProveedor.reduce((sum, g) => sum + ((g.monto || 0) - (g.abonado || 0)), 0))}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="flex-shrink-0">
+            <Button variant="outline" onClick={() => setGastosModalOpen(false)}>
               Cerrar
             </Button>
           </DialogFooter>

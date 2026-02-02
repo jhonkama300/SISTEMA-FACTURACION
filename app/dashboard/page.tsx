@@ -60,25 +60,25 @@ export default function DashboardPage() {
       </div>
 
       {/* Stats Grid */}
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:gap-6 grid-cols-2 lg:grid-cols-4">
         {stats.map((stat) => {
           const Icon = stat.icon
           return (
             <Card key={stat.title} className="hover:shadow-md transition-shadow">
-              <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">
+              <CardHeader className="flex flex-row items-center justify-between pb-2 p-4 sm:p-6 sm:pb-2">
+                <CardTitle className="text-xs sm:text-sm font-medium text-muted-foreground">
                   {stat.title}
                 </CardTitle>
-                <div className={`p-2 rounded-lg ${stat.bgColor}`}>
-                  <Icon className={`h-5 w-5 ${stat.color}`} />
+                <div className={`p-1.5 sm:p-2 rounded-lg ${stat.bgColor}`}>
+                  <Icon className={`h-4 w-4 sm:h-5 sm:w-5 ${stat.color}`} />
                 </div>
               </CardHeader>
-              <CardContent>
-                <div className="text-3xl font-bold text-foreground">{stat.value}</div>
-                <p className={`text-sm font-medium mt-1 ${
+              <CardContent className="p-4 sm:p-6 pt-0 sm:pt-0">
+                <div className="text-xl sm:text-3xl font-bold text-foreground">{stat.value}</div>
+                <p className={`text-xs sm:text-sm font-medium mt-1 ${
                   stat.trend === "up" ? "text-green-600" : "text-red-600"
                 }`}>
-                  {stat.change} desde el mes pasado
+                  {stat.change} <span className="hidden sm:inline">desde el mes pasado</span>
                 </p>
               </CardContent>
             </Card>

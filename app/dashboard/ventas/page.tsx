@@ -253,13 +253,38 @@ export default function VentasPage() {
   }
 
   const handleAddProducto = (producto: Producto) => {
+    // Validate stock availability
+    if (producto.stock <= 0) {
+      toast({
+        title: "Stock insuficiente",
+        description: `${producto.nombre} no tiene disponibilidad en inventario.`,
+        variant: "destructive",
+      })
+      setProductoOpen(false)
+      setBusquedaProducto("")
+      return
+    }
+
     // Get price from producto, fallback to 0 if undefined
     const precioInicial = producto.precioVenta || 0
     
     const existingIndex = items.findIndex(item => item.producto.id === producto.id)
     if (existingIndex >= 0) {
       const newItems = [...items]
-      newItems[existingIndex].cantidad += 1
+      const cantidadActual = newItems[existingIndex].cantidad
+      const nuevaCantidad = cantidadActual + 1
+      
+      // Check if new quantity exceeds available stock
+      if (nuevaCantidad > producto.stock) {
+        toast({
+          title: "Stock insuficiente",
+          description: `Solo hay ${producto.stock} unidades disponibles de ${producto.nombre}.`,
+          variant: "destructive",
+        })
+        return
+      }
+
+      newItems[existingIndex].cantidad = nuevaCantidad
       const precioBase = newItems[existingIndex].cantidad * newItems[existingIndex].precioUnitario
       newItems[existingIndex].subtotal = precioBase - newItems[existingIndex].descuentoBruto - (precioBase * newItems[existingIndex].descuentoPorcentaje / 100)
       setItems(newItems)
@@ -282,6 +307,15 @@ export default function VentasPage() {
     const item = newItems[index]
     
     if (field === 'cantidad') {
+      // Validate quantity against available stock
+      if (value > item.producto.stock) {
+        toast({
+          title: "Stock insuficiente",
+          description: `Solo hay ${item.producto.stock} unidades disponibles de ${item.producto.nombre}.`,
+          variant: "destructive",
+        })
+        return
+      }
       item.cantidad = Math.max(1, value)
     } else if (field === 'precioUnitario') {
       item.precioUnitario = Math.max(0, value)
@@ -323,13 +357,41 @@ export default function VentasPage() {
         estado: "completada"
       }
 
-      // Save sale to Firebase
-      const ventaRef = await addDoc(collection(db, "ventas"), {
-        ...nuevaVenta,
-        vendedorId: user.id,
-        vendedorNombre: user.nombre,
-        createdAt: Timestamp.now(),
-      })
+    // Save sale to Firebase
+    const ventaRef = await addDoc(collection(db, "ventas"), {
+      ...nuevaVenta,
+      vendedorId: user.id,
+      vendedorNombre: user.nombre,
+      createdAt: Timestamp.now(),
+    })
+
+    // Create corresponding invoice in facturas collection
+    await addDoc(collection(db, "facturas"), {
+      ventaId: ventaRef.id,
+      noFactura: noFactura,
+      fecha: nuevaVenta.fecha,
+      poblacion: clienteSeleccionado.poblacion || "N/A",
+      nombreCliente: clienteSeleccionado.nombre,
+      razonSocial: clienteSeleccionado.negocio,
+      nit: clienteSeleccionado.nit || "0",
+      telefono: clienteSeleccionado.telefono || "",
+      direccion: clienteSeleccionado.direccion || "",
+      vendedor: vendedorSeleccionado,
+      vrFactura: nuevaVenta.total,
+      estado: "Pendiente",
+      vrDevolucion: 0,
+      abono: 0,
+      total: nuevaVenta.total,
+      tipo: "venta",
+      productos: items.map(item => ({
+        referencia: item.producto.codigo,
+        cantidad: item.cantidad,
+        descripcion: item.producto.nombre,
+        vrVenta: item.precioUnitario,
+        total: item.subtotal
+      })),
+      createdAt: Timestamp.now(),
+    })
 
       // Update inventory for each product
       for (const item of items) {
@@ -554,13 +616,21 @@ export default function VentasPage() {
                               key={producto.id}
                               value={producto.nombre}
                               onSelect={() => handleAddProducto(producto)}
-                              className="cursor-pointer hover:bg-accent/50"
+                              className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
                             >
-                              <div className="flex flex-col flex-1 py-1">
+                              <div className="flex flex-col flex-1 py-1 gap-0.5">
                                 <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
-                                <span className="text-xs text-muted-foreground mt-0.5">
-                                  {formatCurrency(producto.precioVenta)} | Stock: {producto.stock} | {producto.categoria}
+                                <span className="text-xs text-muted-foreground">
+                                  Precio: {formatCurrency(producto.precioVenta)} | Categoría: {producto.categoria}
                                 </span>
+                                <div className="flex items-center gap-2 text-xs">
+                                  <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
+                                    Stock: {producto.stock}
+                                  </Badge>
+                                  {producto.stock === 0 && (
+                                    <span className="text-destructive font-semibold">Sin disponibilidad</span>
+                                  )}
+                                </div>
                               </div>
                             </CommandItem>
                           ))}
@@ -588,7 +658,9 @@ export default function VentasPage() {
                           <TableHead>Producto</TableHead>
                           <TableHead className="text-center w-20">Cant.</TableHead>
                           <TableHead className="text-right w-28">Precio Unit.</TableHead>
-                          <TableHead className="text-center">Descuentos</TableHead>
+                          <TableHead className="text-center">Desc. %</TableHead>
+                          <TableHead className="text-center">Desc. $</TableHead>
+                          <TableHead className="text-center">Total Desc.</TableHead>
                           <TableHead className="text-right w-32">Subtotal</TableHead>
                           <TableHead className="w-10"></TableHead>
                         </TableRow>
@@ -603,6 +675,13 @@ export default function VentasPage() {
                               <TableCell>
                                 <div className="font-medium">{item.producto.nombre}</div>
                                 <div className="text-xs text-muted-foreground">{item.producto.codigo}</div>
+                                <div className={`text-xs font-semibold mt-1 ${
+                                  item.cantidad >= item.producto.stock ? 'text-destructive' :
+                                  item.cantidad > (item.producto.stock * 0.8) ? 'text-amber-600' :
+                                  'text-green-600'
+                                }`}>
+                                  Stock disponible: {item.producto.stock - item.cantidad}
+                                </div>
                               </TableCell>
                               <TableCell>
                                 <Input
@@ -622,31 +701,34 @@ export default function VentasPage() {
                                 />
                               </TableCell>
                               <TableCell>
-                                <div className="flex flex-col gap-2">
-                                  <div className="flex items-center gap-1.5">
-                                    <Input
-                                      type="number"
-                                      min={0}
-                                      max={100}
-                                      value={item.descuentoPorcentaje}
-                                      onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
-                                      placeholder="0"
-                                      className="w-20 text-center h-9 text-sm"
-                                    />
-                                    <Percent className="h-4 w-4 text-muted-foreground" />
-                                  </div>
-                                  <div className="flex items-center gap-1.5">
-                                    <Input
-                                      type="number"
-                                      min={0}
-                                      value={item.descuentoBruto}
-                                      onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
-                                      placeholder="0"
-                                      className="w-20 text-center h-9 text-sm"
-                                    />
-                                    <DollarSign className="h-4 w-4 text-muted-foreground" />
-                                  </div>
+                                <div className="flex items-center gap-1">
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={item.descuentoPorcentaje}
+                                    onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
+                                    placeholder="0"
+                                    className="w-16 text-center h-9 text-sm"
+                                  />
+                                  <span className="text-xs text-muted-foreground whitespace-nowrap">%</span>
                                 </div>
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-1">
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    value={item.descuentoBruto}
+                                    onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
+                                    placeholder="0"
+                                    className="w-16 text-center h-9 text-sm"
+                                  />
+                                  <span className="text-xs text-muted-foreground whitespace-nowrap">$</span>
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-center font-semibold">
+                                {formatCurrency(descuentoNeto)}
                               </TableCell>
                               <TableCell className="text-right font-semibold">
                                 {formatCurrency(item.subtotal)}
@@ -680,6 +762,13 @@ export default function VentasPage() {
                             <div className="flex-1 min-w-0">
                               <p className="font-semibold text-sm text-foreground truncate">{item.producto.nombre}</p>
                               <p className="text-xs text-muted-foreground font-mono">{item.producto.codigo}</p>
+                              <div className={`text-xs font-semibold mt-1 ${
+                                item.cantidad >= item.producto.stock ? 'text-destructive' :
+                                item.cantidad > (item.producto.stock * 0.8) ? 'text-amber-600' :
+                                'text-green-600'
+                              }`}>
+                                Stock disp: {item.producto.stock - item.cantidad} / {item.producto.stock}
+                              </div>
                             </div>
                             <Button
                               variant="ghost"
@@ -715,29 +804,39 @@ export default function VentasPage() {
 
                           <div className="border-t pt-2 space-y-2">
                             <p className="text-xs text-muted-foreground font-semibold">Descuentos</p>
-                            <div className="grid grid-cols-2 gap-2">
-                              <div className="flex items-end gap-1">
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  value={item.descuentoPorcentaje}
-                                  onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
-                                  placeholder="0"
-                                  className="h-8 text-sm flex-1"
-                                />
-                                <span className="text-xs text-muted-foreground font-semibold pb-2">%</span>
+                            <div className="space-y-2">
+                              <div className="space-y-1">
+                                <label className="text-xs text-muted-foreground">Descuento Porcentaje (%)</label>
+                                <div className="flex items-center gap-1">
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    value={item.descuentoPorcentaje}
+                                    onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
+                                    placeholder="0"
+                                    className="h-8 text-sm flex-1"
+                                  />
+                                  <span className="text-xs text-muted-foreground font-semibold">%</span>
+                                </div>
                               </div>
-                              <div className="flex items-end gap-1">
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  value={item.descuentoBruto}
-                                  onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
-                                  placeholder="0"
-                                  className="h-8 text-sm flex-1"
-                                />
-                                <DollarSign className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0 pb-2" />
+                              <div className="space-y-1">
+                                <label className="text-xs text-muted-foreground">Descuento Fijo ($)</label>
+                                <div className="flex items-center gap-1">
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    value={item.descuentoBruto}
+                                    onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
+                                    placeholder="0"
+                                    className="h-8 text-sm flex-1"
+                                  />
+                                  <span className="text-xs text-muted-foreground font-semibold">$</span>
+                                </div>
+                              </div>
+                              <div className="flex justify-between pt-1 border-t text-xs">
+                                <span className="text-muted-foreground">Total descuento:</span>
+                                <span className="font-semibold text-orange-600">{formatCurrency(descuentoNeto)}</span>
                               </div>
                             </div>
                           </div>

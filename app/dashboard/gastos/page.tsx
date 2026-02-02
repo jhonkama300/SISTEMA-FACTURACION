@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect, useRef } from "react"
+import React, { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -37,20 +37,13 @@ import {
   Search, 
   Calendar, 
   DollarSign, 
-  Tag, 
-  Building2, 
   Loader2,
-  FileText,
   Edit,
   Trash2,
   Eye,
-  Upload,
-  X,
   CheckCircle2,
   Clock,
   AlertCircle,
-  Users,
-  ImageIcon
 } from "lucide-react"
 import { 
   collection, 
@@ -75,7 +68,6 @@ interface HistorialPago {
   monto: number
   usuario: string
   nota?: string
-  soportes?: string[]
 }
 
 interface Gasto {
@@ -89,7 +81,6 @@ interface Gasto {
   estadoPago: "Pendiente" | "Parcial" | "Pagado"
   montoPagado: number
   saldoPendiente: number
-  soportes: string[]
   historialPagos: HistorialPago[]
   createdBy: string
   createdAt: Date
@@ -107,11 +98,32 @@ const CATEGORIAS_GASTOS = [
   "Otros"
 ]
 
+// Helper function to get current date in Bogotá timezone (UTC-5)
+function getBogotaDate(): Date {
+  const now = new Date()
+  // Get the UTC time and subtract 5 hours for Bogotá timezone
+  const bogotaOffset = -5 * 60 // -5 hours in minutes
+  const utcTime = now.getTime() + (now.getTimezoneOffset() * 60000)
+  return new Date(utcTime + (bogotaOffset * 60000))
+}
+
+// Helper function to get current date string in YYYY-MM-DD format for Bogotá
+function getBogotaDateString(): string {
+  const bogotaDate = getBogotaDate()
+  return bogotaDate.toISOString().split('T')[0]
+}
+
+// Helper function to create a Date object from a date string using Bogotá timezone
+function parseDateAsBogota(dateString: string): Date {
+  // Parse the date string and set it to noon Bogotá time to avoid timezone issues
+  const [year, month, day] = dateString.split('-').map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day, 17, 0, 0)) // 17:00 UTC = 12:00 Bogotá
+  return date
+}
+
 export default function GastosPage() {
   const { user } = useAuth()
   const { toast } = useToast()
-  const fileInputRef = useRef<HTMLInputElement>(null)
-  const abonoFileInputRef = useRef<HTMLInputElement>(null)
 
   const [gastos, setGastos] = useState<Gasto[]>([])
   const [proveedores, setProveedores] = useState<{id: string, nombre: string}[]>([])
@@ -129,19 +141,18 @@ export default function GastosPage() {
   const [gastoToDelete, setGastoToDelete] = useState<Gasto | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [soportesPreviews, setSoportesPreviews] = useState<string[]>([])
   const [abonoData, setAbonoData] = useState({
     monto: 0,
     nota: "",
-    soportes: [] as string[]
   })
   const [formData, setFormData] = useState({
     nombre: "",
     descripcion: "",
     categoria: "",
-    fecha: new Date().toISOString().split('T')[0],
+    fecha: getBogotaDateString(),
     valor: 0,
     proveedor: "",
+    proveedorId: "",
     estadoPago: "Pendiente" as const,
     montoPagado: 0,
   })
@@ -243,28 +254,28 @@ export default function GastosPage() {
       
       // Create initial payment history if there's a payment
       const historialPagos = formData.montoPagado > 0 ? [{
-        fecha: Timestamp.now(),
+        fecha: Timestamp.fromDate(getBogotaDate()),
         monto: formData.montoPagado,
         usuario: user.nombre,
         nota: "Pago inicial"
       }] : []
 
       const proveedorNombre = formData.proveedor || "Sin proveedor"
-
+  
       await addDoc(collection(db, "gastos"), {
         nombre: formData.nombre,
         descripcion: formData.descripcion,
         categoria: formData.categoria,
-        fecha: Timestamp.fromDate(new Date(formData.fecha)),
+        fecha: Timestamp.fromDate(parseDateAsBogota(formData.fecha)),
         valor: formData.valor,
         proveedor: proveedorNombre,
+        proveedorId: formData.proveedorId || null,
         estadoPago: estadoPago,
         montoPagado: formData.montoPagado,
         saldoPendiente: saldoPendiente,
-        soportes: soportesPreviews,
         historialPagos: historialPagos,
         createdBy: user.nombre,
-        createdAt: Timestamp.now(),
+        createdAt: Timestamp.fromDate(getBogotaDate()),
       })
 
       // Update provider debt if provider is selected
@@ -323,9 +334,8 @@ export default function GastosPage() {
         nombre: formData.nombre,
         descripcion: formData.descripcion,
         categoria: formData.categoria,
-        fecha: Timestamp.fromDate(new Date(formData.fecha)),
+        fecha: Timestamp.fromDate(parseDateAsBogota(formData.fecha)),
         proveedor: formData.proveedor || "Sin proveedor",
-        soportes: soportesPreviews,
       })
 
       toast({
@@ -380,49 +390,6 @@ export default function GastosPage() {
     }
   }
 
-  const handleAbonoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (!files || !selectedGasto) return
-
-    const newSoportes: string[] = []
-    
-    Array.from(files).forEach((file) => {
-      try {
-        // Validate file is an image
-        if (!file.type.startsWith('image/')) {
-          toast({
-            title: "Error",
-            description: "Solo se permiten archivos de imagen",
-            variant: "destructive",
-          })
-          return
-        }
-
-        // Create object URL for preview (lightweight, not stored in Firebase)
-        const objectUrl = URL.createObjectURL(file)
-        newSoportes.push(objectUrl)
-      } catch (error) {
-        console.error("Error uploading abono file:", error)
-        toast({
-          title: "Error",
-          description: "No se pudo cargar el archivo",
-          variant: "destructive",
-        })
-      }
-    })
-    
-    if (newSoportes.length > 0) {
-      setAbonoData({ ...abonoData, soportes: [...abonoData.soportes, ...newSoportes] })
-    }
-  }
-
-  const handleRemoveAbonoSoporte = (index: number) => {
-    setAbonoData(prevData => ({
-      ...prevData,
-      soportes: prevData.soportes.filter((_, i) => i !== index)
-    }))
-  }
-
   const handleAbono = async () => {
     if (!selectedGasto || !user || abonoData.monto <= 0 || abonoData.monto > selectedGasto.saldoPendiente) {
       toast({
@@ -458,11 +425,10 @@ export default function GastosPage() {
         historialPagos: [
           ...(selectedGasto.historialPagos || []),
           {
-            fecha: Timestamp.now(),
+            fecha: Timestamp.fromDate(getBogotaDate()),
             monto: abonoData.monto,
             usuario: user.nombre,
             nota: abonoData.nota,
-            soportes: abonoData.soportes
           }
         ]
       })
@@ -492,7 +458,7 @@ export default function GastosPage() {
       })
 
       setIsAbonoOpen(false)
-      setAbonoData({ monto: 0, nota: "", soportes: [] })
+      setAbonoData({ monto: 0, nota: "" })
       resetForm()
     } catch (error) {
       console.error("Error creating abono:", error)
@@ -551,13 +517,12 @@ export default function GastosPage() {
       nombre: "",
       descripcion: "",
       categoria: "",
-      fecha: new Date().toISOString().split('T')[0],
+      fecha: getBogotaDateString(),
       valor: 0,
       proveedor: "",
       estadoPago: "Pendiente" as const,
       montoPagado: 0,
     })
-    setSoportesPreviews([])
   }
 
   const openViewDialog = (gasto: Gasto) => {
@@ -578,46 +543,6 @@ export default function GastosPage() {
       montoPagado: gasto.montoPagado,
     })
     setIsEditOpen(true)
-  }
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (!files) return
-
-    const newPreviews: string[] = []
-    
-    Array.from(files).forEach((file) => {
-      try {
-        // Validate file is an image
-        if (!file.type.startsWith('image/')) {
-          toast({
-            title: "Error",
-            description: "Solo se permiten archivos de imagen",
-            variant: "destructive",
-          })
-          return
-        }
-
-        // Create object URL for preview (lightweight, not stored in Firebase)
-        const objectUrl = URL.createObjectURL(file)
-        newPreviews.push(objectUrl)
-      } catch (error) {
-        console.error("Error uploading file:", error)
-        toast({
-          title: "Error",
-          description: "No se pudo cargar el archivo",
-          variant: "destructive",
-        })
-      }
-    })
-
-    if (newPreviews.length > 0) {
-      setSoportesPreviews([...soportesPreviews, ...newPreviews])
-    }
-  }
-
-  const removeSoporte = (index: number) => {
-    setSoportesPreviews(prevPreviews => prevPreviews.filter((_, i) => i !== index))
   }
 
   return (
@@ -788,112 +713,181 @@ export default function GastosPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow className="bg-muted/50 hover:bg-muted/50">
-                          <TableHead className="font-semibold">Nombre</TableHead>
-                          <TableHead className="font-semibold">Categoría</TableHead>
-                          <TableHead className="font-semibold">Proveedor</TableHead>
-                          <TableHead className="font-semibold">Fecha</TableHead>
-                          <TableHead className="text-right font-semibold">Valor Total</TableHead>
-                          <TableHead className="text-right font-semibold">Pagado</TableHead>
-                          <TableHead className="text-right font-semibold">Pendiente</TableHead>
-                          <TableHead className="font-semibold">Estado</TableHead>
-                          <TableHead className="text-right font-semibold">Acciones</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {gastosFiltrados.map((gasto) => (
-                          <TableRow key={gasto.id} className="hover:bg-muted/30 transition-colors">
-                            <TableCell className="py-4">
-                              <div>
-                                <div className="font-semibold text-foreground">{gasto.nombre}</div>
-                                {gasto.descripcion && (
-                                  <div className="text-xs text-muted-foreground truncate max-w-[250px] mt-0.5">
-                                    {gasto.descripcion}
-                                  </div>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant="outline" className="font-medium">
-                                {gasto.categoria}
-                              </Badge>
-                            </TableCell>
-                            <TableCell>
-                              <span className="text-sm font-medium">{gasto.proveedor || "-"}</span>
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center gap-1.5 text-sm">
-                                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                                {gasto.fecha.toLocaleDateString('es-CO')}
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <span className="font-bold text-foreground">
-                                {formatCurrency(gasto.valor)}
-                              </span>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <span className="font-semibold text-green-600">
-                                {formatCurrency(gasto.montoPagado)}
-                              </span>
-                            </TableCell>
-                            <TableCell className="text-right">
-                              <span className="font-semibold text-destructive">
-                                {formatCurrency(gasto.saldoPendiente)}
-                              </span>
-                            </TableCell>
-                            <TableCell>{getEstadoBadge(gasto.estadoPago)}</TableCell>
-                            <TableCell>
-                              <div className="flex items-center justify-end gap-2">
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => openViewDialog(gasto)}
-                                  title="Ver detalles"
-                                >
-                                  <Eye className="h-4 w-4" />
-                                </Button>
-                                {gasto.saldoPendiente > 0 && (
+                  <>
+                    {/* Vista móvil: Cards */}
+                    <div className="lg:hidden space-y-3 p-4">
+                      {gastosFiltrados.map((gasto) => (
+                        <div 
+                          key={gasto.id} 
+                          className="border rounded-lg p-4 space-y-3 cursor-pointer hover:bg-muted/30 transition-colors"
+                          onClick={() => openViewDialog(gasto)}
+                        >
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <p className="font-semibold">{gasto.nombre}</p>
+                              {gasto.descripcion && (
+                                <p className="text-xs text-muted-foreground line-clamp-1">{gasto.descripcion}</p>
+                              )}
+                            </div>
+                            {getEstadoBadge(gasto.estadoPago)}
+                          </div>
+                          
+                          <div className="flex items-center gap-3 text-sm">
+                            <Badge variant="outline">{gasto.categoria}</Badge>
+                            <span className="text-muted-foreground">
+                              {gasto.fecha.toLocaleDateString('es-CO')}
+                            </span>
+                          </div>
+                          
+                          <div className="flex items-center justify-between pt-3 border-t">
+                            <div className="text-sm">
+                              <span className="text-muted-foreground">Pagado: </span>
+                              <span className="text-green-600 font-medium">{formatCurrency(gasto.montoPagado)}</span>
+                            </div>
+                            <div className="text-right">
+                              <p className="font-bold">{formatCurrency(gasto.valor)}</p>
+                              {gasto.saldoPendiente > 0 && (
+                                <p className="text-xs text-destructive">Pend: {formatCurrency(gasto.saldoPendiente)}</p>
+                              )}
+                            </div>
+                          </div>
+                          
+                          <div className="flex items-center justify-end gap-2 pt-2" onClick={(e) => e.stopPropagation()}>
+                            {gasto.saldoPendiente > 0 && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setSelectedGasto(gasto)
+                                  setIsAbonoOpen(true)
+                                }}
+                                className="text-green-600"
+                              >
+                                <DollarSign className="h-4 w-4 mr-1" />
+                                Abonar
+                              </Button>
+                            )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => openEditDialog(gasto)}
+                            >
+                              <Edit className="h-4 w-4 mr-1" />
+                              Editar
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    
+                    {/* Vista desktop: Tabla */}
+                    <div className="hidden lg:block overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-muted/50 hover:bg-muted/50">
+                            <TableHead className="font-semibold">Nombre</TableHead>
+                            <TableHead className="font-semibold">Categoría</TableHead>
+                            <TableHead className="font-semibold">Proveedor</TableHead>
+                            <TableHead className="font-semibold">Fecha</TableHead>
+                            <TableHead className="text-right font-semibold">Valor Total</TableHead>
+                            <TableHead className="text-right font-semibold">Pagado</TableHead>
+                            <TableHead className="text-right font-semibold">Pendiente</TableHead>
+                            <TableHead className="font-semibold">Estado</TableHead>
+                            <TableHead className="text-right font-semibold">Acciones</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {gastosFiltrados.map((gasto) => (
+                            <TableRow key={gasto.id} className="hover:bg-muted/30 transition-colors">
+                              <TableCell className="py-4">
+                                <div>
+                                  <div className="font-semibold text-foreground">{gasto.nombre}</div>
+                                  {gasto.descripcion && (
+                                    <div className="text-xs text-muted-foreground truncate max-w-[250px] mt-0.5">
+                                      {gasto.descripcion}
+                                    </div>
+                                  )}
+                                </div>
+                              </TableCell>
+                              <TableCell>
+                                <Badge variant="outline" className="font-medium">
+                                  {gasto.categoria}
+                                </Badge>
+                              </TableCell>
+                              <TableCell>
+                                <span className="text-sm font-medium">{gasto.proveedor || "-"}</span>
+                              </TableCell>
+                              <TableCell>
+                                <div className="flex items-center gap-1.5 text-sm">
+                                  <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                                  {gasto.fecha.toLocaleDateString('es-CO')}
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <span className="font-bold text-foreground">
+                                  {formatCurrency(gasto.valor)}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <span className="font-semibold text-green-600">
+                                  {formatCurrency(gasto.montoPagado)}
+                                </span>
+                              </TableCell>
+                              <TableCell className="text-right">
+                                <span className="font-semibold text-destructive">
+                                  {formatCurrency(gasto.saldoPendiente)}
+                                </span>
+                              </TableCell>
+                              <TableCell>{getEstadoBadge(gasto.estadoPago)}</TableCell>
+                              <TableCell>
+                                <div className="flex items-center justify-end gap-2">
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    onClick={() => {
-                                      setSelectedGasto(gasto)
-                                      setIsAbonoOpen(true)
-                                    }}
-                                    className="text-green-600 hover:text-green-700"
-                                    title="Abonar"
+                                    onClick={() => openViewDialog(gasto)}
+                                    title="Ver detalles"
                                   >
-                                    <DollarSign className="h-4 w-4" />
+                                    <Eye className="h-4 w-4" />
                                   </Button>
-                                )}
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => openEditDialog(gasto)}
-                                  title="Editar"
-                                >
-                                  <Edit className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  onClick={() => handleDeleteGasto(gasto)}
-                                  className="text-destructive hover:text-destructive"
-                                  title="Eliminar"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
+                                  {gasto.saldoPendiente > 0 && (
+                                    <Button
+                                      variant="ghost"
+                                      size="icon"
+                                      onClick={() => {
+                                        setSelectedGasto(gasto)
+                                        setIsAbonoOpen(true)
+                                      }}
+                                      className="text-green-600 hover:text-green-700"
+                                      title="Abonar"
+                                    >
+                                      <DollarSign className="h-4 w-4" />
+                                    </Button>
+                                  )}
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => openEditDialog(gasto)}
+                                    title="Editar"
+                                  >
+                                    <Edit className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={() => handleDeleteGasto(gasto)}
+                                    className="text-destructive hover:text-destructive"
+                                    title="Eliminar"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </>
                 )}
               </CardContent>
             </Card>
@@ -1029,52 +1023,6 @@ export default function GastosPage() {
                   Saldo pendiente: {formatCurrency(formData.valor - formData.montoPagado)}
                 </p>
               </div>
-
-              <div className="space-y-2">
-                <Label>Soportes (PDF, imágenes)</Label>
-                <div className="flex gap-2">
-                  <Input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileUpload}
-                    accept="image/*,.pdf"
-                    multiple
-                    className="hidden"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full"
-                  >
-                    <Upload className="h-4 w-4 mr-2" />
-                    Subir Archivos
-                  </Button>
-                </div>
-
-                {soportesPreviews.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2 mt-2">
-                    {soportesPreviews.map((preview, index) => (
-                      <div key={index} className="relative group">
-                        <img
-                          src={preview || "/placeholder.svg"}
-                          alt={`Soporte ${index + 1}`}
-                          className="w-full h-24 object-cover rounded border"
-                        />
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="icon"
-                          className="absolute top-1 right-1 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-                          onClick={() => removeSoporte(index)}
-                        >
-                          <X className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             </div>
 
             <DialogFooter>
@@ -1151,16 +1099,23 @@ export default function GastosPage() {
               <div className="space-y-2">
                 <Label htmlFor="edit-proveedor">Proveedor</Label>
                 <Select
-                  value={formData.proveedor}
-                  onValueChange={(value) => setFormData({ ...formData, proveedor: value })}
+                  value={formData.proveedorId}
+                  onValueChange={(value) => {
+                    const selectedProv = proveedores.find(p => p.id === value)
+                    setFormData({ 
+                      ...formData, 
+                      proveedorId: value,
+                      proveedor: selectedProv?.nombre || "Sin proveedor"
+                    })
+                  }}
                 >
                   <SelectTrigger className="bg-transparent">
                     <SelectValue placeholder="Seleccionar proveedor" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="Sin proveedor">Sin proveedor</SelectItem>
+                    <SelectItem value="none">Sin proveedor</SelectItem>
                     {proveedores.map((proveedor) => (
-                      <SelectItem key={proveedor.id} value={proveedor.nombre}>
+                      <SelectItem key={proveedor.id} value={proveedor.id}>
                         {proveedor.nombre}
                       </SelectItem>
                     ))}
@@ -1188,52 +1143,6 @@ export default function GastosPage() {
                     <p className="text-sm font-semibold">{formatCurrency(selectedGasto?.saldoPendiente || 0)}</p>
                   </div>
                 </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Soportes (PDF, imágenes)</Label>
-                <div className="flex gap-2">
-                  <Input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileUpload}
-                    accept="image/*,.pdf"
-                    multiple
-                    className="hidden"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="w-full"
-                  >
-                    <Upload className="h-4 w-4 mr-2" />
-                    Subir Archivos
-                  </Button>
-                </div>
-
-                {soportesPreviews.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2 mt-2">
-                    {soportesPreviews.map((preview, index) => (
-                      <div key={index} className="relative group">
-                        <img
-                          src={preview || "/placeholder.svg"}
-                          alt={`Soporte ${index + 1}`}
-                          className="w-full h-24 object-cover rounded border"
-                        />
-                        <Button
-                          type="button"
-                          variant="destructive"
-                          size="icon"
-                          className="absolute top-1 right-1 h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity"
-                          onClick={() => removeSoporte(index)}
-                        >
-                          <X className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             </div>
 
@@ -1318,23 +1227,6 @@ export default function GastosPage() {
                   </div>
                 </div>
 
-                {selectedGasto.soportes && selectedGasto.soportes.length > 0 && (
-                  <div>
-                    <Label className="text-muted-foreground">Soportes</Label>
-                    <div className="grid grid-cols-3 gap-2 mt-2">
-                      {selectedGasto.soportes.map((soporte, index) => (
-                        <img
-                          key={index}
-                          src={soporte || "/placeholder.svg"}
-                          alt={`Soporte ${index + 1}`}
-                          className="w-full h-24 object-cover rounded border cursor-pointer hover:opacity-80 transition-opacity"
-                          onClick={() => window.open(soporte, '_blank')}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
                 {selectedGasto.historialPagos && selectedGasto.historialPagos.length > 0 && (
                   <div className="border-t pt-4">
                     <Label className="text-muted-foreground mb-3 block">Historial de Pagos</Label>
@@ -1361,27 +1253,6 @@ export default function GastosPage() {
                               )}
                             </div>
                           </div>
-                          {pago.soportes && pago.soportes.length > 0 && (
-                            <div className="mt-3 pt-3 border-t border-border/30">
-                              <Label className="text-xs text-muted-foreground mb-2 block">Soportes adjuntos:</Label>
-                              <div className="grid grid-cols-3 gap-2">
-                                {pago.soportes.map((soporte, idx) => (
-                                  <div
-                                    key={idx}
-                                    className="relative group"
-                                  >
-                                    <img
-                                      src={soporte || "/placeholder.svg"}
-                                      alt={`Soporte ${idx + 1}`}
-                                      className="w-full h-20 object-cover rounded border border-border hover:opacity-80 transition-opacity cursor-pointer"
-                                      onClick={() => window.open(soporte, '_blank')}
-                                    />
-                                    <p className="text-xs text-center mt-1 text-muted-foreground">Imagen {idx + 1}</p>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
                         </div>
                       ))}
                     </div>
@@ -1457,60 +1328,11 @@ export default function GastosPage() {
                     rows={3}
                   />
                 </div>
-
-                <div className="space-y-2">
-                  <Label>Soportes del Abono (opcional)</Label>
-                  <div className="flex gap-2">
-                    <input
-                      ref={abonoFileInputRef}
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={handleAbonoFileUpload}
-                      className="hidden"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => abonoFileInputRef.current?.click()}
-                      className="w-full bg-transparent"
-                    >
-                      <Upload className="h-4 w-4 mr-2" />
-                      Adjuntar Archivo
-                    </Button>
-                  </div>
-                  {abonoData.soportes.length > 0 && (
-                    <div className="space-y-2">
-                      {abonoData.soportes.map((soporte, index) => (
-                        <div key={index} className="flex items-center justify-between bg-muted/50 p-2 rounded-md">
-                          <div className="flex items-center gap-2">
-                            <img
-                              src={soporte || "/placeholder.svg"}
-                              alt={`Preview ${index + 1}`}
-                              className="h-10 w-10 object-cover rounded border"
-                            />
-                            <span className="text-sm truncate max-w-[150px]">Imagen {index + 1}</span>
-                          </div>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleRemoveAbonoSoporte(index)}
-                            className="h-7 w-7 bg-transparent"
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </div>
             )}
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => { setIsAbonoOpen(false); setAbonoData({ monto: 0, nota: "", soportes: [] }); }} className="bg-transparent">
+              <Button variant="outline" onClick={() => { setIsAbonoOpen(false); setAbonoData({ monto: 0, nota: "" }) }}>
                 Cancelar
               </Button>
               <Button onClick={handleAbono} disabled={saving}>
@@ -1521,23 +1343,38 @@ export default function GastosPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Create Confirmation Dialog */}
-        <Dialog open={isCreateConfirmOpen} onOpenChange={setIsCreateConfirmOpen}>
-          <DialogContent className="max-w-md">
+        {/* Delete Confirmation */}
+        <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
+          <DialogContent>
             <DialogHeader>
-              <DialogTitle>Confirmar Registro de Gasto</DialogTitle>
+              <DialogTitle>Confirmar Eliminación</DialogTitle>
               <DialogDescription>
-                ¿Estás seguro de que deseas registrar este gasto?
+                ¿Estás seguro de que deseas eliminar este gasto? Esta acción no se puede deshacer.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-2 py-4">
-              <p className="text-sm"><strong>Nombre:</strong> {formData.nombre}</p>
-              <p className="text-sm"><strong>Valor:</strong> {formatCurrency(formData.valor)}</p>
-              <p className="text-sm"><strong>Categoría:</strong> {formData.categoria}</p>
-              {formData.proveedor && <p className="text-sm"><strong>Proveedor:</strong> {formData.proveedor}</p>}
-            </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsCreateConfirmOpen(false)} className="bg-transparent">
+              <Button variant="outline" onClick={() => setIsDeleteOpen(false)}>
+                Cancelar
+              </Button>
+              <Button variant="destructive" onClick={confirmDeleteGasto} disabled={saving}>
+                {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Eliminar
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Create Confirmation */}
+        <Dialog open={isCreateConfirmOpen} onOpenChange={setIsCreateConfirmOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Confirmar Registro</DialogTitle>
+              <DialogDescription>
+                ¿Deseas registrar este gasto?
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsCreateConfirmOpen(false)}>
                 Cancelar
               </Button>
               <Button onClick={confirmCreateGasto} disabled={saving}>
@@ -1548,50 +1385,22 @@ export default function GastosPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Edit Confirmation Dialog */}
+        {/* Edit Confirmation */}
         <Dialog open={isEditConfirmOpen} onOpenChange={setIsEditConfirmOpen}>
-          <DialogContent className="max-w-md">
+          <DialogContent>
             <DialogHeader>
               <DialogTitle>Confirmar Actualización</DialogTitle>
               <DialogDescription>
-                ¿Estás seguro de que deseas actualizar este gasto?
+                ¿Deseas actualizar este gasto?
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsEditConfirmOpen(false)} className="bg-transparent">
+              <Button variant="outline" onClick={() => setIsEditConfirmOpen(false)}>
                 Cancelar
               </Button>
               <Button onClick={confirmUpdateGasto} disabled={saving}>
                 {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Confirmar
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-
-        {/* Delete Confirmation Dialog */}
-        <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Confirmar Eliminación</DialogTitle>
-              <DialogDescription>
-                ¿Estás seguro de que deseas eliminar este gasto?
-              </DialogDescription>
-            </DialogHeader>
-            {gastoToDelete && (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4">
-                <p className="font-semibold text-destructive">{gastoToDelete.nombre}</p>
-                <p className="text-sm text-muted-foreground mt-1">Valor: {formatCurrency(gastoToDelete.valor)}</p>
-                <p className="text-xs text-muted-foreground mt-2">Esta acción no se puede deshacer.</p>
-              </div>
-            )}
-            <DialogFooter>
-              <Button variant="outline" onClick={() => { setIsDeleteOpen(false); setGastoToDelete(null); }} className="bg-transparent">
-                Cancelar
-              </Button>
-              <Button variant="destructive" onClick={confirmDeleteGasto} disabled={saving}>
-                {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                Eliminar
               </Button>
             </DialogFooter>
           </DialogContent>

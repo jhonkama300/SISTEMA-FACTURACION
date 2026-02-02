@@ -492,8 +492,75 @@ export default function ClientesPage() {
             )}
           </div>
 
-          {/* Table */}
-          <div className="rounded-md border">
+          {/* Vista móvil: Cards */}
+          <div className="lg:hidden space-y-3">
+            {loading ? (
+              <div className="text-center py-8 text-muted-foreground">Cargando clientes...</div>
+            ) : paginatedClientes.length === 0 ? (
+              <div className="text-center py-8 text-muted-foreground">No se encontraron clientes</div>
+            ) : (
+              paginatedClientes.map((cliente) => (
+                <div key={cliente.id} className="border rounded-lg p-4 space-y-3">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="font-semibold">{cliente.nombre}</p>
+                      <p className="text-xs text-muted-foreground">{cliente.codigo}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={cliente.estado === "activo" ? "default" : "secondary"}>
+                        {cliente.estado}
+                      </Badge>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" className="h-8 w-8 p-0">
+                            <MoreHorizontal className="h-4 w-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => openEditDialog(cliente)}>
+                            <Edit className="mr-2 h-4 w-4" />
+                            Editar
+                          </DropdownMenuItem>
+                          {isAdmin && (
+                            <DropdownMenuItem 
+                              onClick={() => openDeleteDialog(cliente)}
+                              className="text-destructive"
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              Eliminar
+                            </DropdownMenuItem>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  </div>
+                  
+                  <div className="flex items-center gap-2 text-sm">
+                    <Store className="h-4 w-4 text-muted-foreground" />
+                    <span>{cliente.negocio}</span>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-2 text-sm">
+                    <div className="flex items-center gap-1 text-muted-foreground">
+                      <MapPin className="h-3 w-3" />
+                      <span className="truncate">{cliente.poblacion}</span>
+                    </div>
+                    <div className="flex items-center gap-1 text-muted-foreground">
+                      <Phone className="h-3 w-3" />
+                      <span>{cliente.telefono || "-"}</span>
+                    </div>
+                  </div>
+                  
+                  <div className="pt-2 border-t text-xs text-muted-foreground">
+                    Vendedor: {cliente.vendedor}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          
+          {/* Vista desktop: Tabla */}
+          <div className="hidden lg:block rounded-md border">
             <Table>
               <TableHeader>
                 <TableRow>

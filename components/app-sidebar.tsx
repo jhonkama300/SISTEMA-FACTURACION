@@ -40,16 +40,20 @@ import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
 
 const navItems = [
+  // Operación
   { href: "/dashboard", label: "Panel Principal", icon: Home },
   { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart, adminOnly: true, vendedorOnly: true },
+  { href: "/dashboard/facturacion", label: "Facturación", icon: FileText, adminOnly: true },
   { href: "/dashboard/entregas", label: "Entregas", icon: Truck, adminOnly: true, distributorOnly: true },
-  { href: "/dashboard/compras", label: "Compras", icon: Package, adminOnly: true, },
-  { href: "/dashboard/gastos", label: "Gastos", icon: Receipt, adminOnly: true, },
-  { href: "/dashboard/facturacion", label: "Facturación", icon: FileText, adminOnly: true, },
+  { href: "/dashboard/compras", label: "Compras", icon: Package, adminOnly: true },
+  { href: "/dashboard/gastos", label: "Gastos", icon: Receipt, adminOnly: true },
   { href: "/dashboard/inventario", label: "Inventario", icon: Package, adminOnly: true, vendedorOnly: true },
+  // Gestión
   { href: "/dashboard/clientes", label: "Clientes", icon: Users },
-  { href: "/dashboard/proveedores-categorias", label: "Proveedores y Categorías", icon: FolderTree , adminOnly: true },
+  { href: "/dashboard/proveedores-categorias", label: "Proveedores", icon: FolderTree, adminOnly: true },
+  // Control
   { href: "/dashboard/reportes", label: "Reportes", icon: BarChart3, adminOnly: true },
+  // Admin
   { href: "/dashboard/usuarios", label: "Usuarios", icon: Users, adminOnly: true },
   { href: "/dashboard/configuracion", label: "Configuración", icon: Settings, adminOnly: true },
 ]

@@ -613,7 +613,7 @@ export default function ComprasPage() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="p-0">
+          <CardContent className="p-0 md:p-6">
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <div className="flex flex-col items-center gap-4">
@@ -622,87 +622,151 @@ export default function ComprasPage() {
                 </div>
               </div>
             ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="font-semibold">Número</TableHead>
-                    <TableHead className="font-semibold">Proveedor</TableHead>
-                    <TableHead className="font-semibold">Fecha</TableHead>
-                    <TableHead className="font-semibold">Items</TableHead>
-                    <TableHead className="font-semibold">Total</TableHead>
-                    <TableHead className="font-semibold">Estado</TableHead>
-                    <TableHead className="font-semibold text-right">Acciones</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+              <>
+                {/* Vista móvil: Cards */}
+                <div className="lg:hidden space-y-3 p-4">
                   {filteredCompras.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
-                        No se encontraron compras
-                      </TableCell>
-                    </TableRow>
+                    <div className="text-center py-12 text-muted-foreground">
+                      No se encontraron compras
+                    </div>
                   ) : (
                     filteredCompras.map((compra) => (
-                      <TableRow key={compra.id} className="hover:bg-muted/30 transition-colors">
-                        <TableCell className="font-mono text-sm font-medium">{compra.numeroCompra}</TableCell>
-                        <TableCell>
-                          <div className="flex flex-col">
-                            <span className="font-medium text-sm">{compra.proveedorNombre}</span>
-                            <span className="text-xs text-muted-foreground">{compra.proveedorEmpresa}</span>
+                      <div 
+                        key={compra.id} 
+                        className="border rounded-lg p-4 space-y-3 cursor-pointer hover:bg-muted/30 transition-colors"
+                        onClick={() => {
+                          setSelectedCompra(compra)
+                          setDetailDialogOpen(true)
+                        }}
+                      >
+                        <div className="flex items-start justify-between">
+                          <div>
+                            <p className="font-semibold">{compra.proveedorNombre}</p>
+                            <p className="text-xs text-muted-foreground">{compra.proveedorEmpresa}</p>
                           </div>
-                        </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {compra.fecha.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-col gap-0.5">
-                            <Badge variant="outline" className="font-normal w-fit">{compra.items.length} items</Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {compra.items.reduce((sum, item) => sum + item.cantidad, 0)} unidades
-                            </span>
-                          </div>
-                        </TableCell>
-                        <TableCell className="font-semibold">${compra.total.toLocaleString()}</TableCell>
-                        <TableCell>
                           {compra.estado === "Recibida" && (
-                            <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800">
-                              <CheckCircle2 className="h-3 w-3 mr-1" />
+                            <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
                               Recibida
                             </Badge>
                           )}
                           {compra.estado === "Aprobada" && (
-                            <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200 border-blue-200 dark:border-blue-800">
-                              <CheckCircle2 className="h-3 w-3 mr-1" />
+                            <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200">
                               Aprobada
                             </Badge>
                           )}
                           {compra.estado === "Pendiente" && (
-                            <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 border-amber-200 dark:border-amber-800">
-                              <Package className="h-3 w-3 mr-1" />
+                            <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200">
                               Pendiente
                             </Badge>
                           )}
                           {compra.estado === "Rechazada" && (
-                            <Badge className="bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200 border-red-200 dark:border-red-800">
-                              <XCircle className="h-3 w-3 mr-1" />
+                            <Badge className="bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200">
                               Rechazada
                             </Badge>
                           )}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center justify-end gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => {
-                                setSelectedCompra(compra)
-                                setDetailDialogOpen(true)
-                              }}
-                              className="h-8 gap-1"
-                            >
-                              <Eye className="h-4 w-4" />
-                              <span className="hidden sm:inline">Ver</span>
-                            </Button>
+                        </div>
+                        
+                        <div className="flex items-center gap-4 text-sm">
+                          <span className="font-mono text-muted-foreground">{compra.numeroCompra}</span>
+                          <span className="text-muted-foreground">
+                            {compra.fecha.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+                          </span>
+                        </div>
+                        
+                        <div className="flex items-center justify-between pt-3 border-t">
+                          <div className="text-sm text-muted-foreground">
+                            {compra.items.length} items | {compra.items.reduce((sum, item) => sum + item.cantidad, 0)} unidades
+                          </div>
+                          <p className="font-bold">${compra.total.toLocaleString()}</p>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                
+                {/* Vista desktop: Tabla */}
+                <div className="hidden lg:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="font-semibold">Número</TableHead>
+                        <TableHead className="font-semibold">Proveedor</TableHead>
+                        <TableHead className="font-semibold">Fecha</TableHead>
+                        <TableHead className="font-semibold">Items</TableHead>
+                        <TableHead className="font-semibold">Total</TableHead>
+                        <TableHead className="font-semibold">Estado</TableHead>
+                        <TableHead className="font-semibold text-right">Acciones</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredCompras.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
+                            No se encontraron compras
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        filteredCompras.map((compra) => (
+                          <TableRow key={compra.id} className="hover:bg-muted/30 transition-colors">
+                            <TableCell className="font-mono text-sm font-medium">{compra.numeroCompra}</TableCell>
+                            <TableCell>
+                              <div className="flex flex-col">
+                                <span className="font-medium text-sm">{compra.proveedorNombre}</span>
+                                <span className="text-xs text-muted-foreground">{compra.proveedorEmpresa}</span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="text-sm text-muted-foreground">
+                              {compra.fecha.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-col gap-0.5">
+                                <Badge variant="outline" className="font-normal w-fit">{compra.items.length} items</Badge>
+                                <span className="text-xs text-muted-foreground">
+                                  {compra.items.reduce((sum, item) => sum + item.cantidad, 0)} unidades
+                                </span>
+                              </div>
+                            </TableCell>
+                            <TableCell className="font-semibold">${compra.total.toLocaleString()}</TableCell>
+                            <TableCell>
+                              {compra.estado === "Recibida" && (
+                                <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800">
+                                  <CheckCircle2 className="h-3 w-3 mr-1" />
+                                  Recibida
+                                </Badge>
+                              )}
+                              {compra.estado === "Aprobada" && (
+                                <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200 border-blue-200 dark:border-blue-800">
+                                  <CheckCircle2 className="h-3 w-3 mr-1" />
+                                  Aprobada
+                                </Badge>
+                              )}
+                              {compra.estado === "Pendiente" && (
+                                <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200 border-amber-200 dark:border-amber-800">
+                                  <Package className="h-3 w-3 mr-1" />
+                                  Pendiente
+                                </Badge>
+                              )}
+                              {compra.estado === "Rechazada" && (
+                                <Badge className="bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200 border-red-200 dark:border-red-800">
+                                  <XCircle className="h-3 w-3 mr-1" />
+                                  Rechazada
+                                </Badge>
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center justify-end gap-1">
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setSelectedCompra(compra)
+                                    setDetailDialogOpen(true)
+                                  }}
+                                  className="h-8 gap-1"
+                                >
+                                  <Eye className="h-4 w-4" />
+                                  <span className="hidden sm:inline">Ver</span>
+                                </Button>
                             
                             {compra.estado === "Pendiente" && user?.rol === "Administrador" && (
                               <>
@@ -748,6 +812,8 @@ export default function ComprasPage() {
                   )}
                 </TableBody>
               </Table>
+                </div>
+              </>
             )}
           </CardContent>
         </Card>

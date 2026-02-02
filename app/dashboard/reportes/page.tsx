@@ -145,15 +145,15 @@ export default function ReportesPage() {
             {reports.map((report) => (
               <div
                 key={report.id}
-                className="flex items-center justify-between p-4 border border-border rounded-lg hover:bg-muted/50 transition-colors"
+                className="flex flex-col sm:flex-row sm:items-center justify-between p-4 gap-4 border border-border rounded-lg hover:bg-muted/50 transition-colors"
               >
-                <div className="flex items-center gap-4 flex-1">
-                  <div className="w-12 h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-                    <FileText className="h-6 w-6 text-primary" />
+                <div className="flex items-center gap-4 flex-1 min-w-0">
+                  <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
+                    <FileText className="h-5 w-5 sm:h-6 sm:w-6 text-primary" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-semibold text-foreground">{report.name}</h3>
-                    <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
+                    <h3 className="font-semibold text-foreground text-sm sm:text-base truncate">{report.name}</h3>
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-4 mt-1 text-xs sm:text-sm text-muted-foreground">
                       <span className="flex items-center gap-1">
                         <Calendar className="h-3 w-3" />
                         {report.date}
@@ -161,16 +161,16 @@ export default function ReportesPage() {
                       <Badge variant="secondary" className="text-xs">
                         {report.type}
                       </Badge>
-                      <span>{report.size}</span>
+                      <span className="hidden sm:inline">{report.size}</span>
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between sm:justify-end gap-3 pt-3 sm:pt-0 border-t sm:border-t-0">
                   {getStatusBadge(report.status)}
                   {report.status === "completed" && (
                     <Button size="sm" variant="outline">
-                      <Download className="h-4 w-4 mr-2" />
-                      Descargar
+                      <Download className="h-4 w-4 sm:mr-2" />
+                      <span className="hidden sm:inline">Descargar</span>
                     </Button>
                   )}
                 </div>

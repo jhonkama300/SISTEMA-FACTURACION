@@ -222,56 +222,97 @@ export default function EntregasPage() {
                     <p className="text-muted-foreground">No hay entregas disponibles</p>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>ID Entrega</TableHead>
-                          <TableHead>Cliente</TableHead>
-                          <TableHead>Dirección</TableHead>
-                          <TableHead>Productos</TableHead>
-                          <TableHead>Total</TableHead>
-                          <TableHead>Estado</TableHead>
-                          <TableHead>Acciones</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {filteredEntregas.map((entrega) => (
-                          <TableRow key={entrega.id} className="hover:bg-muted/50">
-                            <TableCell className="font-mono text-sm">{entrega.id.slice(0, 8)}</TableCell>
-                            <TableCell>
-                              <div>
-                                <p className="font-medium">{entrega.clienteNombre}</p>
-                                <p className="text-xs text-muted-foreground">
-                                  {entrega.clienteNegocio}
-                                </p>
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-sm">{entrega.clienteDireccion}</TableCell>
-                            <TableCell className="text-sm">
-                              {entrega.productos.length} producto{entrega.productos.length !== 1 ? "s" : ""}
-                            </TableCell>
-                            <TableCell className="font-medium">
-                              ${entrega.total.toLocaleString()}
-                            </TableCell>
-                            <TableCell>{getEstadoBadge(entrega.estado)}</TableCell>
-                            <TableCell>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setSelectedEntrega(entrega)
-                                  setShowDetailModal(true)
-                                }}
-                              >
-                                Ver Detalles
-                              </Button>
-                            </TableCell>
+                  <>
+                    {/* Vista móvil: Cards */}
+                    <div className="lg:hidden space-y-4">
+                      {filteredEntregas.map((entrega) => (
+                        <div key={entrega.id} className="border rounded-lg p-4 space-y-3">
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <p className="font-semibold">{entrega.clienteNombre}</p>
+                              <p className="text-xs text-muted-foreground">{entrega.clienteNegocio}</p>
+                            </div>
+                            {getEstadoBadge(entrega.estado)}
+                          </div>
+                          
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <MapPin className="h-4 w-4 flex-shrink-0" />
+                            <span className="line-clamp-2">{entrega.clienteDireccion}</span>
+                          </div>
+                          
+                          <div className="flex items-center justify-between pt-3 border-t">
+                            <div className="text-sm">
+                              <span className="text-muted-foreground">{entrega.productos.length} productos</span>
+                              <span className="mx-2 text-muted-foreground">|</span>
+                              <span className="font-semibold">${entrega.total.toLocaleString()}</span>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setSelectedEntrega(entrega)
+                                setShowDetailModal(true)
+                              }}
+                            >
+                              Ver
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    
+                    {/* Vista desktop: Tabla */}
+                    <div className="hidden lg:block overflow-x-auto">
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>ID Entrega</TableHead>
+                            <TableHead>Cliente</TableHead>
+                            <TableHead>Dirección</TableHead>
+                            <TableHead>Productos</TableHead>
+                            <TableHead>Total</TableHead>
+                            <TableHead>Estado</TableHead>
+                            <TableHead>Acciones</TableHead>
                           </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
+                        </TableHeader>
+                        <TableBody>
+                          {filteredEntregas.map((entrega) => (
+                            <TableRow key={entrega.id} className="hover:bg-muted/50">
+                              <TableCell className="font-mono text-sm">{entrega.id.slice(0, 8)}</TableCell>
+                              <TableCell>
+                                <div>
+                                  <p className="font-medium">{entrega.clienteNombre}</p>
+                                  <p className="text-xs text-muted-foreground">
+                                    {entrega.clienteNegocio}
+                                  </p>
+                                </div>
+                              </TableCell>
+                              <TableCell className="text-sm">{entrega.clienteDireccion}</TableCell>
+                              <TableCell className="text-sm">
+                                {entrega.productos.length} producto{entrega.productos.length !== 1 ? "s" : ""}
+                              </TableCell>
+                              <TableCell className="font-medium">
+                                ${entrega.total.toLocaleString()}
+                              </TableCell>
+                              <TableCell>{getEstadoBadge(entrega.estado)}</TableCell>
+                              <TableCell>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setSelectedEntrega(entrega)
+                                    setShowDetailModal(true)
+                                  }}
+                                >
+                                  Ver Detalles
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </>
                 )}
               </CardContent>
             </Card>

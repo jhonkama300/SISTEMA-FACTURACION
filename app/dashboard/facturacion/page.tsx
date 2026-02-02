@@ -1,7 +1,10 @@
 "use client"
 
-import { useState, useRef } from "react"
+import { useState, useRef, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { collection, getDocs, query, orderBy, onSnapshot } from "firebase/firestore"
+import { getDb } from "@/lib/firebase"
+import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -99,149 +102,10 @@ interface Factura {
   tipo: "factura" | "venta"
 }
 
-const facturasIniciales: Factura[] = [
-  {
-    id: 1,
-    no: "001",
-    fecha: "2026-01-28",
-    poblacion: "EL DIFICIL",
-    nombreCliente: "ROBERTO ANIBAL MONTES",
-    razonSocial: "EL MEJOR ABASTOS PAISA",
-    noFactura: "4A",
-    vrFactura: 2571600,
-    estado: "Pagada",
-    vrDevolucion: 0,
-    abono: 500000,
-    total: 2071600,
-    nit: "0",
-    telefono: "3246360115",
-    direccion: "CARRERA 5 No 4-129 BARRIO CENTRO",
-    vendedor: "Jair Torres",
-    tipo: "venta",
-    productos: [
-      { referencia: "333", cantidad: 3, descripcion: "Escoba DB Plus X5 Doc", vrVenta: 353600, total: 1060800 },
-      { referencia: "349", cantidad: 3, descripcion: "Escoba DB Colombia X5 Doc", vrVenta: 353600, total: 1060800 },
-      { referencia: "140", cantidad: 5, descripcion: "Coca Algodon 160 Color Promoción X 13 Und", vrVenta: 90000, total: 450000 },
-    ]
-  },
-  {
-    id: 2,
-    no: "002",
-    fecha: "2026-01-27",
-    poblacion: "BOGOTÁ",
-    nombreCliente: "MARIA FERNANDA LOPEZ",
-    razonSocial: "DISTRIBUIDORA NORTE S.A.S",
-    noFactura: "5B",
-    vrFactura: 8920000,
-    estado: "Pendiente",
-    vrDevolucion: 120000,
-    abono: 2000000,
-    total: 6800000,
-    nit: "900123456-7",
-    telefono: "3112345678",
-    direccion: "CALLE 80 No 15-42",
-    vendedor: "Carlos Pérez",
-    tipo: "factura",
-    productos: [
-      { referencia: "501", cantidad: 10, descripcion: "Trapero Industrial X12", vrVenta: 450000, total: 4500000 },
-      { referencia: "502", cantidad: 8, descripcion: "Guantes de Latex Caja X100", vrVenta: 552500, total: 4420000 },
-    ]
-  },
-  {
-    id: 3,
-    no: "003",
-    fecha: "2026-01-26",
-    poblacion: "MEDELLÍN",
-    nombreCliente: "JOSE ANTONIO MARTINEZ",
-    razonSocial: "SUPERMERCADO CENTRAL",
-    noFactura: "6C",
-    vrFactura: 5680000,
-    estado: "Pagada",
-    vrDevolucion: 0,
-    abono: 5680000,
-    total: 0,
-    nit: "800456789-1",
-    telefono: "3009876543",
-    direccion: "AVENIDA 33 No 67-89",
-    vendedor: "Ana García",
-    tipo: "venta",
-    productos: [
-      { referencia: "601", cantidad: 20, descripcion: "Jabón Líquido 1L", vrVenta: 180000, total: 3600000 },
-      { referencia: "602", cantidad: 15, descripcion: "Desinfectante Multiusos 500ml", vrVenta: 138666, total: 2080000 },
-    ]
-  },
-  {
-    id: 4,
-    no: "004",
-    fecha: "2026-01-25",
-    poblacion: "CALI",
-    nombreCliente: "PEDRO SANCHEZ RUIZ",
-    razonSocial: "TIENDA EL AHORRO",
-    noFactura: "7D",
-    vrFactura: 2340000,
-    estado: "Vencida",
-    vrDevolucion: 0,
-    abono: 0,
-    total: 2340000,
-    nit: "12345678-9",
-    telefono: "3156789012",
-    direccion: "CARRERA 15 No 20-30",
-    vendedor: "Luis Hernández",
-    tipo: "factura",
-    productos: [
-      { referencia: "701", cantidad: 12, descripcion: "Escoba Suave Premium", vrVenta: 195000, total: 2340000 },
-    ]
-  },
-  {
-    id: 5,
-    no: "005",
-    fecha: "2026-01-24",
-    poblacion: "BARRANQUILLA",
-    nombreCliente: "CARMEN ROSA DIAZ",
-    razonSocial: "MAYORISTA GARCÍA LTDA",
-    noFactura: "8E",
-    vrFactura: 12450000,
-    estado: "Pendiente",
-    vrDevolucion: 450000,
-    abono: 5000000,
-    total: 7000000,
-    nit: "890567890-4",
-    telefono: "3187654321",
-    direccion: "CALLE 45 No 12-78 ZONA FRANCA",
-    vendedor: "Jair Torres",
-    tipo: "venta",
-    productos: [
-      { referencia: "801", cantidad: 50, descripcion: "Kit Limpieza Completo", vrVenta: 200000, total: 10000000 },
-      { referencia: "802", cantidad: 25, descripcion: "Cepillo Industrial Grande", vrVenta: 98000, total: 2450000 },
-    ]
-  },
-  {
-    id: 6,
-    no: "006",
-    fecha: "2026-01-23",
-    poblacion: "CARTAGENA",
-    nombreCliente: "LUIS MARTINEZ",
-    razonSocial: "FERRETERÍA EL CONSTRUCTOR",
-    noFactura: "9F",
-    vrFactura: 3250000,
-    estado: "Pagada",
-    vrDevolucion: 0,
-    abono: 3250000,
-    total: 0,
-    nit: "903567890-1",
-    telefono: "3129876543",
-    direccion: "CALLE 30 No 15-67, MANGA",
-    vendedor: "Carlos Ruiz",
-    tipo: "venta",
-    productos: [
-      { referencia: "333", cantidad: 5, descripcion: "Escoba DB Plus X5 Doc", vrVenta: 353600, total: 1768000 },
-      { referencia: "602", cantidad: 10, descripcion: "Desinfectante Multiusos 500ml", vrVenta: 148200, total: 1482000 },
-    ]
-  },
-]
-
 export default function FacturacionPage() {
-  const [facturas, setFacturas] = useState<Factura[]>(facturasIniciales)
+  const { toast } = useToast()
+  const [facturas, setFacturas] = useState<Factura[]>([])
+  const [loading, setLoading] = useState(true)
   const [busqueda, setBusqueda] = useState("")
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [filtroTipo, setFiltroTipo] = useState("todos")
@@ -280,6 +144,54 @@ export default function FacturacionPage() {
     vrVenta: 0,
     total: 0
   })
+
+  // Load facturas from Firebase
+  useEffect(() => {
+    const db = getDb()
+    if (!db) return
+
+    const facturasRef = collection(db, "facturas")
+    const q = query(facturasRef, orderBy("createdAt", "desc"))
+    
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const facturasData = snapshot.docs.map((doc, index) => {
+        const data = doc.data()
+        return {
+          id: data.id || index + 1,
+          no: String(index + 1).padStart(3, '0'),
+          fecha: data.fecha?.split('T')[0] || data.createdAt?.toDate().toISOString().split('T')[0] || new Date().toISOString().split('T')[0],
+          poblacion: data.poblacion || "",
+          nombreCliente: data.nombreCliente || "",
+          razonSocial: data.razonSocial || "",
+          noFactura: data.noFactura || "",
+          vrFactura: data.vrFactura || 0,
+          estado: data.estado || "Pendiente",
+          vrDevolucion: data.vrDevolucion || 0,
+          abono: data.abono || 0,
+          total: data.total || 0,
+          nit: data.nit || "",
+          telefono: data.telefono || "",
+          direccion: data.direccion || "",
+          vendedor: data.vendedor || "",
+          productos: data.productos || [],
+          tipo: data.tipo || "venta"
+        } as Factura
+      })
+      
+      setFacturas(facturasData)
+      setLoading(false)
+    }, (error) => {
+      console.error("Error loading facturas:", error)
+      toast({
+        title: "Error",
+        description: "No se pudieron cargar las facturas",
+        variant: "destructive"
+      })
+      setLoading(false)
+    })
+
+    return () => unsubscribe()
+  }, [toast])
 
   // Stats
   const totalFacturado = facturas.reduce((sum, f) => sum + f.vrFactura, 0)
@@ -800,8 +712,79 @@ export default function FacturacionPage() {
             </Select>
           </div>
 
-          {/* Table */}
-          <div className="border rounded-lg overflow-hidden">
+          {/* Vista móvil: Cards */}
+          <div className="lg:hidden space-y-4">
+            {facturasFiltradas.length === 0 ? (
+              <div className="text-center py-12 text-muted-foreground">
+                <FileText className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                <p>No se encontraron documentos</p>
+                <p className="text-sm">Intenta con otros filtros de búsqueda</p>
+              </div>
+            ) : (
+              facturasFiltradas.map((factura) => (
+                <div 
+                  key={factura.id} 
+                  className="border rounded-lg p-4 space-y-3 cursor-pointer hover:bg-muted/50 transition-colors"
+                  onClick={() => openDetail(factura)}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="font-semibold">{factura.nombreCliente}</p>
+                      <p className="text-xs text-muted-foreground">{factura.razonSocial}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {getEstadoBadge(factura.estado)}
+                      <div onClick={(e) => e.stopPropagation()}>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-8 w-8">
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => openDetail(factura)}>
+                              <Eye className="h-4 w-4 mr-2" />
+                              Ver Detalle
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openEdit(factura)}>
+                              <Edit className="h-4 w-4 mr-2" />
+                              Editar
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onClick={() => openDelete(factura)} className="text-destructive">
+                              <Trash2 className="h-4 w-4 mr-2" />
+                              Eliminar
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div className="flex items-center gap-4 text-sm">
+                    <span className="font-mono text-muted-foreground">{factura.noFactura}</span>
+                    <span className="text-muted-foreground">{formatDate(factura.fecha)}</span>
+                    {getTipoBadge(factura.tipo)}
+                  </div>
+                  
+                  <div className="flex items-center justify-between pt-3 border-t">
+                    <div className="text-sm text-muted-foreground">
+                      {factura.poblacion}
+                    </div>
+                    <div className="text-right">
+                      <p className="font-bold text-lg">{formatCurrency(factura.total)}</p>
+                      {factura.abono > 0 && (
+                        <p className="text-xs text-emerald-600">Abono: {formatCurrency(factura.abono)}</p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* Vista desktop: Tabla */}
+          <div className="hidden lg:block border rounded-lg overflow-hidden">
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
