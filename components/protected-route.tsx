@@ -8,12 +8,19 @@ import { useAuth } from "@/contexts/auth-context"
 
 interface ProtectedRouteProps {
   children: React.ReactNode
-  allowedRoles?: ("Administrador" | "Vendedor")[]
+  requiredRole?: ("Administrador" | "Vendedor" | "Distribuidor") | ("Administrador" | "Vendedor" | "Distribuidor")[]
 }
 
-export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) {
+export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) {
   const { user, loading, isAuthenticated } = useAuth()
   const router = useRouter()
+
+  // Normalize requiredRole to always be an array
+  const allowedRoles = requiredRole
+    ? Array.isArray(requiredRole)
+      ? requiredRole
+      : [requiredRole]
+    : undefined
 
   useEffect(() => {
     if (!loading && !isAuthenticated) {
