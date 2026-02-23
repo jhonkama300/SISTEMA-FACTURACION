@@ -51,6 +51,7 @@ import { CardTitle } from "@/components/ui/card"
 import { CardHeader } from "@/components/ui/card"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
 import { useState, useEffect } from "react"
 import { doc, getDoc, updateDoc, collection, addDoc, getDocs, query, where, Timestamp } from "firebase/firestore"
 import { getDb } from "@/lib/firebase"
@@ -113,6 +114,7 @@ interface Venta {
   vendedor: string
   noFactura: string
   estado: "completada" | "pendiente" | "anulada"
+  noAfectaInventario?: boolean
 }
 
 // Mock data removed - using Firebase instead
@@ -134,6 +136,7 @@ export default function VentasPage() {
   const [ventaExitosa, setVentaExitosa] = useState(false)
   const [ultimaVenta, setUltimaVenta] = useState<Venta | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [noAfectaInventario, setNoAfectaInventario] = useState(false)
   
   // Firebase data
   const [clientes, setClientes] = useState<Cliente[]>([])
@@ -362,6 +365,7 @@ export default function VentasPage() {
       ...nuevaVenta,
       vendedorId: user.id,
       vendedorNombre: user.nombre,
+      noAfectaInventario: noAfectaInventario,
       createdAt: Timestamp.now(),
     })
 
@@ -383,6 +387,7 @@ export default function VentasPage() {
       abono: 0,
       total: nuevaVenta.total,
       tipo: "venta",
+      noAfectaInventario: noAfectaInventario,
       productos: items.map(item => ({
         referencia: item.producto.codigo,
         cantidad: item.cantidad,
@@ -393,19 +398,21 @@ export default function VentasPage() {
       createdAt: Timestamp.now(),
     })
 
-      // Update inventory for each product
-      for (const item of items) {
-        const productRef = doc(db, "productos", String(item.producto.id))
-        const productDoc = await getDoc(productRef)
-        
-        if (productDoc.exists()) {
-          const currentStock = productDoc.data().stock || 0
-          const newStock = Math.max(0, currentStock - item.cantidad)
+      // Update inventory for each product (only if "No Afecta Inventario" is NOT checked)
+      if (!noAfectaInventario) {
+        for (const item of items) {
+          const productRef = doc(db, "productos", String(item.producto.id))
+          const productDoc = await getDoc(productRef)
           
-          await updateDoc(productRef, {
-            stock: newStock,
-            ultimaActualizacion: Timestamp.now(),
-          })
+          if (productDoc.exists()) {
+            const currentStock = productDoc.data().stock || 0
+            const newStock = Math.max(0, currentStock - item.cantidad)
+            
+            await updateDoc(productRef, {
+              stock: newStock,
+              ultimaActualizacion: Timestamp.now(),
+            })
+          }
         }
       }
 
@@ -438,11 +445,14 @@ export default function VentasPage() {
 
       setUltimaVenta(nuevaVenta)
       setConfirmVentaOpen(false)
+      setNoAfectaInventario(false)
       setVentaExitosa(true)
       
       toast({
         title: "Éxito",
-        description: "Venta, inventario e entrega actualizados correctamente",
+        description: noAfectaInventario 
+          ? "Venta y factura creadas. Inventario no fue modificado."
+          : "Venta, inventario e entrega actualizados correctamente",
       })
 
       // Reset form
@@ -1035,8 +1045,24 @@ export default function VentasPage() {
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="flex items-center gap-3 bg-blue-50 p-4 rounded-lg border border-blue-200 mt-4">
+            <Checkbox
+              id="no-afecta-inventario"
+              checked={noAfectaInventario}
+              onCheckedChange={(checked) => setNoAfectaInventario(checked as boolean)}
+              disabled={isLoading}
+            />
+            <Label htmlFor="no-afecta-inventario" className="cursor-pointer flex-1 text-sm">
+              No afecta inventario (No reducirá stock)
+            </Label>
+          </div>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isLoading}>Cancelar</AlertDialogCancel>
+            <AlertDialogCancel 
+              disabled={isLoading}
+              onClick={() => setNoAfectaInventario(false)}
+            >
+              Cancelar
+            </AlertDialogCancel>
             <AlertDialogAction onClick={handleConfirmVenta} disabled={isLoading}>
               {isLoading ? (
                 <>
