@@ -314,12 +314,20 @@ export default function ConfiguracionPage() {
                 <div className="relative w-48 h-48 bg-background rounded-lg overflow-hidden border-4 border-background shadow-lg">
                   {formData.logo ? (
                     <>
-                      <Image
-                        src={formData.logo || "/placeholder.svg"}
-                        alt="Logo de la empresa"
-                        fill
-                        className="object-contain p-2"
-                      />
+                      {formData.logo.startsWith('data:') ? (
+                        <img
+                          src={formData.logo}
+                          alt="Logo de la empresa"
+                          className="w-full h-full object-contain p-2"
+                        />
+                      ) : (
+                        <Image
+                          src={formData.logo}
+                          alt="Logo de la empresa"
+                          fill
+                          className="object-contain p-2"
+                        />
+                      )}
                       <button
                         type="button"
                         onClick={removeLogo}

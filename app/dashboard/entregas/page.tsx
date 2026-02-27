@@ -21,15 +21,31 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
-import { PageHeader } from "@/components/ui/page-header"
-import { Truck, Search, CheckCircle2, MapPin, Phone, Package, X, Calendar, Clock, Eye, TrendingUp, ArrowRight, Zap, User, DollarSign, AlertCircle } from "lucide-react"
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Truck,
+  Search,
+  CheckCircle2,
+  MapPin,
+  Phone,
+  Package,
+  X,
+  Calendar,
+  Clock,
+  Eye,
+  User,
+  DollarSign,
+  AlertCircle,
+  Zap,
+  TrendingUp,
+  ArrowRight,
+  ChevronRight,
+} from "lucide-react"
 import {
   collection,
   getDocs,
@@ -43,13 +59,6 @@ import { getDb } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 
 interface Entrega {
   id: string
@@ -78,6 +87,161 @@ interface Entrega {
   motivoCancelacion?: string
 }
 
+const ESTADOS = ["todos", "Pendiente", "Entregada", "Cancelada"] as const
+
+function EstadoBadge({ estado }: { estado: string }) {
+  if (estado === "Entregada") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+        <CheckCircle2 className="h-3 w-3" />
+        Entregada
+      </span>
+    )
+  }
+  if (estado === "Cancelada") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800">
+        <X className="h-3 w-3" />
+        Cancelada
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
+      <Zap className="h-3 w-3" />
+      Pendiente
+    </span>
+  )
+}
+
+function StatCard({
+  label,
+  value,
+  icon: Icon,
+  color,
+}: {
+  label: string
+  value: number
+  icon: React.ElementType
+  color: "blue" | "amber" | "emerald" | "slate"
+}) {
+  const colors = {
+    blue: "bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400",
+    amber: "bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400",
+    emerald: "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-600 dark:text-emerald-400",
+    slate: "bg-muted border-border text-muted-foreground",
+  }
+  const valueColors = {
+    blue: "text-blue-700 dark:text-blue-300",
+    amber: "text-amber-700 dark:text-amber-300",
+    emerald: "text-emerald-700 dark:text-emerald-300",
+    slate: "text-foreground",
+  }
+
+  return (
+    <div className={`flex items-center gap-4 rounded-xl border p-4 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md ${colors[color]}`}>
+      <div className={`rounded-lg p-2.5 bg-white/60 dark:bg-white/10`}>
+        <Icon className="h-5 w-5" />
+      </div>
+      <div>
+        <p className="text-xs font-medium opacity-75 uppercase tracking-wide">{label}</p>
+        <p className={`text-2xl font-bold mt-0.5 ${valueColors[color]}`}>{value}</p>
+      </div>
+    </div>
+  )
+}
+
+function EntregaRow({
+  entrega,
+  onVerDetalle,
+}: {
+  entrega: Entrega
+  onVerDetalle: (e: Entrega) => void
+}) {
+  const fecha =
+    entrega.fechaCreacion?.toDate?.()?.toLocaleDateString?.("es-CO") ||
+    (entrega.fechaCreacion?.seconds
+      ? new Date(entrega.fechaCreacion.seconds * 1000).toLocaleDateString("es-CO")
+      : "-")
+
+  return (
+    <div
+      className="group flex items-center gap-0 border-b border-border last:border-0 hover:bg-muted/40 dark:hover:bg-muted/20 transition-colors duration-150 cursor-pointer"
+      onClick={() => onVerDetalle(entrega)}
+    >
+      {/* ID */}
+      <div className="w-36 flex-shrink-0 px-4 py-3.5">
+        <code className="text-xs font-mono px-2 py-1 rounded-md bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+          {entrega.id.slice(0, 10)}
+        </code>
+      </div>
+
+      {/* Cliente */}
+      <div className="flex-1 min-w-0 px-4 py-3.5">
+        <p className="font-semibold text-sm text-foreground truncate">{entrega.clienteNombre}</p>
+        <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+          <Phone className="h-3 w-3 flex-shrink-0" />
+          <span className="truncate">{entrega.clienteTelefono}</span>
+        </p>
+      </div>
+
+      {/* Población */}
+      <div className="w-40 flex-shrink-0 px-4 py-3.5 hidden lg:block">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+          <MapPin className="h-3 w-3 flex-shrink-0" />
+          <span className="truncate max-w-[90px]">{entrega.clientePoblacion}</span>
+        </span>
+      </div>
+
+      {/* Distribuidor */}
+      <div className="w-44 flex-shrink-0 px-4 py-3.5 hidden md:block">
+        {entrega.distribuidorNombre && entrega.distribuidorNombre !== "No asignado" ? (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-violet-100 dark:bg-violet-950/50 text-violet-700 dark:text-violet-400 border border-violet-200 dark:border-violet-800">
+            <User className="h-3 w-3 flex-shrink-0" />
+            <span className="truncate max-w-[100px]">{entrega.distribuidorNombre}</span>
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
+            <AlertCircle className="h-3 w-3 flex-shrink-0" />
+            Sin asignar
+          </span>
+        )}
+      </div>
+
+      {/* Fecha */}
+      <div className="w-32 flex-shrink-0 px-4 py-3.5 hidden sm:block">
+        <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+          <Calendar className="h-3 w-3 flex-shrink-0" />
+          <span>{fecha}</span>
+        </p>
+        {entrega.horaEntrega && (
+          <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-1">
+            <Clock className="h-3 w-3 flex-shrink-0" />
+            <span>{entrega.horaEntrega}</span>
+          </p>
+        )}
+      </div>
+
+      {/* Total */}
+      <div className="w-32 flex-shrink-0 px-4 py-3.5 text-right hidden sm:block">
+        <p className="text-sm font-bold text-foreground">
+          ${entrega.total.toLocaleString()}
+        </p>
+      </div>
+
+      {/* Estado */}
+      <div className="w-32 flex-shrink-0 px-4 py-3.5">
+        <EstadoBadge estado={entrega.estado} />
+      </div>
+
+      {/* Acción */}
+      <div className="w-16 flex-shrink-0 px-4 py-3.5 flex items-center justify-end">
+        <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all duration-150" />
+      </div>
+    </div>
+  )
+}
+
 export default function EntregasPage() {
   const { user } = useAuth()
   const { toast } = useToast()
@@ -88,7 +252,7 @@ export default function EntregasPage() {
   const [loading, setLoading] = useState(true)
   const [selectedEntrega, setSelectedEntrega] = useState<Entrega | null>(null)
   const [showDetailModal, setShowDetailModal] = useState(false)
-  const [editingDescription, setEditingDescription] = useState<string>("")
+  const [editingDescription, setEditingDescription] = useState("")
   const [savingDescription, setSavingDescription] = useState(false)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [cancelingEntrega, setCancelingEntrega] = useState(false)
@@ -110,172 +274,79 @@ export default function EntregasPage() {
   useEffect(() => {
     const loadData = async () => {
       if (!user?.id) return
-
       try {
         setLoading(true)
         const db = getDb()
-        
-        // Load entregas
         const entregasRef = collection(db, "entregas")
         const snapshot = await getDocs(entregasRef)
-        let entregasData = snapshot.docs.map((doc) => ({
-          id: doc.id,
-          ...doc.data(),
-        })) as Entrega[]
+        let entregasData = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as Entrega[]
 
-        if (user?.rol === "Administrador") {
-          // Administrador sees all
-        } else if (user?.rol === "Distribuidor") {
-          entregasData = entregasData.filter(e => e.distribuidorId === user.id)
-        } else {
+        if (user?.rol === "Distribuidor") {
+          entregasData = entregasData.filter((e) => e.distribuidorId === user.id)
+        } else if (user?.rol !== "Administrador") {
           entregasData = []
         }
 
         setEntregas(entregasData)
 
-        // Load distribuidores (only for admin)
         if (user?.rol === "Administrador") {
           const usuariosRef = collection(db, "usuarios")
-          const distribuidoresQuery = query(usuariosRef, where("rol", "==", "Distribuidor"))
-          const distribuidoresSnapshot = await getDocs(distribuidoresQuery)
-          const distribuidoresData = distribuidoresSnapshot.docs.map((doc) => ({
-            id: doc.id,
-            ...doc.data(),
-          }))
-          setDistribuidores(distribuidoresData)
+          const distQuery = query(usuariosRef, where("rol", "==", "Distribuidor"))
+          const distSnap = await getDocs(distQuery)
+          setDistribuidores(distSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
         }
       } catch (error) {
         console.error("Error loading data:", error)
-        toast({
-          title: "Error",
-          description: "No se pudieron cargar los datos",
-          variant: "destructive",
-        })
+        toast({ title: "Error", description: "No se pudieron cargar los datos", variant: "destructive" })
       } finally {
         setLoading(false)
       }
     }
-
     loadData()
-  }, [user?.id, toast, user?.rol])
+  }, [user?.id, user?.rol, toast])
 
   useEffect(() => {
-    if (selectedEntrega) {
-      setEditingDescription(selectedEntrega.descripcion || "")
-    }
+    if (selectedEntrega) setEditingDescription(selectedEntrega.descripcion || "")
   }, [selectedEntrega])
-
-  const getEstadoBadge = (estado: string) => {
-    switch (estado) {
-      case "Entregada":
-        return <Badge className="bg-green-100 text-green-800 border border-green-300 hover:bg-green-100"><CheckCircle2 className="h-3 w-3 mr-1" />Entregada</Badge>
-      case "Cancelada":
-        return <Badge className="bg-red-100 text-red-800 border border-red-300 hover:bg-red-100"><X className="h-3 w-3 mr-1" />Cancelada</Badge>
-      default:
-        return <Badge className="bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-100"><Zap className="h-3 w-3 mr-1" />Pendiente</Badge>
-    }
-  }
 
   const handleMarcarEntregada = async (entrega: Entrega) => {
     try {
       const db = getDb()
       const now = new Date()
-      const horaFormato = now.toLocaleTimeString("es-CO", {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      })
-
+      const horaFormato = now.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false })
       await updateDoc(doc(db, "entregas", entrega.id), {
         estado: "Entregada",
         fechaEntrega: Timestamp.now(),
         horaEntrega: horaFormato,
       })
-
-      setEntregas((prev) =>
-        prev.map((e) =>
-          e.id === entrega.id
-            ? {
-                ...e,
-                estado: "Entregada",
-                fechaEntrega: new Date(),
-                horaEntrega: horaFormato,
-              }
-            : e
-        )
-      )
-
-      setSelectedEntrega((prev) =>
-        prev?.id === entrega.id
-          ? { ...prev, estado: "Entregada", fechaEntrega: new Date(), horaEntrega: horaFormato }
-          : prev
-      )
-
-      toast({
-        title: "Éxito",
-        description: `Entrega marcada como completada a las ${horaFormato}`,
-      })
+      const update = { estado: "Entregada" as const, fechaEntrega: new Date(), horaEntrega: horaFormato }
+      setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, ...update } : e)))
+      setSelectedEntrega((prev) => (prev?.id === entrega.id ? { ...prev, ...update } : prev))
+      toast({ title: "Entrega completada", description: `Marcada como entregada a las ${horaFormato}` })
       setShowDetailModal(false)
     } catch (error) {
-      console.error("Error updating entrega:", error)
-      toast({
-        title: "Error",
-        description: "No se pudo actualizar la entrega",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "No se pudo actualizar la entrega", variant: "destructive" })
     }
   }
 
   const handleAssignDistribuidor = async () => {
     if (!selectedEntrega || !selectedDistribuidor) return
-
     try {
       setAssigningDistribuidor(true)
       const db = getDb()
-
-      const selectedDist = distribuidores.find(d => d.id === selectedDistribuidor)
-
+      const selectedDist = distribuidores.find((d) => d.id === selectedDistribuidor)
       await updateDoc(doc(db, "entregas", selectedEntrega.id), {
         distribuidorId: selectedDistribuidor,
         distribuidorNombre: selectedDist?.nombre || "No asignado",
       })
-
-      setEntregas((prev) =>
-        prev.map((e) =>
-          e.id === selectedEntrega.id
-            ? { 
-                ...e, 
-                distribuidorId: selectedDistribuidor,
-                distribuidorNombre: selectedDist?.nombre || "No asignado",
-              }
-            : e
-        )
-      )
-
-      setSelectedEntrega((prev) =>
-        prev
-          ? {
-              ...prev,
-              distribuidorId: selectedDistribuidor,
-              distribuidorNombre: selectedDist?.nombre || "No asignado",
-            }
-          : prev
-      )
-
-      toast({
-        title: "Éxito",
-        description: `Distribuidor asignado: ${selectedDist?.nombre}`,
-      })
-      
+      const update = { distribuidorId: selectedDistribuidor, distribuidorNombre: selectedDist?.nombre || "No asignado" }
+      setEntregas((prev) => prev.map((e) => (e.id === selectedEntrega.id ? { ...e, ...update } : e)))
+      setSelectedEntrega((prev) => (prev ? { ...prev, ...update } : prev))
+      toast({ title: "Distribuidor asignado", description: selectedDist?.nombre })
       setShowAssignDialog(false)
       setSelectedDistribuidor("")
     } catch (error) {
-      console.error("Error assigning distribuidor:", error)
-      toast({
-        title: "Error",
-        description: "No se pudo asignar el distribuidor",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "No se pudo asignar el distribuidor", variant: "destructive" })
     } finally {
       setAssigningDistribuidor(false)
     }
@@ -285,34 +356,12 @@ export default function EntregasPage() {
     try {
       setSavingDescription(true)
       const db = getDb()
-
-      await updateDoc(doc(db, "entregas", entrega.id), {
-        descripcion: description,
-      })
-
-      setEntregas((prev) =>
-        prev.map((e) =>
-          e.id === entrega.id
-            ? { ...e, descripcion: description }
-            : e
-        )
-      )
-
-      if (selectedEntrega?.id === entrega.id) {
-        setSelectedEntrega({ ...selectedEntrega, descripcion: description })
-      }
-
-      toast({
-        title: "Éxito",
-        description: "Descripción guardada",
-      })
+      await updateDoc(doc(db, "entregas", entrega.id), { descripcion: description })
+      setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, descripcion: description } : e)))
+      if (selectedEntrega?.id === entrega.id) setSelectedEntrega({ ...selectedEntrega, descripcion: description })
+      toast({ title: "Guardado", description: "Descripción actualizada correctamente" })
     } catch (error) {
-      console.error("Error saving description:", error)
-      toast({
-        title: "Error",
-        description: "No se pudo guardar la descripción",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "No se pudo guardar la descripción", variant: "destructive" })
     } finally {
       setSavingDescription(false)
     }
@@ -320,294 +369,226 @@ export default function EntregasPage() {
 
   const handleCancelEntrega = async (entrega: Entrega) => {
     if (!cancelationReason.trim()) {
-      toast({
-        title: "Error",
-        description: "Debes proporcionar una justificación para cancelar la entrega",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "Debes proporcionar una justificación", variant: "destructive" })
       return
     }
-
     try {
       setCancelingEntrega(true)
       const db = getDb()
-
       await updateDoc(doc(db, "entregas", entrega.id), {
         estado: "Cancelada",
         fechaCancelacion: Timestamp.now(),
         motivoCancelacion: cancelationReason,
       })
-
-      setEntregas((prev) =>
-        prev.map((e) =>
-          e.id === entrega.id
-            ? {
-                ...e,
-                estado: "Cancelada",
-                fechaCancelacion: new Date(),
-                motivoCancelacion: cancelationReason,
-              }
-            : e
-        )
-      )
-
-      if (selectedEntrega?.id === entrega.id) {
-        setSelectedEntrega({
-          ...selectedEntrega,
-          estado: "Cancelada",
-          fechaCancelacion: new Date(),
-          motivoCancelacion: cancelationReason,
-        })
-      }
-
-      toast({
-        title: "Éxito",
-        description: "Entrega cancelada correctamente",
-      })
-
+      const update = { estado: "Cancelada" as const, fechaCancelacion: new Date(), motivoCancelacion: cancelationReason }
+      setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, ...update } : e)))
+      if (selectedEntrega?.id === entrega.id) setSelectedEntrega({ ...selectedEntrega, ...update })
+      toast({ title: "Entrega cancelada", description: "La entrega fue cancelada correctamente" })
       setShowCancelConfirm(false)
       setCancelationReason("")
     } catch (error) {
-      console.error("Error canceling entrega:", error)
-      toast({
-        title: "Error",
-        description: "No se pudo cancelar la entrega",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "No se pudo cancelar la entrega", variant: "destructive" })
     } finally {
       setCancelingEntrega(false)
     }
   }
 
+  const countByEstado = (estado: string) =>
+    estado === "todos" ? entregas.length : entregas.filter((e) => e.estado === estado).length
+
   return (
     <ProtectedRoute requiredRole={["Administrador", "Distribuidor"]}>
-      <div className="flex-1 flex flex-col bg-gradient-to-br from-slate-50 via-white to-slate-50">
-        {/* Header Section */}
-        <div className="border-b border-slate-200 bg-white">
-          <div className="px-6 py-8">
-            <div className="flex items-center gap-3 mb-2">
-              <div className="p-2 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg">
-                <Truck className="h-6 w-6 text-white" />
+      <div className="flex-1 flex flex-col min-h-0 bg-background">
+
+        {/* Header */}
+        <div className="border-b border-border bg-background/95 backdrop-blur-sm sticky top-0 z-10">
+          <div className="px-6 py-5 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-blue-600 dark:bg-blue-500 shadow-sm">
+                <Truck className="h-5 w-5 text-white" />
               </div>
-              <h1 className="text-3xl font-bold text-slate-900">Entregas</h1>
+              <div>
+                <h1 className="text-xl font-bold text-foreground leading-none">Entregas</h1>
+                <p className="text-xs text-muted-foreground mt-0.5">Monitorea y gestiona entregas en tiempo real</p>
+              </div>
             </div>
-            <p className="text-slate-600 ml-11">Gestiona y monitorea todas tus entregas en tiempo real</p>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full border border-border">
+              <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              {entregas.filter((e) => e.estado === "Pendiente").length} pendientes
+            </div>
           </div>
         </div>
 
-        <div className="flex-1 overflow-auto px-6 py-8">
-          <div className="max-w-7xl mx-auto space-y-6">
-            {/* Filtros y Búsqueda */}
-            <div className="space-y-4">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+        <div className="flex-1 overflow-auto">
+          <div className="px-6 py-6 max-w-screen-2xl mx-auto space-y-5">
+
+            {/* Stats */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <StatCard label="Total Entregas" value={entregas.length} icon={Truck} color="slate" />
+              <StatCard label="Pendientes" value={entregas.filter((e) => e.estado === "Pendiente").length} icon={Zap} color="amber" />
+              <StatCard label="Completadas" value={entregas.filter((e) => e.estado === "Entregada").length} icon={CheckCircle2} color="emerald" />
+            </div>
+
+            {/* Búsqueda y Filtros */}
+            <div className="flex flex-col sm:flex-row gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
                 <Input
                   placeholder="Buscar por cliente, población, dirección o ID..."
                   value={busqueda}
                   onChange={(e) => setBusqueda(e.target.value)}
-                  className="pl-10 py-3 bg-white border-slate-200 text-slate-700 placeholder:text-slate-400"
+                  className="pl-9 bg-background border-border text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary"
                 />
               </div>
-
-              <div className="flex gap-2 flex-wrap">
-                {["todos", "Pendiente", "Entregada", "Cancelada"].map((estado) => (
-                  <Button
-                    key={estado}
-                    variant={filtroEstado === estado ? "default" : "outline"}
-                    onClick={() => setFiltroEstado(estado)}
-                    className={`transition-all ${
-                      filtroEstado === estado
-                        ? "bg-blue-600 hover:bg-blue-700 text-white shadow-md"
-                        : "border-slate-300 text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    {estado === "todos" ? "Todas" : estado}
-                    <span className="ml-2 text-xs px-2 py-0.5 rounded-full bg-white/20">
-                      {filteredEntregas.filter(e => estado === "todos" || e.estado === estado).length}
-                    </span>
-                  </Button>
-                ))}
+              <div className="flex gap-1.5 flex-wrap">
+                {ESTADOS.map((estado) => {
+                  const count = countByEstado(estado)
+                  const isActive = filtroEstado === estado
+                  return (
+                    <button
+                      key={estado}
+                      onClick={() => setFiltroEstado(estado)}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 border ${
+                        isActive
+                          ? "bg-foreground text-background border-foreground shadow-sm"
+                          : "bg-background text-muted-foreground border-border hover:border-foreground/40 hover:text-foreground"
+                      }`}
+                    >
+                      {estado === "todos" ? "Todas" : estado}
+                      <span className={`text-xs px-1.5 py-0.5 rounded-full font-semibold ${
+                        isActive ? "bg-background/20 text-background" : "bg-muted text-muted-foreground"
+                      }`}>
+                        {count}
+                      </span>
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
-            {/* Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                <p className="text-sm text-slate-600 font-medium">Total de Entregas</p>
-                <p className="text-2xl font-bold text-slate-900 mt-2">{entregas.length}</p>
-              </div>
-              <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                <p className="text-sm text-slate-600 font-medium">Pendientes</p>
-                <p className="text-2xl font-bold text-amber-600 mt-2">{entregas.filter(e => e.estado === "Pendiente").length}</p>
-              </div>
-              <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                <p className="text-sm text-slate-600 font-medium">Entregadas</p>
-                <p className="text-2xl font-bold text-green-600 mt-2">{entregas.filter(e => e.estado === "Entregada").length}</p>
-              </div>
-            </div>
+            {/* Tabla */}
+            <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
 
-            {/* Lista de Entregas - Tabla Horizontal */}
-            <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-              {loading ? (
-                <div className="flex items-center justify-center py-20">
-                  <div className="text-center">
-                    <Truck className="h-12 w-12 mx-auto mb-3 text-slate-300 animate-pulse" />
-                    <p className="text-slate-500 font-medium">Cargando entregas...</p>
+              {/* Cabecera de la tabla */}
+              {!loading && filteredEntregas.length > 0 && (
+                <div className="flex items-center gap-0 border-b border-border bg-muted/50 dark:bg-muted/20">
+                  <div className="w-36 flex-shrink-0 px-4 py-2.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">ID</span>
                   </div>
+                  <div className="flex-1 min-w-0 px-4 py-2.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Cliente</span>
+                  </div>
+                  <div className="w-40 flex-shrink-0 px-4 py-2.5 hidden lg:block">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Población</span>
+                  </div>
+                  <div className="w-44 flex-shrink-0 px-4 py-2.5 hidden md:block">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Distribuidor</span>
+                  </div>
+                  <div className="w-32 flex-shrink-0 px-4 py-2.5 hidden sm:block">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Fecha</span>
+                  </div>
+                  <div className="w-32 flex-shrink-0 px-4 py-2.5 text-right hidden sm:block">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total</span>
+                  </div>
+                  <div className="w-32 flex-shrink-0 px-4 py-2.5">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Estado</span>
+                  </div>
+                  <div className="w-16 flex-shrink-0" />
+                </div>
+              )}
+
+              {/* Contenido */}
+              {loading ? (
+                <div className="py-20 flex flex-col items-center gap-3 text-muted-foreground">
+                  <div className="relative">
+                    <Truck className="h-10 w-10 opacity-20" />
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+                    </div>
+                  </div>
+                  <p className="text-sm font-medium">Cargando entregas...</p>
                 </div>
               ) : filteredEntregas.length === 0 ? (
-                <div className="flex items-center justify-center py-20">
+                <div className="py-20 flex flex-col items-center gap-3 text-muted-foreground">
+                  <Package className="h-10 w-10 opacity-20" />
                   <div className="text-center">
-                    <Package className="h-12 w-12 mx-auto mb-3 text-slate-300" />
-                    <p className="text-slate-500 font-medium">No hay entregas disponibles</p>
+                    <p className="text-sm font-semibold text-foreground">Sin entregas</p>
+                    <p className="text-xs mt-1">
+                      {busqueda || filtroEstado !== "todos"
+                        ? "Ninguna entrega coincide con los filtros aplicados"
+                        : "Aun no hay entregas registradas en el sistema"}
+                    </p>
                   </div>
                 </div>
               ) : (
-                <div className="border border-slate-200 rounded-lg overflow-hidden shadow-sm">
-                  <Table>
-                    <TableHeader>
-                      <TableRow className="bg-gradient-to-r from-slate-900 to-slate-800 hover:bg-slate-800 border-0">
-                        <TableHead className="font-bold text-white py-3 px-6 text-xs uppercase tracking-wide">ID Entrega</TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide">Cliente</TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide hidden lg:table-cell">Población</TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide hidden xl:table-cell">Dirección</TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide hidden md:table-cell flex items-center gap-1">
-                          <User className="h-3 w-3" />
-                          Distribuidor
-                        </TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide">Fecha</TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide hidden md:table-cell">Hora</TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide text-right">Total</TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide">Estado</TableHead>
-                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide text-center">Acción</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredEntregas.map((entrega, idx) => (
-                        <TableRow
-                          key={entrega.id}
-                          className="border-b border-slate-200 last:border-b-0 hover:bg-blue-50 transition-all duration-200 group"
-                        >
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50">
-                            <div className="flex items-center gap-2">
-                              <div className="inline-flex items-center px-3 py-1.5 bg-blue-100 rounded-md border border-blue-200">
-                                <code className="text-xs font-mono text-blue-700 font-bold whitespace-nowrap">
-                                  {entrega.id.slice(0, 10)}
-                                </code>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50">
-                            <div className="flex flex-col gap-1">
-                              <p className="font-semibold text-slate-900 text-sm">{entrega.clienteNombre}</p>
-                              <p className="text-xs text-slate-500 flex items-center gap-1">
-                                <Phone className="h-3 w-3 text-slate-400" />
-                                {entrega.clienteTelefono}
-                              </p>
-                            </div>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 hidden lg:table-cell">
-                            <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-green-50 rounded-md border border-green-200">
-                              <MapPin className="h-3 w-3 text-green-600" />
-                              <p className="text-sm font-medium text-green-700">{entrega.clientePoblacion}</p>
-                            </div>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 hidden xl:table-cell">
-                            <p className="text-xs text-slate-600 max-w-xs truncate">{entrega.clienteDireccion}</p>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 hidden md:table-cell">
-                            {entrega.distribuidorNombre && entrega.distribuidorNombre !== "No asignado" ? (
-                              <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-purple-50 rounded-md border border-purple-200">
-                                <User className="h-3 w-3 text-purple-600" />
-                                <p className="text-sm font-medium text-purple-700">{entrega.distribuidorNombre}</p>
-                              </div>
-                            ) : (
-                              <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-amber-50 rounded-md border border-amber-200">
-                                <AlertCircle className="h-3 w-3 text-amber-600" />
-                                <p className="text-xs font-semibold text-amber-700">Sin asignar</p>
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50">
-                            <div className="flex items-center gap-2">
-                              <Calendar className="h-4 w-4 text-slate-400" />
-                              <p className="font-medium text-slate-900 text-sm">
-                                {entrega.fechaCreacion?.toDate?.()?.toLocaleDateString?.("es-CO") ||
-                                  new Date(entrega.fechaCreacion?.seconds * 1000)?.toLocaleDateString?.("es-CO")}
-                              </p>
-                            </div>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 hidden md:table-cell">
-                            {entrega.horaEntrega ? (
-                              <div className="flex items-center gap-2">
-                                <Clock className="h-4 w-4 text-blue-600" />
-                                <p className="font-medium text-slate-900 text-sm">{entrega.horaEntrega}</p>
-                              </div>
-                            ) : (
-                              <p className="text-slate-400 text-sm font-medium">-</p>
-                            )}
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 text-right">
-                            <div className="inline-flex items-center justify-end gap-2 px-3 py-1.5 bg-green-50 rounded-md border border-green-200">
-                              <DollarSign className="h-4 w-4 text-green-600" />
-                              <p className="font-bold text-green-700 text-sm">
-                                ${entrega.total.toLocaleString()}
-                              </p>
-                            </div>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50">
-                            {getEstadoBadge(entrega.estado)}
-                          </TableCell>
-                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 text-center">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setSelectedEntrega(entrega)
-                                setShowDetailModal(true)
-                              }}
-                              className="border-blue-200 bg-blue-50 hover:bg-blue-100 hover:text-blue-700 text-blue-600 transition-all"
-                            >
-                              <Eye className="h-4 w-4 mr-1" />
-                              Ver
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
+                <div>
+                  {filteredEntregas.map((entrega) => (
+                    <EntregaRow
+                      key={entrega.id}
+                      entrega={entrega}
+                      onVerDetalle={(e) => {
+                        setSelectedEntrega(e)
+                        setShowDetailModal(true)
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Pie de tabla */}
+              {!loading && filteredEntregas.length > 0 && (
+                <div className="px-4 py-2.5 border-t border-border bg-muted/30 dark:bg-muted/10 flex items-center justify-between">
+                  <p className="text-xs text-muted-foreground">
+                    {filteredEntregas.length} {filteredEntregas.length === 1 ? "entrega" : "entregas"}{" "}
+                    {filtroEstado !== "todos" ? `· filtro: ${filtroEstado}` : ""}
+                  </p>
+                  {busqueda && (
+                    <button
+                      onClick={() => setBusqueda("")}
+                      className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
+                    >
+                      <X className="h-3 w-3" />
+                      Limpiar búsqueda
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           </div>
         </div>
 
-        {/* Modal de Detalles */}
+        {/* Modal Detalles */}
         <Dialog open={showDetailModal} onOpenChange={setShowDetailModal}>
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto p-6">
-            <DialogHeader className="mb-6">
-              <DialogTitle className="text-2xl font-bold">Detalles de Entrega</DialogTitle>
-              <p className="text-sm text-slate-500 font-mono mt-2">{selectedEntrega?.id}</p>
+          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto bg-background border-border">
+            <DialogHeader className="pb-4 border-b border-border">
+              <div className="flex items-center justify-between">
+                <DialogTitle className="text-lg font-bold text-foreground">Detalle de Entrega</DialogTitle>
+                <code className="text-xs font-mono px-2 py-1 rounded bg-muted text-muted-foreground border border-border">
+                  {selectedEntrega?.id.slice(0, 12)}...
+                </code>
+              </div>
             </DialogHeader>
 
             {selectedEntrega && (
-              <div className="space-y-6">
-                {/* Estado y Total - Tarjetas */}
+              <div className="space-y-5 pt-2">
+                {/* Estado / Total / Distribuidor */}
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="p-4 rounded-lg bg-blue-50 border border-blue-200">
-                    <p className="text-xs text-blue-600 font-semibold uppercase tracking-wide">Estado</p>
-                    <div className="mt-3">{getEstadoBadge(selectedEntrega.estado)}</div>
+                  <div className="rounded-lg border border-border bg-muted/30 p-3">
+                    <p className="text-xs text-muted-foreground font-medium mb-2">Estado</p>
+                    <EstadoBadge estado={selectedEntrega.estado} />
                   </div>
-                  <div className="p-4 rounded-lg bg-green-50 border border-green-200">
-                    <p className="text-xs text-green-600 font-semibold uppercase tracking-wide">Total a Entregar</p>
-                    <p className="text-2xl font-bold text-green-700 mt-2">${selectedEntrega.total.toLocaleString()}</p>
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 p-3">
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium mb-1">Total</p>
+                    <p className="text-xl font-bold text-emerald-700 dark:text-emerald-300">
+                      ${selectedEntrega.total.toLocaleString()}
+                    </p>
                   </div>
-                  <div className="p-4 rounded-lg bg-purple-50 border border-purple-200">
-                    <p className="text-xs text-purple-600 font-semibold uppercase tracking-wide">Distribuidor</p>
-                    <p className={`font-bold mt-2 ${
+                  <div className="rounded-lg border border-border bg-muted/30 p-3">
+                    <p className="text-xs text-muted-foreground font-medium mb-1">Distribuidor</p>
+                    <p className={`text-sm font-semibold truncate ${
                       selectedEntrega.distribuidorNombre && selectedEntrega.distribuidorNombre !== "No asignado"
-                        ? "text-purple-700"
-                        : "text-amber-600"
+                        ? "text-foreground"
+                        : "text-amber-600 dark:text-amber-400"
                     }`}>
                       {selectedEntrega.distribuidorNombre && selectedEntrega.distribuidorNombre !== "No asignado"
                         ? selectedEntrega.distribuidorNombre
@@ -616,54 +597,37 @@ export default function EntregasPage() {
                   </div>
                 </div>
 
-                {/* Información del Cliente - 2 Columnas */}
+                {/* Datos del cliente */}
                 <div className="grid grid-cols-2 gap-4">
-                  {/* Columna Izquierda - Datos Principales */}
-                  <div className="space-y-3">
-                    <h3 className="font-semibold text-lg flex items-center gap-2 text-slate-900">
-                      <MapPin className="h-5 w-5 text-slate-600" />
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <User className="h-4 w-4 text-muted-foreground" />
                       Cliente
                     </h3>
-                    <div className="space-y-2">
-                      <div className="p-3 rounded-lg bg-slate-100">
-                        <p className="text-xs text-slate-600 font-semibold uppercase">Nombre</p>
-                        <p className="font-semibold text-slate-900 mt-2">{selectedEntrega.clienteNombre}</p>
+                    {[
+                      { label: "Nombre", value: selectedEntrega.clienteNombre },
+                      { label: "Negocio", value: selectedEntrega.clienteNegocio },
+                      { label: "Teléfono", value: selectedEntrega.clienteTelefono },
+                      { label: "Población", value: selectedEntrega.clientePoblacion },
+                    ].map((item) => (
+                      <div key={item.label} className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+                        <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">{item.label}</p>
+                        <p className="text-sm font-medium text-foreground mt-0.5">{item.value || "-"}</p>
                       </div>
-                      <div className="p-3 rounded-lg bg-slate-100">
-                        <p className="text-xs text-slate-600 font-semibold uppercase">Empresa / Negocio</p>
-                        <p className="font-semibold text-slate-900 mt-2">{selectedEntrega.clienteNegocio}</p>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-100">
-                        <p className="text-xs text-slate-600 font-semibold uppercase flex items-center gap-1">
-                          <MapPin className="h-3 w-3" />
-                          Población
-                        </p>
-                        <p className="font-semibold text-slate-900 mt-2">{selectedEntrega.clientePoblacion}</p>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-100">
-                        <p className="text-xs text-slate-600 font-semibold uppercase flex items-center gap-2">
-                          <Phone className="h-3 w-3" />
-                          Teléfono
-                        </p>
-                        <p className="font-semibold text-slate-900 mt-2">{selectedEntrega.clienteTelefono}</p>
-                      </div>
-                    </div>
+                    ))}
                   </div>
-
-                  {/* Columna Derecha - Dirección y Detalles */}
-                  <div className="space-y-3">
-                    <h3 className="font-semibold text-lg flex items-center gap-2 text-slate-900">
-                      <Package className="h-5 w-5 text-slate-600" />
-                      Ubicación
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                      <MapPin className="h-4 w-4 text-muted-foreground" />
+                      Dirección
                     </h3>
-                    <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 h-full">
-                      <p className="text-xs text-slate-600 font-semibold uppercase mb-2">Dirección Completa</p>
-                      <p className="font-semibold text-slate-900 text-sm leading-relaxed">{selectedEntrega.clienteDireccion}</p>
-                      
+                    <div className="rounded-lg border border-border bg-muted/20 px-3 py-2.5 h-[calc(100%-2rem)]">
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">Dirección completa</p>
+                      <p className="text-sm font-medium text-foreground mt-0.5 leading-relaxed">{selectedEntrega.clienteDireccion}</p>
                       {selectedEntrega.descripcion && (
-                        <div className="mt-4 pt-4 border-t border-slate-200">
-                          <p className="text-xs text-slate-600 font-semibold uppercase mb-2">Observaciones</p>
-                          <p className="text-sm text-slate-700">{selectedEntrega.descripcion}</p>
+                        <div className="mt-3 pt-3 border-t border-border">
+                          <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">Observaciones</p>
+                          <p className="text-sm text-muted-foreground mt-0.5">{selectedEntrega.descripcion}</p>
                         </div>
                       )}
                     </div>
@@ -671,100 +635,91 @@ export default function EntregasPage() {
                 </div>
 
                 {/* Productos */}
-                <div className="space-y-3">
-                  <h3 className="font-semibold text-lg flex items-center gap-2 text-slate-900">
-                    <Package className="h-5 w-5 text-slate-600" />
-                    Productos ({selectedEntrega.productos.length})
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground flex items-center gap-2 mb-2">
+                    <Package className="h-4 w-4 text-muted-foreground" />
+                    Productos
+                    <span className="text-xs font-normal text-muted-foreground">({selectedEntrega.productos.length})</span>
                   </h3>
-                  <div className="space-y-2 max-h-[300px] overflow-y-auto">
+                  <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                     {selectedEntrega.productos.map((producto, idx) => (
-                      <div key={idx} className="p-4 rounded-lg bg-slate-50 border border-slate-200 hover:border-slate-300 transition">
-                        <div className="flex justify-between items-start mb-2">
-                          <div className="flex-1">
-                            <p className="font-semibold text-slate-900">{producto.nombre}</p>
-                            <p className="text-xs text-slate-500 mt-1">{producto.codigo}</p>
-                          </div>
-                          <p className="font-bold text-slate-900 whitespace-nowrap ml-2">${producto.precioUnitario.toLocaleString()}</p>
+                      <div key={idx} className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5 hover:border-border/80 transition-colors">
+                        <div className="min-w-0 flex-1 mr-4">
+                          <p className="text-sm font-semibold text-foreground truncate">{producto.nombre}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">{producto.codigo} · {producto.cantidad} un.</p>
                         </div>
-                        <div className="flex justify-between items-center text-sm text-slate-600">
-                          <span>Cantidad: {producto.cantidad} un.</span>
-                          <span className="font-semibold text-slate-900">${(producto.precioUnitario * producto.cantidad).toLocaleString()}</span>
+                        <div className="text-right flex-shrink-0">
+                          <p className="text-sm font-bold text-foreground">${(producto.precioUnitario * producto.cantidad).toLocaleString()}</p>
+                          <p className="text-xs text-muted-foreground">${producto.precioUnitario.toLocaleString()} c/u</p>
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                {/* Información de Entrega - Si está entregada */}
+                {/* Info entrega / cancelación */}
                 {selectedEntrega.estado === "Entregada" && (
-                  <div className="p-4 rounded-lg bg-green-50 border border-green-200 space-y-3">
-                    <h3 className="font-semibold text-green-900 flex items-center gap-2">
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/20 p-4">
+                    <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-2 mb-3">
                       <CheckCircle2 className="h-4 w-4" />
-                      Información de Entrega
+                      Entrega Completada
                     </h3>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <p className="text-xs text-green-700 font-semibold flex items-center gap-1">
-                          <Calendar className="h-3 w-3" />
-                          Fecha
-                        </p>
-                        <p className="font-bold text-green-900 mt-1">
+                        <p className="text-xs text-emerald-600 dark:text-emerald-500 font-medium">Fecha</p>
+                        <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300 mt-0.5">
                           {selectedEntrega.fechaEntrega?.toDate?.()?.toLocaleDateString?.("es-CO") ||
-                            new Date(selectedEntrega.fechaEntrega?.seconds * 1000)?.toLocaleDateString?.("es-CO")}
+                            (selectedEntrega.fechaEntrega?.seconds
+                              ? new Date(selectedEntrega.fechaEntrega.seconds * 1000).toLocaleDateString("es-CO")
+                              : "-")}
                         </p>
                       </div>
                       <div>
-                        <p className="text-xs text-green-700 font-semibold flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          Hora
-                        </p>
-                        <p className="font-bold text-green-900 mt-1">{selectedEntrega.horaEntrega || "No registrada"}</p>
+                        <p className="text-xs text-emerald-600 dark:text-emerald-500 font-medium">Hora</p>
+                        <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300 mt-0.5">{selectedEntrega.horaEntrega || "No registrada"}</p>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Motivo de Cancelación - Si está cancelada */}
                 {selectedEntrega.estado === "Cancelada" && selectedEntrega.motivoCancelacion && (
-                  <div className="p-4 rounded-lg bg-red-50 border border-red-200 space-y-2">
-                    <h3 className="font-semibold text-red-900 flex items-center gap-2">
+                  <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/20 p-4">
+                    <h3 className="text-sm font-semibold text-red-700 dark:text-red-400 flex items-center gap-2 mb-2">
                       <X className="h-4 w-4" />
                       Motivo de Cancelación
                     </h3>
-                    <p className="text-sm text-red-800">{selectedEntrega.motivoCancelacion}</p>
+                    <p className="text-sm text-red-800 dark:text-red-300">{selectedEntrega.motivoCancelacion}</p>
                   </div>
                 )}
 
-                {/* Agregar Novedades - Solo si está pendiente */}
+                {/* Novedades */}
                 {selectedEntrega.estado === "Pendiente" && (
-                  <div className="space-y-3">
-                    <h3 className="font-semibold">Agregar Novedades</h3>
-                    <div className="space-y-2">
-                      <Textarea
-                        placeholder="Agrega novedades o cambios en la entrega..."
-                        value={editingDescription}
-                        onChange={(e) => setEditingDescription(e.target.value)}
-                        className="min-h-[80px]"
-                      />
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleSaveDescription(selectedEntrega, editingDescription)}
-                        disabled={savingDescription}
-                        className="w-full"
-                      >
-                        {savingDescription ? "Guardando..." : "Guardar Novedades"}
-                      </Button>
-                    </div>
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold text-foreground">Agregar Novedades</h3>
+                    <Textarea
+                      placeholder="Agrega novedades o cambios en la entrega..."
+                      value={editingDescription}
+                      onChange={(e) => setEditingDescription(e.target.value)}
+                      className="min-h-[80px] bg-background border-border text-foreground resize-none"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleSaveDescription(selectedEntrega, editingDescription)}
+                      disabled={savingDescription}
+                      className="w-full border-border text-foreground hover:bg-muted"
+                    >
+                      {savingDescription ? "Guardando..." : "Guardar Novedades"}
+                    </Button>
                   </div>
                 )}
 
-                {/* Botones de Acción */}
-                <div className="space-y-2 pt-4 border-t">
+                {/* Acciones */}
+                <div className="pt-4 border-t border-border space-y-2">
                   {selectedEntrega.estado === "Pendiente" && (
                     <>
                       <Button
-                        className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                        className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
                         onClick={() => {
                           setSelectedDistribuidor(selectedEntrega.distribuidorId || "")
                           setShowAssignDialog(true)
@@ -776,7 +731,7 @@ export default function EntregasPage() {
                           : "Asignar Distribuidor"}
                       </Button>
                       <Button
-                        className="w-full"
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-600 dark:hover:bg-emerald-700"
                         onClick={() => handleMarcarEntregada(selectedEntrega)}
                       >
                         <CheckCircle2 className="h-4 w-4 mr-2" />
@@ -795,7 +750,7 @@ export default function EntregasPage() {
                   <Button
                     variant="outline"
                     onClick={() => setShowDetailModal(false)}
-                    className="w-full"
+                    className="w-full border-border text-foreground hover:bg-muted"
                   >
                     Cerrar
                   </Button>
@@ -805,97 +760,75 @@ export default function EntregasPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Dialog para Asignar Distribuidor */}
+        {/* Dialog Asignar Distribuidor */}
         <Dialog open={showAssignDialog} onOpenChange={setShowAssignDialog}>
-          <DialogContent className="sm:max-w-[400px]">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <User className="h-5 w-5 text-blue-600" />
+          <DialogContent className="sm:max-w-[420px] bg-background border-border">
+            <DialogHeader className="pb-3 border-b border-border">
+              <DialogTitle className="flex items-center gap-2 text-foreground">
+                <User className="h-5 w-5 text-primary" />
                 Asignar Distribuidor
               </DialogTitle>
             </DialogHeader>
-
-            <div className="space-y-4">
-              <div>
-                <p className="text-sm text-slate-600 mb-2">
-                  <span className="font-semibold">Entrega:</span> {selectedEntrega?.id}
-                </p>
-                <p className="text-sm text-slate-600 mb-4">
-                  <span className="font-semibold">Cliente:</span> {selectedEntrega?.clienteNombre}
-                </p>
+            <div className="space-y-4 pt-2">
+              <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1">
+                <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">Entrega:</span> {selectedEntrega?.id.slice(0, 12)}...</p>
+                <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">Cliente:</span> {selectedEntrega?.clienteNombre}</p>
               </div>
-
               <div>
-                <label className="text-sm font-semibold mb-2 block">Selecciona un distribuidor *</label>
+                <label className="text-sm font-semibold text-foreground mb-2 block">Selecciona un distribuidor *</label>
                 <Select value={selectedDistribuidor} onValueChange={setSelectedDistribuidor}>
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger className="w-full bg-background border-border text-foreground">
                     <SelectValue placeholder="Elige un distribuidor..." />
                   </SelectTrigger>
-                  <SelectContent>
-                    {distribuidores.map((distribuidor) => (
-                      <SelectItem key={distribuidor.id} value={distribuidor.id}>
-                        {distribuidor.nombre}
-                      </SelectItem>
+                  <SelectContent className="bg-background border-border">
+                    {distribuidores.map((d) => (
+                      <SelectItem key={d.id} value={d.id} className="text-foreground">{d.nombre}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
             </div>
-
-            <div className="flex gap-2 justify-end">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setShowAssignDialog(false)
-                  setSelectedDistribuidor("")
-                }}
-                disabled={assigningDistribuidor}
-              >
+            <div className="flex gap-2 justify-end pt-3 border-t border-border">
+              <Button variant="outline" onClick={() => { setShowAssignDialog(false); setSelectedDistribuidor("") }} disabled={assigningDistribuidor} className="border-border text-foreground hover:bg-muted">
                 Cancelar
               </Button>
-              <Button
-                onClick={handleAssignDistribuidor}
-                disabled={assigningDistribuidor || !selectedDistribuidor}
-                className="bg-blue-600 hover:bg-blue-700"
-              >
+              <Button onClick={handleAssignDistribuidor} disabled={assigningDistribuidor || !selectedDistribuidor} className="bg-primary hover:bg-primary/90 text-primary-foreground">
                 {assigningDistribuidor ? "Asignando..." : "Asignar"}
               </Button>
             </div>
           </DialogContent>
         </Dialog>
 
-        {/* Alert Dialog para Cancelación */}
+        {/* Alert Cancelación */}
         <AlertDialog open={showCancelConfirm} onOpenChange={setShowCancelConfirm}>
-          <AlertDialogContent>
+          <AlertDialogContent className="bg-background border-border">
             <AlertDialogHeader>
-              <AlertDialogTitle>Cancelar Entrega</AlertDialogTitle>
-              <AlertDialogDescription>
-                ¿Estás seguro de que deseas cancelar esta entrega? Esta acción no se puede deshacer.
+              <AlertDialogTitle className="text-foreground">Cancelar Entrega</AlertDialogTitle>
+              <AlertDialogDescription className="text-muted-foreground">
+                Esta acción no se puede deshacer. Proporciona una justificación obligatoria.
               </AlertDialogDescription>
             </AlertDialogHeader>
-
-            <div className="space-y-3">
-              <div>
-                <label className="text-sm font-medium">Justificación de la cancelación *</label>
-                <Textarea
-                  placeholder="Explica el motivo por el cual se cancela esta entrega..."
-                  value={cancelationReason}
-                  onChange={(e) => setCancelationReason(e.target.value)}
-                  disabled={cancelingEntrega}
-                  className="min-h-[100px] mt-2"
-                />
-                {!cancelationReason.trim() && (
-                  <p className="text-xs text-red-600 mt-1">La justificación es obligatoria</p>
-                )}
-              </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">Justificación *</label>
+              <Textarea
+                placeholder="Explica el motivo de la cancelación..."
+                value={cancelationReason}
+                onChange={(e) => setCancelationReason(e.target.value)}
+                disabled={cancelingEntrega}
+                className="min-h-[100px] bg-background border-border text-foreground resize-none"
+              />
+              {!cancelationReason.trim() && (
+                <p className="text-xs text-destructive">La justificación es obligatoria</p>
+              )}
             </div>
-
-            <div className="flex gap-2">
-              <AlertDialogCancel disabled={cancelingEntrega}>No, mantener</AlertDialogCancel>
+            <div className="flex gap-2 pt-2">
+              <AlertDialogCancel disabled={cancelingEntrega} className="border-border text-foreground hover:bg-muted">
+                No, mantener
+              </AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => selectedEntrega && handleCancelEntrega(selectedEntrega)}
                 disabled={cancelingEntrega || !cancelationReason.trim()}
-                className="bg-red-600 hover:bg-red-700"
+                className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
               >
                 {cancelingEntrega ? "Cancelando..." : "Sí, cancelar"}
               </AlertDialogAction>
