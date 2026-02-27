@@ -1,7 +1,7 @@
 "use client"
 
 import { Textarea } from "@/components/ui/textarea"
-
+import { ProtectedRoute } from "@/components/protected-route"
 import React, { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -48,7 +48,6 @@ import {
 import { db, getDb } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
-import { ProtectedRoute } from "@/components/protected-route"
 
 interface Proveedor {
   id: string

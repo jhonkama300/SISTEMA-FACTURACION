@@ -83,6 +83,8 @@ export default function UsuariosPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [showChangeRoleConfirm, setShowChangeRoleConfirm] = useState(false)
+  const [selectedUserForRoleChange, setSelectedUserForRoleChange] = useState<{ usuario: Usuario; nuevoRol: UserRole } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   
   const [formData, setFormData] = useState({
@@ -493,6 +495,60 @@ export default function UsuariosPage() {
     }
   }
 
+  const handleUpdateRol = async (usuario: Usuario, nuevoRol: UserRole) => {
+    try {
+      // Prevent changing own role
+      if (usuario.id === currentUser?.id) {
+        toast({
+          title: "Error",
+          description: "No puedes cambiar tu propio rol",
+          variant: "destructive"
+        })
+        return
+      }
+
+      // If role hasn't changed, don't do anything
+      if (usuario.rol === nuevoRol) {
+        return
+      }
+
+      setSaving(true)
+
+      if (!db) {
+        toast({
+          title: "Error",
+          description: "Error de conexión con la base de datos",
+          variant: "destructive"
+        })
+        setSaving(false)
+        return
+      }
+
+      const userRef = doc(getDb(), "usuarios", usuario.id)
+      await updateDoc(userRef, {
+        rol: nuevoRol,
+        updatedAt: new Date().toISOString(),
+        updatedBy: currentUser?.id || "unknown"
+      })
+
+      toast({
+        title: "Rol actualizado",
+        description: `El rol de ${usuario.nombre} ha sido cambiado a ${nuevoRol}`,
+      })
+
+      // The real-time listener will update the state automatically
+    } catch (error) {
+      console.error("Error updating role:", error)
+      toast({
+        title: "Error",
+        description: "Error al actualizar el rol",
+        variant: "destructive"
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const openEdit = (usuario: Usuario) => {
     setSelectedUser(usuario)
     setFormData({
@@ -530,6 +586,13 @@ export default function UsuariosPage() {
             {rol}
           </Badge>
         )
+      case "Distribuidor":
+        return (
+          <Badge className="bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:bg-amber-900/30 dark:text-amber-400 dark:border-amber-800 transition-colors">
+            <Truck className="w-3 h-3 mr-1" />
+            {rol}
+          </Badge>
+        )
       default:
         return <Badge variant="outline">{rol}</Badge>
     }
@@ -554,7 +617,7 @@ export default function UsuariosPage() {
   }
 
   return (
-    <ProtectedRoute allowedRoles={["Administrador"]}>
+    <ProtectedRoute requiredRole="Administrador">
       <div className="container mx-auto p-6 space-y-6 animate-in fade-in duration-500">
         <PageHeader
           title="Gestión de Usuarios"
@@ -709,9 +772,32 @@ export default function UsuariosPage() {
                             )}
                           </div>
 
-                          <div className="flex gap-2 flex-wrap justify-center">
-                            {getRolBadge(usuario.rol)}
-                            {getEstadoBadge(usuario.estado)}
+                          <div className="flex gap-2 flex-wrap justify-center w-full items-start">
+                            <div className="flex-1 min-w-[150px]">
+                              <label className="text-xs font-semibold text-muted-foreground mb-1 block">Rol</label>
+                              <Select
+                                value={usuario.rol}
+                                onValueChange={(nuevoRol: UserRole) => {
+                                  if (nuevoRol !== usuario.rol) {
+                                    setSelectedUserForRoleChange({ usuario, nuevoRol })
+                                    setShowChangeRoleConfirm(true)
+                                  }
+                                }}
+                              >
+                                <SelectTrigger className="w-full text-xs h-9 bg-background hover:bg-muted transition-colors">
+                                  <SelectValue placeholder="Seleccionar rol" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="Administrador">Administrador</SelectItem>
+                                  <SelectItem value="Vendedor">Vendedor</SelectItem>
+                                  <SelectItem value="Distribuidor">Distribuidor</SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            <div className="flex-none">
+                              <label className="text-xs font-semibold text-muted-foreground mb-1 block">Estado</label>
+                              {getEstadoBadge(usuario.estado)}
+                            </div>
                           </div>
 
                           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1142,6 +1228,45 @@ export default function UsuariosPage() {
               <AlertDialogAction onClick={handleDelete} disabled={saving} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
                 {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Eliminar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* Role Change Confirmation Dialog */}
+        <AlertDialog open={showChangeRoleConfirm} onOpenChange={setShowChangeRoleConfirm}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <Shield className="h-5 w-5 text-blue-600" />
+                Cambiar Rol
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {selectedUserForRoleChange && (
+                  <>
+                    Estás a punto de cambiar el rol de <strong>{selectedUserForRoleChange.usuario.nombre}</strong> de <strong>{selectedUserForRoleChange.usuario.rol}</strong> a <strong>{selectedUserForRoleChange.nuevoRol}</strong>.
+                    <br />
+                    <br />
+                    Este cambio afectará los permisos y acceso a vistas del sistema. ¿Estás seguro?
+                  </>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={saving}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction 
+                onClick={async () => {
+                  if (selectedUserForRoleChange) {
+                    await handleUpdateRol(selectedUserForRoleChange.usuario, selectedUserForRoleChange.nuevoRol)
+                    setShowChangeRoleConfirm(false)
+                    setSelectedUserForRoleChange(null)
+                  }
+                }} 
+                disabled={saving} 
+                className="bg-blue-600 hover:bg-blue-700 text-white"
+              >
+                {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                Cambiar Rol
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

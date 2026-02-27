@@ -38,7 +38,7 @@ import Image from "next/image"
 import { doc, getDoc, setDoc } from "firebase/firestore"
 import { db, getDb } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
-import { ProtectedRoute } from "@/components/protected-route"
+import { useToast } from "@/hooks/use-toast"
 
 interface CompanyData {
   nombre: string
