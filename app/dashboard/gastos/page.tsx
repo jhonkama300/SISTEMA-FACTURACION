@@ -1,5 +1,6 @@
 "use client"
 
+import { ProtectedRoute } from "@/components/protected-route"
 import React, { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -546,7 +547,7 @@ export default function GastosPage() {
   }
 
   return (
-    <ProtectedRoute>
+    <ProtectedRoute requiredRole="Administrador">
       <div className="flex-1 flex flex-col">
         <PageHeader
           title="Gastos"

@@ -1,5 +1,6 @@
 "use client"
 
+import { ProtectedRoute } from "@/components/protected-route"
 import { useMemo } from "react"
 import { DollarSign } from "lucide-react" // Import DollarSign
 import { ShoppingCart } from "lucide-react" // Import ShoppingCart
@@ -431,6 +432,7 @@ export default function VentasPage() {
           ventaId: ventaRef.id,
           clienteId: clienteSeleccionado.id,
           clienteNombre: clienteSeleccionado.nombre,
+          clientePoblacion: clienteSeleccionado.poblacion,
           clienteDireccion: clienteSeleccionado.direccion,
           clienteTelefono: clienteSeleccionado.telefono,
           clienteNegocio: clienteSeleccionado.negocio,
@@ -480,7 +482,8 @@ export default function VentasPage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <ProtectedRoute requiredRole={["Administrador", "Vendedor"]}>
+      <div className="space-y-6 animate-fade-in">
       {/* Loading Indicator */}
       {dataLoading && (
         <div className="flex items-center justify-center p-8 bg-muted/50 rounded-lg border">
@@ -1119,5 +1122,6 @@ export default function VentasPage() {
         </DialogContent>
       </Dialog>
     </div>
+    </ProtectedRoute>
   )
 }

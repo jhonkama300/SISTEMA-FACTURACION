@@ -29,7 +29,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { PageHeader } from "@/components/ui/page-header"
-import { Truck, Search, CheckCircle2, MapPin, Phone, Package, X, Calendar, Clock, Eye, TrendingUp, ArrowRight, Zap } from "lucide-react"
+import { Truck, Search, CheckCircle2, MapPin, Phone, Package, X, Calendar, Clock, Eye, TrendingUp, ArrowRight, Zap, User, DollarSign, AlertCircle } from "lucide-react"
 import {
   collection,
   getDocs,
@@ -43,12 +43,20 @@ import { getDb } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
 interface Entrega {
   id: string
   ventaId: string
   clienteId: string
   clienteNombre: string
+  clientePoblacion: string
   clienteDireccion: string
   clienteTelefono: string
   clienteNegocio: string
@@ -74,6 +82,7 @@ export default function EntregasPage() {
   const { user } = useAuth()
   const { toast } = useToast()
   const [entregas, setEntregas] = useState<Entrega[]>([])
+  const [distribuidores, setDistribuidores] = useState<any[]>([])
   const [busqueda, setBusqueda] = useState("")
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [loading, setLoading] = useState(true)
@@ -84,25 +93,30 @@ export default function EntregasPage() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [cancelingEntrega, setCancelingEntrega] = useState(false)
   const [cancelationReason, setCancelationReason] = useState("")
+  const [showAssignDialog, setShowAssignDialog] = useState(false)
+  const [selectedDistribuidor, setSelectedDistribuidor] = useState("")
+  const [assigningDistribuidor, setAssigningDistribuidor] = useState(false)
 
   const filteredEntregas = entregas.filter((entrega) => {
     const matchesBusqueda =
       entrega.clienteNombre.toLowerCase().includes(busqueda.toLowerCase()) ||
       entrega.clienteDireccion.toLowerCase().includes(busqueda.toLowerCase()) ||
+      entrega.clientePoblacion.toLowerCase().includes(busqueda.toLowerCase()) ||
       entrega.id.toLowerCase().includes(busqueda.toLowerCase())
     const matchesEstado = filtroEstado === "todos" || entrega.estado === filtroEstado
     return matchesBusqueda && matchesEstado
   })
 
   useEffect(() => {
-    const loadEntregas = async () => {
+    const loadData = async () => {
       if (!user?.id) return
 
       try {
         setLoading(true)
         const db = getDb()
+        
+        // Load entregas
         const entregasRef = collection(db, "entregas")
-
         const snapshot = await getDocs(entregasRef)
         let entregasData = snapshot.docs.map((doc) => ({
           id: doc.id,
@@ -118,11 +132,23 @@ export default function EntregasPage() {
         }
 
         setEntregas(entregasData)
+
+        // Load distribuidores (only for admin)
+        if (user?.rol === "Administrador") {
+          const usuariosRef = collection(db, "usuarios")
+          const distribuidoresQuery = query(usuariosRef, where("rol", "==", "Distribuidor"))
+          const distribuidoresSnapshot = await getDocs(distribuidoresQuery)
+          const distribuidoresData = distribuidoresSnapshot.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }))
+          setDistribuidores(distribuidoresData)
+        }
       } catch (error) {
-        console.error("Error loading entregas:", error)
+        console.error("Error loading data:", error)
         toast({
           title: "Error",
-          description: "No se pudieron cargar las entregas",
+          description: "No se pudieron cargar los datos",
           variant: "destructive",
         })
       } finally {
@@ -130,8 +156,8 @@ export default function EntregasPage() {
       }
     }
 
-    loadEntregas()
-  }, [user?.id, toast])
+    loadData()
+  }, [user?.id, toast, user?.rol])
 
   useEffect(() => {
     if (selectedEntrega) {
@@ -197,6 +223,61 @@ export default function EntregasPage() {
         description: "No se pudo actualizar la entrega",
         variant: "destructive",
       })
+    }
+  }
+
+  const handleAssignDistribuidor = async () => {
+    if (!selectedEntrega || !selectedDistribuidor) return
+
+    try {
+      setAssigningDistribuidor(true)
+      const db = getDb()
+
+      const selectedDist = distribuidores.find(d => d.id === selectedDistribuidor)
+
+      await updateDoc(doc(db, "entregas", selectedEntrega.id), {
+        distribuidorId: selectedDistribuidor,
+        distribuidorNombre: selectedDist?.nombre || "No asignado",
+      })
+
+      setEntregas((prev) =>
+        prev.map((e) =>
+          e.id === selectedEntrega.id
+            ? { 
+                ...e, 
+                distribuidorId: selectedDistribuidor,
+                distribuidorNombre: selectedDist?.nombre || "No asignado",
+              }
+            : e
+        )
+      )
+
+      setSelectedEntrega((prev) =>
+        prev
+          ? {
+              ...prev,
+              distribuidorId: selectedDistribuidor,
+              distribuidorNombre: selectedDist?.nombre || "No asignado",
+            }
+          : prev
+      )
+
+      toast({
+        title: "Éxito",
+        description: `Distribuidor asignado: ${selectedDist?.nombre}`,
+      })
+      
+      setShowAssignDialog(false)
+      setSelectedDistribuidor("")
+    } catch (error) {
+      console.error("Error assigning distribuidor:", error)
+      toast({
+        title: "Error",
+        description: "No se pudo asignar el distribuidor",
+        variant: "destructive",
+      })
+    } finally {
+      setAssigningDistribuidor(false)
     }
   }
 
@@ -321,7 +402,7 @@ export default function EntregasPage() {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
                 <Input
-                  placeholder="Buscar por cliente, dirección o ID..."
+                  placeholder="Buscar por cliente, población, dirección o ID..."
                   value={busqueda}
                   onChange={(e) => setBusqueda(e.target.value)}
                   className="pl-10 py-3 bg-white border-slate-200 text-slate-700 placeholder:text-slate-400"
@@ -382,86 +463,113 @@ export default function EntregasPage() {
                   </div>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="border border-slate-200 rounded-lg overflow-hidden shadow-sm">
                   <Table>
                     <TableHeader>
-                      <TableRow className="bg-gradient-to-r from-slate-50 to-slate-100 border-b border-slate-300 hover:bg-slate-100">
-                        <TableHead className="font-bold text-slate-800 py-4 px-6 text-sm">ID Entrega</TableHead>
-                        <TableHead className="font-bold text-slate-800 px-6 text-sm">Cliente</TableHead>
-                        <TableHead className="font-bold text-slate-800 px-6 text-sm hidden lg:table-cell">Negocio</TableHead>
-                        <TableHead className="font-bold text-slate-800 px-6 text-sm hidden xl:table-cell">Dirección</TableHead>
-                        <TableHead className="font-bold text-slate-800 px-6 text-sm">Fecha</TableHead>
-                        <TableHead className="font-bold text-slate-800 px-6 text-sm hidden md:table-cell">Hora</TableHead>
-                        <TableHead className="font-bold text-slate-800 px-6 text-sm text-right">Total</TableHead>
-                        <TableHead className="font-bold text-slate-800 px-6 text-sm">Estado</TableHead>
-                        <TableHead className="font-bold text-slate-800 px-6 text-sm text-center">Acción</TableHead>
+                      <TableRow className="bg-gradient-to-r from-slate-900 to-slate-800 hover:bg-slate-800 border-0">
+                        <TableHead className="font-bold text-white py-3 px-6 text-xs uppercase tracking-wide">ID Entrega</TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide">Cliente</TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide hidden lg:table-cell">Población</TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide hidden xl:table-cell">Dirección</TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide hidden md:table-cell flex items-center gap-1">
+                          <User className="h-3 w-3" />
+                          Distribuidor
+                        </TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide">Fecha</TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide hidden md:table-cell">Hora</TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide text-right">Total</TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide">Estado</TableHead>
+                        <TableHead className="font-bold text-white px-6 text-xs uppercase tracking-wide text-center">Acción</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {filteredEntregas.map((entrega, idx) => (
                         <TableRow
                           key={entrega.id}
-                          className={`border-b border-slate-200 hover:bg-blue-50 transition-colors ${
-                            idx % 2 === 0 ? "bg-white" : "bg-slate-50/40"
-                          }`}
+                          className="border-b border-slate-200 last:border-b-0 hover:bg-blue-50 transition-all duration-200 group"
                         >
-                          <TableCell className="px-6 py-4">
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50">
                             <div className="flex items-center gap-2">
-                              <code className="text-xs font-mono bg-slate-100 px-2.5 py-1 rounded text-slate-700 font-bold whitespace-nowrap">
-                                {entrega.id.slice(0, 10)}
-                              </code>
+                              <div className="inline-flex items-center px-3 py-1.5 bg-blue-100 rounded-md border border-blue-200">
+                                <code className="text-xs font-mono text-blue-700 font-bold whitespace-nowrap">
+                                  {entrega.id.slice(0, 10)}
+                                </code>
+                              </div>
                             </div>
                           </TableCell>
-                          <TableCell className="px-6 py-4">
-                            <div className="flex flex-col gap-0.5">
-                              <p className="font-semibold text-slate-900">{entrega.clienteNombre}</p>
-                              <p className="text-xs text-slate-500">{entrega.clienteTelefono}</p>
-                            </div>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 hidden lg:table-cell">
-                            <Badge variant="outline" className="text-xs">{entrega.clienteNegocio}</Badge>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 hidden xl:table-cell">
-                            <p className="text-sm text-slate-600 truncate max-w-xs flex items-center gap-1">
-                              <MapPin className="h-4 w-4 text-slate-400 flex-shrink-0" />
-                              {entrega.clienteDireccion}
-                            </p>
-                          </TableCell>
-                          <TableCell className="px-6 py-4">
-                            <p className="font-medium text-slate-900 text-sm">
-                              {entrega.fechaCreacion?.toDate?.()?.toLocaleDateString?.("es-CO") ||
-                                new Date(entrega.fechaCreacion?.seconds * 1000)?.toLocaleDateString?.("es-CO")}
-                            </p>
-                          </TableCell>
-                          <TableCell className="px-6 py-4 hidden md:table-cell">
-                            {entrega.horaEntrega ? (
-                              <p className="font-medium text-slate-900 text-sm flex items-center gap-1">
-                                <Clock className="h-4 w-4 text-blue-600" />
-                                {entrega.horaEntrega}
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50">
+                            <div className="flex flex-col gap-1">
+                              <p className="font-semibold text-slate-900 text-sm">{entrega.clienteNombre}</p>
+                              <p className="text-xs text-slate-500 flex items-center gap-1">
+                                <Phone className="h-3 w-3 text-slate-400" />
+                                {entrega.clienteTelefono}
                               </p>
+                            </div>
+                          </TableCell>
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 hidden lg:table-cell">
+                            <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-green-50 rounded-md border border-green-200">
+                              <MapPin className="h-3 w-3 text-green-600" />
+                              <p className="text-sm font-medium text-green-700">{entrega.clientePoblacion}</p>
+                            </div>
+                          </TableCell>
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 hidden xl:table-cell">
+                            <p className="text-xs text-slate-600 max-w-xs truncate">{entrega.clienteDireccion}</p>
+                          </TableCell>
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 hidden md:table-cell">
+                            {entrega.distribuidorNombre && entrega.distribuidorNombre !== "No asignado" ? (
+                              <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-purple-50 rounded-md border border-purple-200">
+                                <User className="h-3 w-3 text-purple-600" />
+                                <p className="text-sm font-medium text-purple-700">{entrega.distribuidorNombre}</p>
+                              </div>
                             ) : (
-                              <p className="text-slate-400 text-sm">-</p>
+                              <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-amber-50 rounded-md border border-amber-200">
+                                <AlertCircle className="h-3 w-3 text-amber-600" />
+                                <p className="text-xs font-semibold text-amber-700">Sin asignar</p>
+                              </div>
                             )}
                           </TableCell>
-                          <TableCell className="px-6 py-4 text-right">
-                            <p className="font-bold text-slate-900 text-base">
-                              ${entrega.total.toLocaleString()}
-                            </p>
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50">
+                            <div className="flex items-center gap-2">
+                              <Calendar className="h-4 w-4 text-slate-400" />
+                              <p className="font-medium text-slate-900 text-sm">
+                                {entrega.fechaCreacion?.toDate?.()?.toLocaleDateString?.("es-CO") ||
+                                  new Date(entrega.fechaCreacion?.seconds * 1000)?.toLocaleDateString?.("es-CO")}
+                              </p>
+                            </div>
                           </TableCell>
-                          <TableCell className="px-6 py-4">
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 hidden md:table-cell">
+                            {entrega.horaEntrega ? (
+                              <div className="flex items-center gap-2">
+                                <Clock className="h-4 w-4 text-blue-600" />
+                                <p className="font-medium text-slate-900 text-sm">{entrega.horaEntrega}</p>
+                              </div>
+                            ) : (
+                              <p className="text-slate-400 text-sm font-medium">-</p>
+                            )}
+                          </TableCell>
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 text-right">
+                            <div className="inline-flex items-center justify-end gap-2 px-3 py-1.5 bg-green-50 rounded-md border border-green-200">
+                              <DollarSign className="h-4 w-4 text-green-600" />
+                              <p className="font-bold text-green-700 text-sm">
+                                ${entrega.total.toLocaleString()}
+                              </p>
+                            </div>
+                          </TableCell>
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50">
                             {getEstadoBadge(entrega.estado)}
                           </TableCell>
-                          <TableCell className="px-6 py-4 text-center">
+                          <TableCell className="px-6 py-4 bg-white group-hover:bg-blue-50 text-center">
                             <Button
-                              variant="ghost"
+                              variant="outline"
                               size="sm"
                               onClick={() => {
                                 setSelectedEntrega(entrega)
                                 setShowDetailModal(true)
                               }}
-                              className="hover:bg-blue-100 hover:text-blue-600 text-slate-700 transition-colors"
+                              className="border-blue-200 bg-blue-50 hover:bg-blue-100 hover:text-blue-700 text-blue-600 transition-all"
                             >
-                              <Eye className="h-4 w-4" />
+                              <Eye className="h-4 w-4 mr-1" />
+                              Ver
                             </Button>
                           </TableCell>
                         </TableRow>
@@ -476,16 +584,16 @@ export default function EntregasPage() {
 
         {/* Modal de Detalles */}
         <Dialog open={showDetailModal} onOpenChange={setShowDetailModal}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
+          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto p-6">
+            <DialogHeader className="mb-6">
               <DialogTitle className="text-2xl font-bold">Detalles de Entrega</DialogTitle>
               <p className="text-sm text-slate-500 font-mono mt-2">{selectedEntrega?.id}</p>
             </DialogHeader>
 
             {selectedEntrega && (
-              <div className="space-y-5">
+              <div className="space-y-6">
                 {/* Estado y Total - Tarjetas */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-3 gap-3">
                   <div className="p-4 rounded-lg bg-blue-50 border border-blue-200">
                     <p className="text-xs text-blue-600 font-semibold uppercase tracking-wide">Estado</p>
                     <div className="mt-3">{getEstadoBadge(selectedEntrega.estado)}</div>
@@ -494,56 +602,94 @@ export default function EntregasPage() {
                     <p className="text-xs text-green-600 font-semibold uppercase tracking-wide">Total a Entregar</p>
                     <p className="text-2xl font-bold text-green-700 mt-2">${selectedEntrega.total.toLocaleString()}</p>
                   </div>
+                  <div className="p-4 rounded-lg bg-purple-50 border border-purple-200">
+                    <p className="text-xs text-purple-600 font-semibold uppercase tracking-wide">Distribuidor</p>
+                    <p className={`font-bold mt-2 ${
+                      selectedEntrega.distribuidorNombre && selectedEntrega.distribuidorNombre !== "No asignado"
+                        ? "text-purple-700"
+                        : "text-amber-600"
+                    }`}>
+                      {selectedEntrega.distribuidorNombre && selectedEntrega.distribuidorNombre !== "No asignado"
+                        ? selectedEntrega.distribuidorNombre
+                        : "Sin asignar"}
+                    </p>
+                  </div>
                 </div>
 
-                {/* Información del Cliente */}
-                <div className="space-y-3">
-                  <h3 className="font-semibold flex items-center gap-2">
-                    <MapPin className="h-4 w-4 text-slate-600" />
-                    Información del Cliente
-                  </h3>
+                {/* Información del Cliente - 2 Columnas */}
+                <div className="grid grid-cols-2 gap-4">
+                  {/* Columna Izquierda - Datos Principales */}
                   <div className="space-y-3">
-                    <div className="grid grid-cols-2 gap-3">
+                    <h3 className="font-semibold text-lg flex items-center gap-2 text-slate-900">
+                      <MapPin className="h-5 w-5 text-slate-600" />
+                      Cliente
+                    </h3>
+                    <div className="space-y-2">
                       <div className="p-3 rounded-lg bg-slate-100">
-                        <p className="text-xs text-slate-600 font-semibold">Nombre</p>
-                        <p className="font-semibold text-slate-900 mt-1">{selectedEntrega.clienteNombre}</p>
+                        <p className="text-xs text-slate-600 font-semibold uppercase">Nombre</p>
+                        <p className="font-semibold text-slate-900 mt-2">{selectedEntrega.clienteNombre}</p>
                       </div>
                       <div className="p-3 rounded-lg bg-slate-100">
-                        <p className="text-xs text-slate-600 font-semibold">Negocio</p>
-                        <p className="font-semibold text-slate-900 mt-1">{selectedEntrega.clienteNegocio}</p>
+                        <p className="text-xs text-slate-600 font-semibold uppercase">Empresa / Negocio</p>
+                        <p className="font-semibold text-slate-900 mt-2">{selectedEntrega.clienteNegocio}</p>
+                      </div>
+                      <div className="p-3 rounded-lg bg-slate-100">
+                        <p className="text-xs text-slate-600 font-semibold uppercase flex items-center gap-1">
+                          <MapPin className="h-3 w-3" />
+                          Población
+                        </p>
+                        <p className="font-semibold text-slate-900 mt-2">{selectedEntrega.clientePoblacion}</p>
+                      </div>
+                      <div className="p-3 rounded-lg bg-slate-100">
+                        <p className="text-xs text-slate-600 font-semibold uppercase flex items-center gap-2">
+                          <Phone className="h-3 w-3" />
+                          Teléfono
+                        </p>
+                        <p className="font-semibold text-slate-900 mt-2">{selectedEntrega.clienteTelefono}</p>
                       </div>
                     </div>
-                    <div className="p-3 rounded-lg bg-slate-100">
-                      <p className="text-xs text-slate-600 font-semibold">Dirección</p>
-                      <p className="font-semibold text-slate-900 mt-1">{selectedEntrega.clienteDireccion}</p>
-                    </div>
-                    <div className="p-3 rounded-lg bg-slate-100">
-                      <p className="text-xs text-slate-600 font-semibold flex items-center gap-2">
-                        <Phone className="h-4 w-4" />
-                        Teléfono
-                      </p>
-                      <p className="font-semibold text-slate-900 mt-1">{selectedEntrega.clienteTelefono}</p>
+                  </div>
+
+                  {/* Columna Derecha - Dirección y Detalles */}
+                  <div className="space-y-3">
+                    <h3 className="font-semibold text-lg flex items-center gap-2 text-slate-900">
+                      <Package className="h-5 w-5 text-slate-600" />
+                      Ubicación
+                    </h3>
+                    <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 h-full">
+                      <p className="text-xs text-slate-600 font-semibold uppercase mb-2">Dirección Completa</p>
+                      <p className="font-semibold text-slate-900 text-sm leading-relaxed">{selectedEntrega.clienteDireccion}</p>
+                      
+                      {selectedEntrega.descripcion && (
+                        <div className="mt-4 pt-4 border-t border-slate-200">
+                          <p className="text-xs text-slate-600 font-semibold uppercase mb-2">Observaciones</p>
+                          <p className="text-sm text-slate-700">{selectedEntrega.descripcion}</p>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 {/* Productos */}
                 <div className="space-y-3">
-                  <h3 className="font-semibold flex items-center gap-2">
-                    <Package className="h-4 w-4 text-slate-600" />
+                  <h3 className="font-semibold text-lg flex items-center gap-2 text-slate-900">
+                    <Package className="h-5 w-5 text-slate-600" />
                     Productos ({selectedEntrega.productos.length})
                   </h3>
-                  <div className="space-y-2">
+                  <div className="space-y-2 max-h-[300px] overflow-y-auto">
                     {selectedEntrega.productos.map((producto, idx) => (
-                      <div key={idx} className="p-4 rounded-lg bg-slate-50 border border-slate-200">
+                      <div key={idx} className="p-4 rounded-lg bg-slate-50 border border-slate-200 hover:border-slate-300 transition">
                         <div className="flex justify-between items-start mb-2">
-                          <div>
+                          <div className="flex-1">
                             <p className="font-semibold text-slate-900">{producto.nombre}</p>
-                            <p className="text-xs text-slate-500 mt-0.5">{producto.codigo}</p>
+                            <p className="text-xs text-slate-500 mt-1">{producto.codigo}</p>
                           </div>
-                          <p className="font-bold text-slate-900">${producto.precioUnitario.toLocaleString()}</p>
+                          <p className="font-bold text-slate-900 whitespace-nowrap ml-2">${producto.precioUnitario.toLocaleString()}</p>
                         </div>
-                        <p className="text-sm text-slate-600">Cantidad: {producto.cantidad} un.</p>
+                        <div className="flex justify-between items-center text-sm text-slate-600">
+                          <span>Cantidad: {producto.cantidad} un.</span>
+                          <span className="font-semibold text-slate-900">${(producto.precioUnitario * producto.cantidad).toLocaleString()}</span>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -618,8 +764,20 @@ export default function EntregasPage() {
                   {selectedEntrega.estado === "Pendiente" && (
                     <>
                       <Button
+                        className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                        onClick={() => {
+                          setSelectedDistribuidor(selectedEntrega.distribuidorId || "")
+                          setShowAssignDialog(true)
+                        }}
+                      >
+                        <User className="h-4 w-4 mr-2" />
+                        {selectedEntrega.distribuidorNombre && selectedEntrega.distribuidorNombre !== "No asignado"
+                          ? "Cambiar Distribuidor"
+                          : "Asignar Distribuidor"}
+                      </Button>
+                      <Button
+                        className="w-full"
                         onClick={() => handleMarcarEntregada(selectedEntrega)}
-                        className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-2"
                       >
                         <CheckCircle2 className="h-4 w-4 mr-2" />
                         Marcar como Entregada
@@ -644,6 +802,65 @@ export default function EntregasPage() {
                 </div>
               </div>
             )}
+          </DialogContent>
+        </Dialog>
+
+        {/* Dialog para Asignar Distribuidor */}
+        <Dialog open={showAssignDialog} onOpenChange={setShowAssignDialog}>
+          <DialogContent className="sm:max-w-[400px]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <User className="h-5 w-5 text-blue-600" />
+                Asignar Distribuidor
+              </DialogTitle>
+            </DialogHeader>
+
+            <div className="space-y-4">
+              <div>
+                <p className="text-sm text-slate-600 mb-2">
+                  <span className="font-semibold">Entrega:</span> {selectedEntrega?.id}
+                </p>
+                <p className="text-sm text-slate-600 mb-4">
+                  <span className="font-semibold">Cliente:</span> {selectedEntrega?.clienteNombre}
+                </p>
+              </div>
+
+              <div>
+                <label className="text-sm font-semibold mb-2 block">Selecciona un distribuidor *</label>
+                <Select value={selectedDistribuidor} onValueChange={setSelectedDistribuidor}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Elige un distribuidor..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {distribuidores.map((distribuidor) => (
+                      <SelectItem key={distribuidor.id} value={distribuidor.id}>
+                        {distribuidor.nombre}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="flex gap-2 justify-end">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setShowAssignDialog(false)
+                  setSelectedDistribuidor("")
+                }}
+                disabled={assigningDistribuidor}
+              >
+                Cancelar
+              </Button>
+              <Button
+                onClick={handleAssignDistribuidor}
+                disabled={assigningDistribuidor || !selectedDistribuidor}
+                className="bg-blue-600 hover:bg-blue-700"
+              >
+                {assigningDistribuidor ? "Asignando..." : "Asignar"}
+              </Button>
+            </div>
           </DialogContent>
         </Dialog>
 

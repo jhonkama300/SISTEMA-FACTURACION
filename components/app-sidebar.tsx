@@ -44,7 +44,7 @@ const navItems = [
   { href: "/dashboard", label: "Panel Principal", icon: Home },
   { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart, adminOnly: true, vendedorOnly: true },
   { href: "/dashboard/facturacion", label: "Facturación", icon: FileText, adminOnly: true },
-  { href: "/dashboard/entregas", label: "Entregas", icon: Truck, adminOnly: true, distributorOnly: true },
+  { href: "/dashboard/entregas", label: "Entregas", icon: Truck, distributorOnly: true },
   { href: "/dashboard/compras", label: "Compras", icon: Package, adminOnly: true },
   { href: "/dashboard/gastos", label: "Gastos", icon: Receipt, adminOnly: true },
   { href: "/dashboard/inventario", label: "Inventario", icon: Package, adminOnly: true, vendedorOnly: true },
@@ -80,12 +80,16 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
   // Filter nav items based on user role
   const filteredNavItems = navItems.filter(item => {
     // Only admins can access items marked as adminOnly
-    if ('adminOnly' in item && item.adminOnly) {
-      return user?.rol === "Administrador"
+    if ('adminOnly' in item && item.adminOnly && user?.rol !== "Administrador") {
+      return false
     }
     // Only distributors can access items marked as distributorOnly
-    if ('distributorOnly' in item && item.distributorOnly) {
-      return user?.rol === "Distribuidor"
+    if ('distributorOnly' in item && item.distributorOnly && user?.rol !== "Distribuidor") {
+      return false
+    }
+    // Vendedores solo ven itemsvendedorOnly
+    if ('vendedorOnly' in item && item.vendedorOnly && user?.rol !== "Vendedor") {
+      return false
     }
     return true
   })

@@ -9,17 +9,21 @@ import { useAuth } from "@/contexts/auth-context"
 interface ProtectedRouteProps {
   children: React.ReactNode
   requiredRole?: ("Administrador" | "Vendedor" | "Distribuidor") | ("Administrador" | "Vendedor" | "Distribuidor")[]
+  allowedRoles?: ("Administrador" | "Vendedor" | "Distribuidor") | ("Administrador" | "Vendedor" | "Distribuidor")[]
 }
 
-export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) {
+export function ProtectedRoute({ children, requiredRole, allowedRoles }: ProtectedRouteProps) {
   const { user, loading, isAuthenticated } = useAuth()
   const router = useRouter()
 
-  // Normalize requiredRole to always be an array
-  const allowedRoles = requiredRole
-    ? Array.isArray(requiredRole)
-      ? requiredRole
-      : [requiredRole]
+  // Support both requiredRole and allowedRoles for compatibility
+  const roles = requiredRole || allowedRoles
+
+  // Normalize roles to always be an array
+  const allowedRolesList = roles
+    ? Array.isArray(roles)
+      ? roles
+      : [roles]
     : undefined
 
   useEffect(() => {
@@ -29,10 +33,10 @@ export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) 
   }, [loading, isAuthenticated, router])
 
   useEffect(() => {
-    if (!loading && user && allowedRoles && !allowedRoles.includes(user.rol)) {
+    if (!loading && user && allowedRolesList && !allowedRolesList.includes(user.rol)) {
       router.push("/dashboard")
     }
-  }, [loading, user, allowedRoles, router])
+  }, [loading, user, allowedRolesList, router])
 
   if (loading) {
     return (
@@ -52,7 +56,7 @@ export function ProtectedRoute({ children, requiredRole }: ProtectedRouteProps) 
     return null
   }
 
-  if (allowedRoles && user && !allowedRoles.includes(user.rol)) {
+  if (allowedRolesList && user && !allowedRolesList.includes(user.rol)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="text-center">

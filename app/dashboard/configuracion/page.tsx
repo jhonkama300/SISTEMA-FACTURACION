@@ -1,5 +1,6 @@
 "use client"
 
+import { ProtectedRoute } from "@/components/protected-route"
 import React, { useState, useRef, useCallback, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -241,7 +242,7 @@ export default function ConfiguracionPage() {
   }
 
   return (
-    <ProtectedRoute allowedRoles={["Administrador"]}>
+    <ProtectedRoute requiredRole="Administrador">
       <div className="space-y-6">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">

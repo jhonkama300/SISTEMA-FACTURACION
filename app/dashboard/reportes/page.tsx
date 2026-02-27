@@ -1,3 +1,4 @@
+import { ProtectedRoute } from "@/components/protected-route"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -69,7 +70,8 @@ const getStatusBadge = (status: string) => {
 
 export default function ReportesPage() {
   return (
-    <div className="space-y-6">
+    <ProtectedRoute requiredRole="Administrador">
+      <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -179,6 +181,7 @@ export default function ReportesPage() {
           </div>
         </CardContent>
       </Card>
-    </div>
+      </div>
+    </ProtectedRoute>
   )
 }

@@ -1,5 +1,6 @@
 "use client"
 
+import { ProtectedRoute } from "@/components/protected-route"
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { db, getDb } from "@/lib/firebase"
@@ -747,7 +748,8 @@ export default function ProveedoresCategoriasPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <ProtectedRoute requiredRole="Administrador">
+      <div className="space-y-6">
       {/* Header */}
       <div>
         <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-1 text-balance">
@@ -1739,6 +1741,7 @@ export default function ProveedoresCategoriasPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+      </div>
+    </ProtectedRoute>
   )
 }
