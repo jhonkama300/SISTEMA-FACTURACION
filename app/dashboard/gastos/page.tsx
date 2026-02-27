@@ -1,6 +1,5 @@
 "use client"
 
-import { ProtectedRoute } from "@/components/protected-route"
 import React, { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -521,7 +520,7 @@ export default function GastosPage() {
       fecha: getBogotaDateString(),
       valor: 0,
       proveedor: "",
-      estadoPago: "Pendiente" as const,
+      estadoPago: "Pendiente" as "Pendiente" | "Parcial" | "Pagado",
       montoPagado: 0,
     })
   }
@@ -547,12 +546,11 @@ export default function GastosPage() {
   }
 
   return (
-    <ProtectedRoute requiredRole="Administrador">
+    <ProtectedRoute>
       <div className="flex-1 flex flex-col">
         <PageHeader
           title="Gastos"
           description="Gestiona y controla los gastos de tu negocio"
-          icon={Receipt}
         />
 
         <div className="flex-1 overflow-auto px-6 py-6">
@@ -567,7 +565,7 @@ export default function GastosPage() {
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-bold bg-gradient-to-br from-primary to-primary/60 bg-clip-text text-transparent">
+                  <div className="text-2xl font-bold bg-linear-to-br from-primary to-primary/60 bg-clip-text text-transparent">
                     {formatCurrency(totalGastos)}
                   </div>
                   <p className="text-xs text-muted-foreground mt-1">
@@ -647,7 +645,7 @@ export default function GastosPage() {
 
               <div className="flex gap-2 flex-wrap">
                 <Select value={filtroEstado} onValueChange={setFiltroEstado}>
-                  <SelectTrigger className="w-[140px]">
+                  <SelectTrigger className="w-35">
                     <SelectValue placeholder="Estado" />
                   </SelectTrigger>
                   <SelectContent>
@@ -659,7 +657,7 @@ export default function GastosPage() {
                 </Select>
 
                 <Select value={filtroCategoria} onValueChange={setFiltroCategoria}>
-                  <SelectTrigger className="w-[160px]">
+                  <SelectTrigger className="w-40">
                     <SelectValue placeholder="Categoría" />
                   </SelectTrigger>
                   <SelectContent>
@@ -804,7 +802,7 @@ export default function GastosPage() {
                                 <div>
                                   <div className="font-semibold text-foreground">{gasto.nombre}</div>
                                   {gasto.descripcion && (
-                                    <div className="text-xs text-muted-foreground truncate max-w-[250px] mt-0.5">
+                                    <div className="text-xs text-muted-foreground truncate max-w-62.5 mt-0.5">
                                       {gasto.descripcion}
                                     </div>
                                   )}

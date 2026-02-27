@@ -1741,6 +1741,7 @@ export default function ProveedoresCategoriasPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      </div>
     </ProtectedRoute>
   )
 }
