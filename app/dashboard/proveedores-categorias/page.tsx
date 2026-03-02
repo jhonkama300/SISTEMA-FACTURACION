@@ -173,6 +173,14 @@ export default function ProveedoresCategoriasPage() {
   const [selectedProveedorGastos, setSelectedProveedorGastos] = useState<Proveedor | null>(null)
   const [gastosProveedor, setGastosProveedor] = useState<any[]>([])
   const [loadingGastos, setLoadingGastos] = useState(false)
+  
+  // Compra detail modal state
+  const [compraDetalleModalOpen, setCompraDetalleModalOpen] = useState(false)
+  const [selectedCompraDetalle, setSelectedCompraDetalle] = useState<any>(null)
+
+  // Gasto detail modal state
+  const [gastoDetalleModalOpen, setGastoDetalleModalOpen] = useState(false)
+  const [selectedGastoDetalle, setSelectedGastoDetalle] = useState<any>(null)
 
   // Check roles
   const isAdmin = user?.rol === "Administrador"
@@ -617,9 +625,10 @@ export default function ProveedoresCategoriasPage() {
     }
   }
 
-  const handleIrACompra = (compraId: string) => {
-    // Navegar a la página de compras con el ID de la compra
-    window.location.href = `/dashboard/compras?compraId=${compraId}`
+  const handleIrACompra = (compra: any) => {
+    // Abrir modal de detalle de la compra
+    setSelectedCompraDetalle(compra)
+    setCompraDetalleModalOpen(true)
   }
 
   const handleVerGastos = async (proveedor: Proveedor) => {
@@ -640,7 +649,7 @@ export default function ProveedoresCategoriasPage() {
           id: doc.id,
           proveedorId: data.proveedorId || null,
           proveedorNombre: data.proveedor || "",
-          numeroComprobante: data.numeroComprobante || "",
+          numeroComprobante: data.numeroComprobante || data.id.substring(0, 8).toUpperCase(),
           concepto: data.nombre || data.concepto || "",
           descripcion: data.descripcion || "",
           monto: data.valor || data.monto || 0,
@@ -670,9 +679,10 @@ export default function ProveedoresCategoriasPage() {
     }
   }
 
-  const handleIrAGasto = (gastoId: string) => {
-    // Navegar a la página de gastos con el ID del gasto
-    window.location.href = `/dashboard/gastos?gastoId=${gastoId}`
+  const handleIrAGasto = (gasto: any) => {
+    // Abrir modal de detalle del gasto en lugar de navegar
+    setSelectedGastoDetalle(gasto)
+    setGastoDetalleModalOpen(true)
   }
 
   // Handler to add new category from proveedor form
@@ -1598,7 +1608,7 @@ export default function ProveedoresCategoriasPage() {
                           <Button
                             size="sm"
                             variant="outline"
-                            onClick={() => handleIrACompra(compra.id)}
+                            onClick={() => handleIrACompra(compra)}
                             className="gap-1"
                           >
                             <Eye className="h-4 w-4" />
@@ -1678,7 +1688,7 @@ export default function ProveedoresCategoriasPage() {
                       const saldo = gasto.monto - gasto.abonado
                       return (
                         <TableRow key={gasto.id} className="hover:bg-muted/50">
-                          <TableCell className="font-mono text-sm">{gasto.numeroComprobante || 'N/A'}</TableCell>
+                          <TableCell className="font-mono text-sm font-medium">{gasto.numeroComprobante}</TableCell>
                           <TableCell className="font-medium">{gasto.concepto}</TableCell>
                           <TableCell className="text-sm">
                             {gasto.fecha?.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
@@ -1697,7 +1707,7 @@ export default function ProveedoresCategoriasPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => handleIrAGasto(gasto.id)}
+                              onClick={() => handleIrAGasto(gasto)}
                               className="gap-1"
                             >
                               <Eye className="h-4 w-4" />
@@ -1736,6 +1746,170 @@ export default function ProveedoresCategoriasPage() {
 
           <DialogFooter className="flex-shrink-0">
             <Button variant="outline" onClick={() => setGastosModalOpen(false)}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Modal de Detalle de Compra */}
+      <Dialog open={compraDetalleModalOpen} onOpenChange={setCompraDetalleModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader className="pb-4 border-b">
+            <DialogTitle className="flex items-center gap-3 text-xl">
+              <div className="flex items-center justify-center h-10 w-10 rounded-lg bg-blue-100">
+                <Package className="h-5 w-5 text-blue-600" />
+              </div>
+              Detalle de Compra
+            </DialogTitle>
+            <DialogDescription>
+              Información completa de la transacción
+            </DialogDescription>
+          </DialogHeader>
+          
+          {selectedCompraDetalle && (
+            <div className="space-y-5 py-4">
+              {/* Header Info */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-slate-50 p-3 rounded-lg">
+                  <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Número Compra</label>
+                  <p className="font-mono text-base font-bold text-slate-900 mt-1">{selectedCompraDetalle.numeroCompra}</p>
+                </div>
+                <div className="bg-slate-50 p-3 rounded-lg">
+                  <label className="text-xs font-semibold text-slate-600 uppercase tracking-wide">Fecha</label>
+                  <p className="text-base font-medium text-slate-900 mt-1">
+                    {selectedCompraDetalle.fecha?.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </p>
+                </div>
+              </div>
+
+              {/* Estado */}
+              <div className="flex items-center justify-between bg-gradient-to-r from-slate-50 to-slate-100 p-3 rounded-lg border border-slate-200">
+                <span className="text-sm font-semibold text-slate-700">Estado:</span>
+                <Badge className={`px-3 py-1 rounded-full font-medium ${
+                  selectedCompraDetalle.estado === "Recibida" ? "bg-emerald-100 text-emerald-700" :
+                  selectedCompraDetalle.estado === "Aprobada" ? "bg-blue-100 text-blue-700" :
+                  selectedCompraDetalle.estado === "Pendiente" ? "bg-amber-100 text-amber-700" :
+                  "bg-red-100 text-red-700"
+                }`}>
+                  {selectedCompraDetalle.estado}
+                </Badge>
+              </div>
+
+              {/* Items */}
+              {selectedCompraDetalle.items && selectedCompraDetalle.items.length > 0 && (
+                <div className="border-t pt-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <label className="text-sm font-semibold text-slate-700 uppercase tracking-wide">Productos ({selectedCompraDetalle.items.length})</label>
+                  </div>
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-2">
+                    {selectedCompraDetalle.items.map((item: any, idx: number) => (
+                      <div key={idx} className="bg-white border border-slate-200 p-3 rounded-lg hover:bg-slate-50 transition-colors">
+                        <div className="flex items-start justify-between">
+                          <div className="flex-1">
+                            <p className="font-semibold text-slate-900">{item.productoNombre || item.nombre || "Producto sin nombre"}</p>
+                            {item.productoCodigo && (
+                              <p className="text-xs text-slate-500 mt-1">Código: {item.productoCodigo}</p>
+                            )}
+                          </div>
+                          <span className="text-sm font-bold text-blue-600 ml-2">Cant: {item.cantidad}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Total */}
+              <div className="border-t pt-4 bg-gradient-to-r from-blue-50 to-indigo-50 p-4 rounded-lg border border-blue-200">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-slate-700">Total Compra:</span>
+                  <span className="text-2xl font-bold text-blue-600">${(selectedCompraDetalle.total || 0).toLocaleString('es-CO')}</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="pt-4 border-t">
+            <Button variant="outline" onClick={() => setCompraDetalleModalOpen(false)} className="w-full">
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de Detalle del Gasto */}
+      <Dialog open={gastoDetalleModalOpen} onOpenChange={setGastoDetalleModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader className="pb-4 border-b">
+            <DialogTitle className="flex items-center gap-3 text-xl">
+              <div className="flex items-center justify-center h-10 w-10 rounded-lg bg-orange-100">
+                <DollarSign className="h-5 w-5 text-orange-600" />
+              </div>
+              Detalle del Gasto
+            </DialogTitle>
+            <DialogDescription>
+              Información completa del registro
+            </DialogDescription>
+          </DialogHeader>
+          
+          {selectedGastoDetalle && (
+            <div className="space-y-3 py-3">
+              {/* Header Info */}
+              <div className="grid grid-cols-3 gap-3">
+                <div className="bg-slate-50 p-2 rounded">
+                  <label className="text-xs font-semibold text-slate-600 uppercase">Comprobante</label>
+                  <p className="font-mono text-sm font-bold text-slate-900 truncate">{selectedGastoDetalle.numeroComprobante}</p>
+                </div>
+                <div className="bg-slate-50 p-2 rounded">
+                  <label className="text-xs font-semibold text-slate-600 uppercase">Fecha</label>
+                  <p className="text-sm font-medium text-slate-900">
+                    {selectedGastoDetalle.fecha?.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' })}
+                  </p>
+                </div>
+                <div className="bg-slate-50 p-2 rounded">
+                  <label className="text-xs font-semibold text-slate-600 uppercase">Estado</label>
+                  <Badge className={`text-xs px-2 py-0.5 ${
+                    selectedGastoDetalle.estadoPago === "Pagado" ? "bg-emerald-100 text-emerald-700" :
+                    selectedGastoDetalle.estadoPago === "Parcial" ? "bg-amber-100 text-amber-700" :
+                    "bg-orange-100 text-orange-700"
+                  }`}>
+                    {selectedGastoDetalle.estadoPago}
+                  </Badge>
+                </div>
+              </div>
+
+              {/* Concepto y Categoría */}
+              <div className="space-y-2">
+                <div>
+                  <p className="text-xs font-semibold text-slate-600 uppercase">Concepto</p>
+                  <p className="text-sm font-medium text-slate-900">{selectedGastoDetalle.concepto || selectedGastoDetalle.nombre}</p>
+                </div>
+                {selectedGastoDetalle.descripcion && (
+                  <p className="text-xs text-slate-600 italic">{selectedGastoDetalle.descripcion}</p>
+                )}
+                <Badge variant="outline" className="text-xs">{selectedGastoDetalle.categoria}</Badge>
+              </div>
+
+              {/* Montos Compacto */}
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t">
+                <div className="bg-slate-100 p-2 rounded text-center">
+                  <p className="text-xs text-slate-600 font-semibold">Total</p>
+                  <p className="text-sm font-bold text-slate-900">{formatCurrency(selectedGastoDetalle.monto)}</p>
+                </div>
+                <div className="bg-emerald-100 p-2 rounded text-center">
+                  <p className="text-xs text-emerald-700 font-semibold">Abonado</p>
+                  <p className="text-sm font-bold text-emerald-700">{formatCurrency(selectedGastoDetalle.abonado)}</p>
+                </div>
+                <div className="bg-orange-100 p-2 rounded text-center">
+                  <p className="text-xs text-orange-700 font-semibold">Pendiente</p>
+                  <p className="text-sm font-bold text-orange-700">{formatCurrency(selectedGastoDetalle.monto - selectedGastoDetalle.abonado)}</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter className="pt-4 border-t">
+            <Button variant="outline" onClick={() => setGastoDetalleModalOpen(false)} className="w-full">
               Cerrar
             </Button>
           </DialogFooter>

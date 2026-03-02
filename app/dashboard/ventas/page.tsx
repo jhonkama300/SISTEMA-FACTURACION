@@ -421,14 +421,36 @@ export default function VentasPage() {
       if (distribuidorSeleccionado) {
         const distribuidorData = distribuidores.find(d => d.id === distribuidorSeleccionado)
 
-        const productosList = items.map(item => ({
-          nombre: item.producto.nombre,
-          codigo: item.producto.codigo,
-          cantidad: item.cantidad,
-          precioUnitario: item.precioUnitario,
-        }))
+        const productosList = items.map(item => {
+          if (!item.producto?.nombre) {
+            throw new Error(`Producto sin nombre en el carrito`)
+          }
+          return {
+            nombre: item.producto.nombre,
+            codigo: item.producto.codigo,
+            cantidad: item.cantidad,
+            precioUnitario: item.precioUnitario,
+            subtotal: item.subtotal,
+            descuentoPorcentaje: item.descuentoPorcentaje || 0,
+          }
+        })
+
+      // Get next consecutivo for entrega
+      const entregasRef = collection(db, "entregas")
+      const allEntregas = await getDocs(entregasRef)
+      const existingNumbers = allEntregas.docs
+        .map(d => {
+          const cons = d.data().consecutivo
+          if (!cons) return 0
+          const match = cons.match(/ENT-(\d+)/)
+          return match ? parseInt(match[1]) : 0
+        })
+        .sort((a, b) => b - a)
+      const nextNumber = (existingNumbers[0] || 0) + 1
+      const consecutivo = `ENT-${String(nextNumber).padStart(3, '0')}`
 
         await addDoc(collection(db, "entregas"), {
+          consecutivo: consecutivo,
           ventaId: ventaRef.id,
           clienteId: clienteSeleccionado.id,
           clienteNombre: clienteSeleccionado.nombre,

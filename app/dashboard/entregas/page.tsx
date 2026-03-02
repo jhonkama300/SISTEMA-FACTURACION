@@ -45,6 +45,9 @@ import {
   TrendingUp,
   ArrowRight,
   ChevronRight,
+  MessageSquareText,
+  Navigation,
+  Ban,
 } from "lucide-react"
 import {
   collection,
@@ -62,6 +65,7 @@ import { useToast } from "@/hooks/use-toast"
 
 interface Entrega {
   id: string
+  consecutivo: string
   ventaId: string
   clienteId: string
   clienteNombre: string
@@ -169,28 +173,40 @@ function EntregaRow({
       className="group flex items-center gap-0 border-b border-border last:border-0 hover:bg-muted/40 dark:hover:bg-muted/20 transition-colors duration-150 cursor-pointer"
       onClick={() => onVerDetalle(entrega)}
     >
-      {/* ID */}
+      {/* ID / Consecutivo */}
       <div className="w-36 flex-shrink-0 px-4 py-3.5">
-        <code className="text-xs font-mono px-2 py-1 rounded-md bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-          {entrega.id.slice(0, 10)}
-        </code>
+        <p className="text-xs font-semibold font-mono text-foreground">{entrega.consecutivo || entrega.id.slice(0, 10)}</p>
+        <p className="text-[10px] text-muted-foreground truncate mt-0.5" title={entrega.id}>{entrega.id.slice(0, 8)}</p>
       </div>
 
       {/* Cliente */}
       <div className="flex-1 min-w-0 px-4 py-3.5">
-        <p className="font-semibold text-sm text-foreground truncate">{entrega.clienteNombre}</p>
-        <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-          <Phone className="h-3 w-3 flex-shrink-0" />
-          <span className="truncate">{entrega.clienteTelefono}</span>
-        </p>
+        <div className="flex items-center gap-2">
+          <div className="flex-1 min-w-0">
+            <p className="font-semibold text-sm text-foreground truncate">{entrega.clienteNombre}</p>
+            <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+              <Phone className="h-3 w-3 flex-shrink-0" />
+              <span className="truncate">{entrega.clienteTelefono}</span>
+            </p>
+          </div>
+          {entrega.descripcion && (
+            <div className="flex-shrink-0 relative group/note" title="Esta entrega tiene novedades">
+              <MessageSquareText className="h-4 w-4 text-blue-500 dark:text-blue-400" />
+              <div className="absolute right-0 top-full mt-1 hidden group-hover/note:block bg-foreground text-background text-xs p-2 rounded shadow-lg z-50 max-w-xs whitespace-normal">
+                {entrega.descripcion}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Población */}
-      <div className="w-40 flex-shrink-0 px-4 py-3.5 hidden lg:block">
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+      {/* Direccion */}
+      <div className="w-52 flex-shrink-0 px-4 py-3.5 hidden lg:block">
+        <p className="text-xs text-foreground truncate" title={entrega.clienteDireccion}>{entrega.clienteDireccion}</p>
+        <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
           <MapPin className="h-3 w-3 flex-shrink-0" />
-          <span className="truncate max-w-[90px]">{entrega.clientePoblacion}</span>
-        </span>
+          <span className="truncate">{entrega.clientePoblacion}</span>
+        </p>
       </div>
 
       {/* Distribuidor */}
@@ -242,6 +258,212 @@ function EntregaRow({
   )
 }
 
+/* ================================================================
+   Vista de tarjetas para el Distribuidor
+   ================================================================ */
+
+function DistribuidorEntregaCard({
+  entrega,
+  onMarcarEntregada,
+  onCancelar,
+  onVerDetalle,
+}: {
+  entrega: Entrega
+  onMarcarEntregada: (e: Entrega) => void
+  onCancelar: (e: Entrega) => void
+  onVerDetalle: (e: Entrega) => void
+}) {
+  const fecha =
+    entrega.fechaCreacion?.toDate?.()?.toLocaleDateString?.("es-CO") ||
+    (entrega.fechaCreacion?.seconds
+      ? new Date(entrega.fechaCreacion.seconds * 1000).toLocaleDateString("es-CO")
+      : "-")
+
+  const isPendiente = entrega.estado === "Pendiente"
+
+  return (
+    <div className={`rounded-2xl border transition-all duration-200 overflow-hidden ${
+      isPendiente
+        ? "border-amber-200 dark:border-amber-800 bg-card shadow-sm hover:shadow-md"
+        : entrega.estado === "Entregada"
+        ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 opacity-80"
+        : "border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20 opacity-70"
+    }`}>
+      {/* Barra de estado superior */}
+      <div className={`h-1.5 w-full ${
+        isPendiente ? "bg-amber-400" : entrega.estado === "Entregada" ? "bg-emerald-500" : "bg-red-500"
+      }`} />
+
+      <div className="p-4 space-y-3">
+        {/* Cabecera: Estado + Total + Consecutivo */}
+        <div className="flex items-start justify-between">
+          <div className="flex flex-col gap-1">
+            <EstadoBadge estado={entrega.estado} />
+            <p className="text-[11px] font-mono font-semibold text-muted-foreground">{entrega.consecutivo}</p>
+          </div>
+          <div className="text-right">
+            <p className="text-lg font-bold text-foreground">${entrega.total.toLocaleString()}</p>
+            <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{fecha}</p>
+          </div>
+        </div>
+
+        {/* Info Cliente */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-blue-100 dark:bg-blue-950/50">
+              <User className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-bold text-foreground truncate">{entrega.clienteNombre}</p>
+              {entrega.clienteNegocio && (
+                <p className="text-xs text-muted-foreground truncate">{entrega.clienteNegocio}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2">
+            <div className="p-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-950/50 flex-shrink-0">
+              <MapPin className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-foreground leading-snug">{entrega.clienteDireccion}</p>
+              <p className="text-xs text-muted-foreground">{entrega.clientePoblacion}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 flex-shrink-0">
+              <Phone className="h-3.5 w-3.5 text-slate-600 dark:text-slate-400" />
+            </div>
+            <a href={`tel:${entrega.clienteTelefono}`} className="text-xs font-medium text-blue-600 dark:text-blue-400 underline underline-offset-2">
+              {entrega.clienteTelefono}
+            </a>
+          </div>
+        </div>
+
+        {/* Productos resumen */}
+        <div className="bg-muted/50 dark:bg-muted/20 rounded-lg px-3 py-2 border border-border">
+          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-1">
+            {entrega.productos.length} {entrega.productos.length === 1 ? "producto" : "productos"}
+          </p>
+          <div className="space-y-0.5">
+            {entrega.productos.slice(0, 3).map((p, i) => (
+              <p key={i} className="text-xs text-foreground truncate">
+                <span className="font-semibold">{p.cantidad}x</span>{" "}
+                <span>{p.nombre}</span>
+              </p>
+            ))}
+            {entrega.productos.length > 3 && (
+              <p className="text-xs text-muted-foreground italic">
+                +{entrega.productos.length - 3} mas...
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Novedades si existen */}
+        {entrega.descripcion && (
+          <div className="bg-blue-50 dark:bg-blue-950/20 rounded-lg px-3 py-2 border border-blue-200 dark:border-blue-800">
+            <p className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wide flex items-center gap-1 mb-0.5">
+              <MessageSquareText className="h-3 w-3" /> Novedades
+            </p>
+            <p className="text-xs text-blue-800 dark:text-blue-300">{entrega.descripcion}</p>
+          </div>
+        )}
+
+        {/* Motivo cancelacion */}
+        {entrega.estado === "Cancelada" && entrega.motivoCancelacion && (
+          <div className="bg-red-50 dark:bg-red-950/20 rounded-lg px-3 py-2 border border-red-200 dark:border-red-800">
+            <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 uppercase tracking-wide mb-0.5">Motivo cancelacion</p>
+            <p className="text-xs text-red-800 dark:text-red-300">{entrega.motivoCancelacion}</p>
+          </div>
+        )}
+
+        {/* Info entrega completada */}
+        {entrega.estado === "Entregada" && (
+          <div className="bg-emerald-50 dark:bg-emerald-950/20 rounded-lg px-3 py-2 border border-emerald-200 dark:border-emerald-800 flex items-center gap-3">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+            <div>
+              <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">Entregada</p>
+              <p className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                {entrega.fechaEntrega 
+                  ? (() => {
+                      const fecha = entrega.fechaEntrega
+                      let fechaStr = ""
+                      if (fecha instanceof Date) {
+                        fechaStr = fecha.toLocaleDateString("es-CO")
+                      } else if (fecha?.toDate) {
+                        fechaStr = fecha.toDate().toLocaleDateString("es-CO")
+                      } else if (fecha?.seconds) {
+                        fechaStr = new Date(fecha.seconds * 1000).toLocaleDateString("es-CO")
+                      }
+                      return fechaStr + (entrega.horaEntrega ? ` a las ${entrega.horaEntrega}` : "")
+                    })()
+                  : ""}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Botones de accion */}
+        <div className="grid gap-2 pt-1">
+          {isPendiente && (
+            <>
+              <Button
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold h-11 shadow-sm"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onMarcarEntregada(entrega)
+                }}
+              >
+                <CheckCircle2 className="h-4 w-4 mr-2" />
+                Marcar como Entregada
+              </Button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  className="border-border text-foreground hover:bg-muted h-10"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onVerDetalle(entrega)
+                  }}
+                >
+                  <MessageSquareText className="h-4 w-4 mr-2" />
+                  Novedades
+                </Button>
+                <Button
+                  variant="outline"
+                  className="border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/20 h-10"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onCancelar(entrega)
+                  }}
+                >
+                  <Ban className="h-4 w-4 mr-2" />
+                  Cancelar
+                </Button>
+              </div>
+            </>
+          )}
+          {!isPendiente && (
+            <Button
+              variant="outline"
+              className="w-full border-border text-foreground hover:bg-muted h-10"
+              onClick={(e) => {
+                e.stopPropagation()
+                onVerDetalle(entrega)
+              }}
+            >
+              <Eye className="h-4 w-4 mr-2" />
+              Ver Detalles
+            </Button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function EntregasPage() {
   const { user } = useAuth()
   const { toast } = useToast()
@@ -249,6 +471,7 @@ export default function EntregasPage() {
   const [distribuidores, setDistribuidores] = useState<any[]>([])
   const [busqueda, setBusqueda] = useState("")
   const [filtroEstado, setFiltroEstado] = useState("todos")
+  const [filtroDistribuidor, setFiltroDistribuidor] = useState("")
   const [loading, setLoading] = useState(true)
   const [selectedEntrega, setSelectedEntrega] = useState<Entrega | null>(null)
   const [showDetailModal, setShowDetailModal] = useState(false)
@@ -266,9 +489,11 @@ export default function EntregasPage() {
       entrega.clienteNombre.toLowerCase().includes(busqueda.toLowerCase()) ||
       entrega.clienteDireccion.toLowerCase().includes(busqueda.toLowerCase()) ||
       entrega.clientePoblacion.toLowerCase().includes(busqueda.toLowerCase()) ||
+      entrega.consecutivo.toLowerCase().includes(busqueda.toLowerCase()) ||
       entrega.id.toLowerCase().includes(busqueda.toLowerCase())
     const matchesEstado = filtroEstado === "todos" || entrega.estado === filtroEstado
-    return matchesBusqueda && matchesEstado
+    const matchesDistribuidor = filtroDistribuidor === "" || entrega.distribuidorId === filtroDistribuidor
+    return matchesBusqueda && matchesEstado && matchesDistribuidor
   })
 
   useEffect(() => {
@@ -408,8 +633,14 @@ export default function EntregasPage() {
                 <Truck className="h-5 w-5 text-white" />
               </div>
               <div>
-                <h1 className="text-xl font-bold text-foreground leading-none">Entregas</h1>
-                <p className="text-xs text-muted-foreground mt-0.5">Monitorea y gestiona entregas en tiempo real</p>
+                <h1 className="text-xl font-bold text-foreground leading-none">
+                  {user?.rol === "Distribuidor" ? "Mis Entregas" : "Entregas"}
+                </h1>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {user?.rol === "Distribuidor"
+                    ? "Gestiona y completa tus entregas asignadas"
+                    : "Monitorea y gestiona entregas en tiempo real"}
+                </p>
               </div>
             </div>
             <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full border border-border">
@@ -429,12 +660,12 @@ export default function EntregasPage() {
               <StatCard label="Completadas" value={entregas.filter((e) => e.estado === "Entregada").length} icon={CheckCircle2} color="emerald" />
             </div>
 
-            {/* Búsqueda y Filtros */}
+            {/* Busqueda y Filtros */}
             <div className="flex flex-col sm:flex-row gap-3">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
                 <Input
-                  placeholder="Buscar por cliente, población, dirección o ID..."
+                  placeholder="Buscar por cliente, direccion, ID o consecutivo (ENT-...)..."
                   value={busqueda}
                   onChange={(e) => setBusqueda(e.target.value)}
                   className="pl-9 bg-background border-border text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary"
@@ -463,10 +694,85 @@ export default function EntregasPage() {
                     </button>
                   )
                 })}
+                {/* Filtro Distribuidor - solo admin */}
+                {user?.rol === "Administrador" && (
+                  <select
+                    value={filtroDistribuidor}
+                    onChange={(e) => setFiltroDistribuidor(e.target.value)}
+                    className="px-3 py-1.5 rounded-lg text-sm font-medium border border-border bg-background text-foreground hover:border-foreground/40 transition-all duration-150"
+                  >
+                    <option value="">Todos los distribuidores</option>
+                    {distribuidores.map((dist) => (
+                      <option key={dist.id} value={dist.id}>
+                        {dist.nombre || "Sin nombre"}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
             </div>
 
-            {/* Tabla */}
+            {/* ========== VISTA DISTRIBUIDOR: Tarjetas ========== */}
+            {user?.rol === "Distribuidor" ? (
+              <>
+                {loading ? (
+                  <div className="py-20 flex flex-col items-center gap-3 text-muted-foreground">
+                    <div className="relative">
+                      <Truck className="h-10 w-10 opacity-20" />
+                      <div className="absolute inset-0 flex items-center justify-center">
+                        <div className="h-5 w-5 rounded-full border-2 border-primary border-t-transparent animate-spin" />
+                      </div>
+                    </div>
+                    <p className="text-sm font-medium">Cargando tus entregas...</p>
+                  </div>
+                ) : filteredEntregas.length === 0 ? (
+                  <div className="py-20 flex flex-col items-center gap-3 text-muted-foreground">
+                    <Package className="h-10 w-10 opacity-20" />
+                    <div className="text-center">
+                      <p className="text-sm font-semibold text-foreground">Sin entregas asignadas</p>
+                      <p className="text-xs mt-1">
+                        {busqueda || filtroEstado !== "todos"
+                          ? "Ninguna entrega coincide con los filtros"
+                          : "No tienes entregas asignadas en este momento"}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {filteredEntregas.map((entrega) => (
+                      <DistribuidorEntregaCard
+                        key={entrega.id}
+                        entrega={entrega}
+                        onMarcarEntregada={handleMarcarEntregada}
+                        onCancelar={(e) => {
+                          setSelectedEntrega(e)
+                          setShowCancelConfirm(true)
+                        }}
+                        onVerDetalle={(e) => {
+                          setSelectedEntrega(e)
+                          setShowDetailModal(true)
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+                {!loading && filteredEntregas.length > 0 && (
+                  <div className="flex items-center justify-between text-xs text-muted-foreground pt-2">
+                    <p>
+                      {filteredEntregas.length} {filteredEntregas.length === 1 ? "entrega" : "entregas"}{" "}
+                      {filtroEstado !== "todos" ? `- ${filtroEstado}` : ""}
+                    </p>
+                    {busqueda && (
+                      <button onClick={() => setBusqueda("")} className="hover:text-foreground flex items-center gap-1 transition-colors">
+                        <X className="h-3 w-3" /> Limpiar
+                      </button>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+            /* ========== VISTA ADMIN: Tabla ========== */
+            <>
             <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
 
               {/* Cabecera de la tabla */}
@@ -478,8 +784,8 @@ export default function EntregasPage() {
                   <div className="flex-1 min-w-0 px-4 py-2.5">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Cliente</span>
                   </div>
-                  <div className="w-40 flex-shrink-0 px-4 py-2.5 hidden lg:block">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Población</span>
+                  <div className="w-52 flex-shrink-0 px-4 py-2.5 hidden lg:block">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Direccion</span>
                   </div>
                   <div className="w-44 flex-shrink-0 px-4 py-2.5 hidden md:block">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Distribuidor</span>
@@ -540,7 +846,7 @@ export default function EntregasPage() {
                 <div className="px-4 py-2.5 border-t border-border bg-muted/30 dark:bg-muted/10 flex items-center justify-between">
                   <p className="text-xs text-muted-foreground">
                     {filteredEntregas.length} {filteredEntregas.length === 1 ? "entrega" : "entregas"}{" "}
-                    {filtroEstado !== "todos" ? `· filtro: ${filtroEstado}` : ""}
+                    {filtroEstado !== "todos" ? `- filtro: ${filtroEstado}` : ""}
                   </p>
                   {busqueda && (
                     <button
@@ -548,12 +854,14 @@ export default function EntregasPage() {
                       className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 transition-colors"
                     >
                       <X className="h-3 w-3" />
-                      Limpiar búsqueda
+                      Limpiar busqueda
                     </button>
                   )}
                 </div>
               )}
             </div>
+            </>
+            )}
           </div>
         </div>
 
@@ -668,10 +976,19 @@ export default function EntregasPage() {
                       <div>
                         <p className="text-xs text-emerald-600 dark:text-emerald-500 font-medium">Fecha</p>
                         <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300 mt-0.5">
-                          {selectedEntrega.fechaEntrega?.toDate?.()?.toLocaleDateString?.("es-CO") ||
-                            (selectedEntrega.fechaEntrega?.seconds
-                              ? new Date(selectedEntrega.fechaEntrega.seconds * 1000).toLocaleDateString("es-CO")
-                              : "-")}
+                          {selectedEntrega.fechaEntrega 
+                            ? (() => {
+                                const fecha = selectedEntrega.fechaEntrega
+                                if (fecha instanceof Date) {
+                                  return fecha.toLocaleDateString("es-CO")
+                                } else if (fecha?.toDate) {
+                                  return fecha.toDate().toLocaleDateString("es-CO")
+                                } else if (fecha?.seconds) {
+                                  return new Date(fecha.seconds * 1000).toLocaleDateString("es-CO")
+                                }
+                                return "-"
+                              })()
+                            : "-"}
                         </p>
                       </div>
                       <div>
@@ -692,8 +1009,8 @@ export default function EntregasPage() {
                   </div>
                 )}
 
-                {/* Novedades */}
-                {selectedEntrega.estado === "Pendiente" && (
+                {/* Novedades - disponible para distribuidores en cualquier estado, admins solo en Pendiente */}
+                {(user?.rol === "Distribuidor" || (user?.rol === "Administrador" && selectedEntrega.estado === "Pendiente")) && (
                   <div className="space-y-2">
                     <h3 className="text-sm font-semibold text-foreground">Agregar Novedades</h3>
                     <Textarea
@@ -718,18 +1035,21 @@ export default function EntregasPage() {
                 <div className="pt-4 border-t border-border space-y-2">
                   {selectedEntrega.estado === "Pendiente" && (
                     <>
-                      <Button
-                        className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
-                        onClick={() => {
-                          setSelectedDistribuidor(selectedEntrega.distribuidorId || "")
-                          setShowAssignDialog(true)
-                        }}
-                      >
-                        <User className="h-4 w-4 mr-2" />
-                        {selectedEntrega.distribuidorNombre && selectedEntrega.distribuidorNombre !== "No asignado"
-                          ? "Cambiar Distribuidor"
-                          : "Asignar Distribuidor"}
-                      </Button>
+                      {/* Solo admin ve asignar distribuidor */}
+                      {user?.rol === "Administrador" && (
+                        <Button
+                          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
+                          onClick={() => {
+                            setSelectedDistribuidor(selectedEntrega.distribuidorId || "")
+                            setShowAssignDialog(true)
+                          }}
+                        >
+                          <User className="h-4 w-4 mr-2" />
+                          {selectedEntrega.distribuidorNombre && selectedEntrega.distribuidorNombre !== "No asignado"
+                            ? "Cambiar Distribuidor"
+                            : "Asignar Distribuidor"}
+                        </Button>
+                      )}
                       <Button
                         className="w-full bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-emerald-600 dark:hover:bg-emerald-700"
                         onClick={() => handleMarcarEntregada(selectedEntrega)}

@@ -1,8 +1,6 @@
 "use client"
 
-import React from "react"
-
-import { useState } from "react"
+import React, { useState, useEffect } from "react"
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
@@ -11,7 +9,6 @@ import {
   Home,
   Users,
   LogOut,
-  Menu,
   BarChart3,
   Package,
   FileText,
@@ -21,7 +18,9 @@ import {
   Settings,
   ShoppingCart,
   Truck,
-  Receipt // Import the Receipt icon
+  Receipt,
+  Ellipsis,
+  X,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -34,58 +33,52 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
 
 const navItems = [
-  // Operación
-  { href: "/dashboard", label: "Panel Principal", icon: Home },
+  { href: "/dashboard", label: "Inicio", icon: Home },
   { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart, adminOnly: true, vendedorOnly: true },
-  { href: "/dashboard/facturacion", label: "Facturación", icon: FileText, adminOnly: true },
+  { href: "/dashboard/facturacion", label: "Facturas", icon: FileText, adminOnly: true },
   { href: "/dashboard/entregas", label: "Entregas", icon: Truck, adminOnly: true, distributorOnly: true },
   { href: "/dashboard/compras", label: "Compras", icon: Package, adminOnly: true },
   { href: "/dashboard/gastos", label: "Gastos", icon: Receipt, adminOnly: true },
-  { href: "/dashboard/inventario", label: "Inventario", icon: Package, adminOnly: true, vendedorOnly: true },
-  // Gestión
+  { href: "/dashboard/inventario", label: "Inventario", icon: Package, adminOnly: true },
   { href: "/dashboard/clientes", label: "Clientes", icon: Users },
   { href: "/dashboard/proveedores-categorias", label: "Proveedores", icon: FolderTree, adminOnly: true },
-  // Control
   { href: "/dashboard/reportes", label: "Reportes", icon: BarChart3, adminOnly: true },
-  // Admin
   { href: "/dashboard/usuarios", label: "Usuarios", icon: Users, adminOnly: true },
-  { href: "/dashboard/configuracion", label: "Configuración", icon: Settings, adminOnly: true },
+  { href: "/dashboard/configuracion", label: "Config", icon: Settings, adminOnly: true },
 ]
+
 export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) => void }) {
   const pathname = usePathname()
   const router = useRouter()
-  const { theme, setTheme, resolvedTheme } = useTheme()
+  const { resolvedTheme, setTheme } = useTheme()
   const { user, logout } = useAuth()
   const { config } = useCompanyConfig()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
-  const [isMobileOpen, setIsMobileOpen] = useState(false)
-  const [mounted, setMounted] = useState(false)
-
-  useState(() => {
-    setMounted(true)
-  })
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
 
   const handleLogout = () => {
     logout()
     router.push("/")
   }
-  
-  // Filter nav items based on user role
-  const filteredNavItems = navItems.filter(item => {
-    // Only admins can access items marked as adminOnly
-    if ('adminOnly' in item && item.adminOnly) {
-      return user?.rol === "Administrador"
+
+  const filteredNavItems = navItems.filter((item) => {
+    // Items shared between admin and distributors
+    if ("distributorOnly" in item && item.distributorOnly) {
+      return user?.rol === "Administrador" || user?.rol === "Distribuidor"
     }
-    // Only distributors can access items marked as distributorOnly
-    if ('distributorOnly' in item && item.distributorOnly) {
-      return user?.rol === "Distribuidor"
+    // Items shared between admin and vendedores
+    if ("vendedorOnly" in item && item.vendedorOnly) {
+      return user?.rol === "Administrador" || user?.rol === "Vendedor"
+    }
+    // Admin-only items
+    if ("adminOnly" in item && item.adminOnly) {
+      return user?.rol === "Administrador"
     }
     return true
   })
@@ -96,182 +89,268 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
 
   const isExpanded = isHovered
 
-  // Notify parent about width changes
-  React.useEffect(() => {
+  useEffect(() => {
     if (onWidthChange) {
       onWidthChange(isExpanded ? 256 : 80)
     }
   }, [isExpanded, onWidthChange])
 
-  const NavigationContent = ({ isMobile = false }: { isMobile?: boolean }) => (
-    <>
-      {/* Logo */}
-      <div className={cn("p-4 border-b border-sidebar-border", !isExpanded && !isMobile && "px-2 py-3")}>
-        <Link
-          href="/dashboard"
-          className="flex items-center gap-3 group"
-          onClick={() => isMobile && setIsMobileOpen(false)}
-        >
-          <div className={cn(
-            "relative flex-shrink-0 transition-all duration-300",
-            isExpanded || isMobile ? "w-full h-16" : "w-12 h-12"
-          )}>
-            <Image
-              src={config?.logo || "/images/logo.jpeg"}
-              alt={`${config?.nombre || "Aseo Colombia"} - Sistema de Gestión`}
-              fill
-              className="object-contain"
-              priority
-            />
-          </div>
-        </Link>
-        {(isExpanded || isMobile) && (
-          <p className="text-xs text-muted-foreground mt-2 text-center">Sistema de Gestión</p>
-        )}
-      </div>
-
-      {/* Dark Mode Toggle */}
-      <div className={cn("px-3 py-3 border-b border-sidebar-border", !isExpanded && !isMobile && "px-2")}>
-        <Button
-          variant="outline"
-          className={cn(
-            "w-full bg-transparent border-sidebar-border hover:bg-sidebar-accent transition-all text-sidebar-foreground",
-            !isExpanded && !isMobile && "px-2"
-          )}
-          onClick={toggleTheme}
-        >
-          {resolvedTheme === "dark" ? (
-            <Sun className={cn("h-5 w-5 flex-shrink-0 text-amber-500", !isExpanded && !isMobile && "h-6 w-6")} />
-          ) : (
-            <Moon className={cn("h-5 w-5 flex-shrink-0 text-primary", !isExpanded && !isMobile && "h-6 w-6")} />
-          )}
-          {(isExpanded || isMobile) && <span className="ml-2">{resolvedTheme === "dark" ? "Modo Claro" : "Modo Oscuro"}</span>}
-        </Button>
-      </div>
-
-{/* Logged In User Info */}
-      <div className={cn("px-3 py-3 border-b border-sidebar-border", !isExpanded && !isMobile && "px-2")}>
-        <div className={cn(
-          "flex items-center gap-3 p-2 rounded-lg bg-sidebar-accent/30",
-          !isExpanded && !isMobile && "justify-center p-1"
-        )}>
-          <div className="relative flex-shrink-0">
-            <div className="w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center overflow-hidden">
-              {user?.foto ? (
-                <Image src={user.foto || "/placeholder.svg"} alt={user.nombre} fill className="object-cover" />
-              ) : (
-                <Users className="h-5 w-5 text-primary" />
-              )}
-            </div>
-            <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-sidebar rounded-full" />
-          </div>
-          {(isExpanded || isMobile) && (
-            <div className="flex flex-col min-w-0">
-              <span className="font-medium text-sidebar-foreground text-sm truncate">{user?.nombre || "Usuario"}</span>
-              <span className="text-xs text-muted-foreground truncate">{user?.rol || "Rol"}</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {filteredNavItems.map((item) => {
-          const isActive = pathname === item.href
-          const Icon = item.icon
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => isMobile && setIsMobileOpen(false)}
-              className={cn(
-                "flex items-center gap-3 px-3 py-3 rounded-lg transition-all text-sm font-medium group relative",
-                isActive
-                  ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
-                  : "text-sidebar-foreground hover:bg-sidebar-accent/50",
-                !isExpanded && !isMobile && "justify-center px-2",
-              )}
-              title={!isExpanded && !isMobile ? item.label : undefined}
-            >
-              {isActive && (isExpanded || isMobile) && (
-                <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-primary rounded-r-full" />
-              )}
-              <Icon
-                className={cn(
-                  "h-5 w-5 flex-shrink-0 transition-colors",
-                  isActive ? "text-primary" : "text-muted-foreground group-hover:text-primary",
-                  !isExpanded && !isMobile && "h-6 w-6",
-                )}
-              />
-              {(isExpanded || isMobile) && <span className="flex-1">{item.label}</span>}
-            </Link>
-          )
-        })}
-      </nav>
-
-      {/* Logout */}
-      <div className={cn("p-4 border-t border-sidebar-border", !isExpanded && !isMobile && "px-2")}>
-        <Button
-          className={cn(
-            "w-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all shadow-sm",
-            !isExpanded && !isMobile && "px-2",
-          )}
-          onClick={() => setShowLogoutModal(true)}
-        >
-          <LogOut className={cn("h-5 w-5 flex-shrink-0", !isExpanded && !isMobile && "h-6 w-6")} />
-          {(isExpanded || isMobile) && <span className="ml-2">Cerrar Sesión</span>}
-        </Button>
-      </div>
-    </>
-  )
+  // Mobile: show first 4 items in bottom bar, rest in "more" panel
+  const mobileMainItems = filteredNavItems.slice(0, 4)
+  const mobileMoreItems = filteredNavItems.slice(4)
 
   return (
     <>
-      {/* Mobile Menu Button */}
-      <div className="fixed top-4 left-4 z-50 lg:hidden">
-        <Sheet open={isMobileOpen} onOpenChange={setIsMobileOpen}>
-          <SheetTrigger asChild>
-            <Button
-              variant="outline"
-              size="icon"
-              className="bg-card border-border shadow-lg hover:shadow-xl transition-shadow"
-            >
-              <Menu className="h-5 w-5" />
-            </Button>
-          </SheetTrigger>
-          <SheetContent side="left" className="p-0 w-72 bg-sidebar border-sidebar-border">
-            <div className="flex flex-col h-full">
-              <NavigationContent isMobile={true} />
-            </div>
-          </SheetContent>
-        </Sheet>
-      </div>
+      {/* ========== MOBILE BOTTOM NAV ========== */}
+      <nav className="fixed bottom-0 left-0 right-0 z-40 lg:hidden bg-card border-t border-border safe-bottom">
+        <div className="flex items-stretch justify-around h-16">
+          {mobileMainItems.map((item) => {
+            const isActive = pathname === item.href
+            const Icon = item.icon
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "flex flex-col items-center justify-center flex-1 gap-0.5 text-[10px] font-medium transition-colors relative",
+                  isActive
+                    ? "text-primary"
+                    : "text-muted-foreground active:text-foreground"
+                )}
+              >
+                {isActive && (
+                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-primary" />
+                )}
+                <Icon className={cn("h-5 w-5", isActive && "text-primary")} />
+                <span className="truncate max-w-[56px]">{item.label}</span>
+              </Link>
+            )
+          })}
+          {/* More button */}
+          <button
+            onClick={() => setMobileMoreOpen(!mobileMoreOpen)}
+            className={cn(
+              "flex flex-col items-center justify-center flex-1 gap-0.5 text-[10px] font-medium transition-colors",
+              mobileMoreOpen ? "text-primary" : "text-muted-foreground"
+            )}
+          >
+            {mobileMoreOpen ? <X className="h-5 w-5" /> : <Ellipsis className="h-5 w-5" />}
+            <span>Mas</span>
+          </button>
+        </div>
+      </nav>
 
-      {/* Desktop Sidebar */}
+      {/* ========== MOBILE "MORE" PANEL ========== */}
+      {mobileMoreOpen && (
+        <div
+          className="fixed inset-0 z-30 lg:hidden"
+          onClick={() => setMobileMoreOpen(false)}
+        >
+          <div className="absolute inset-0 bg-black/40" />
+          <div
+            className="absolute bottom-16 left-0 right-0 bg-card border-t border-border rounded-t-2xl shadow-xl max-h-[70vh] overflow-y-auto animate-in slide-in-from-bottom-4 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* User info */}
+            <div className="flex items-center gap-3 px-5 pt-5 pb-3">
+              <div className="relative flex-shrink-0">
+                <div className="w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center overflow-hidden">
+                  {user?.foto ? (
+                    <img src={user.foto} alt={user.nombre} className="w-full h-full object-cover" />
+                  ) : (
+                    <Users className="h-5 w-5 text-primary" />
+                  )}
+                </div>
+                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-card rounded-full" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-foreground truncate">{user?.nombre || "Usuario"}</p>
+                <p className="text-xs text-muted-foreground truncate">{user?.rol || "Rol"}</p>
+              </div>
+              <Button variant="ghost" size="sm" onClick={toggleTheme} className="h-9 w-9 p-0 flex-shrink-0">
+                {resolvedTheme === "dark" ? <Sun className="h-4 w-4 text-amber-500" /> : <Moon className="h-4 w-4" />}
+              </Button>
+            </div>
+
+            <div className="h-px bg-border mx-4" />
+
+            {/* More nav items */}
+            <div className="p-3 grid grid-cols-4 gap-1">
+              {mobileMoreItems.map((item) => {
+                const isActive = pathname === item.href
+                const Icon = item.icon
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={() => setMobileMoreOpen(false)}
+                    className={cn(
+                      "flex flex-col items-center gap-1 px-2 py-3 rounded-xl text-center transition-colors",
+                      isActive
+                        ? "bg-primary/10 text-primary"
+                        : "text-muted-foreground hover:bg-muted active:bg-muted"
+                    )}
+                  >
+                    <Icon className="h-5 w-5" />
+                    <span className="text-[10px] font-medium leading-tight">{item.label}</span>
+                  </Link>
+                )
+              })}
+            </div>
+
+            <div className="h-px bg-border mx-4" />
+
+            {/* Logout */}
+            <div className="p-3">
+              <button
+                onClick={() => {
+                  setMobileMoreOpen(false)
+                  setShowLogoutModal(true)
+                }}
+                className="flex items-center gap-3 w-full px-4 py-3 rounded-xl text-destructive hover:bg-destructive/10 transition-colors"
+              >
+                <LogOut className="h-5 w-5" />
+                <span className="text-sm font-medium">Cerrar Sesion</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========== DESKTOP SIDEBAR ========== */}
       <aside
         className={cn(
-          "hidden lg:flex fixed left-0 top-0 bottom-0 z-20 bg-sidebar border-r border-sidebar-border flex-col transition-all duration-300 shadow-lg backdrop-blur-xl",
-          isExpanded ? "w-64" : "w-20",
+          "hidden lg:flex fixed left-0 top-0 bottom-0 z-20 bg-sidebar border-r border-sidebar-border flex-col transition-all duration-300 shadow-lg",
+          isExpanded ? "w-64" : "w-20"
         )}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
       >
-        <NavigationContent />
+        {/* Logo */}
+        <div className={cn("p-4 border-b border-sidebar-border", !isExpanded && "px-2 py-3")}>
+          <Link href="/dashboard" className="flex items-center gap-3">
+            <div className={cn(
+              "relative flex-shrink-0 transition-all duration-300",
+              isExpanded ? "w-full h-16" : "w-12 h-12"
+            )}>
+              <Image
+                src={config?.logo || "/images/logo.jpeg"}
+                alt={`${config?.nombre || "Empresa"} - Sistema`}
+                fill
+                className="object-contain"
+                priority
+              />
+            </div>
+          </Link>
+          {isExpanded && (
+            <p className="text-xs text-muted-foreground mt-2 text-center">Sistema de Gestion</p>
+          )}
+        </div>
+
+        {/* Theme Toggle */}
+        <div className={cn("px-3 py-3 border-b border-sidebar-border", !isExpanded && "px-2")}>
+          <Button
+            variant="outline"
+            className={cn(
+              "w-full bg-transparent border-sidebar-border hover:bg-sidebar-accent transition-all text-sidebar-foreground",
+              !isExpanded && "px-2"
+            )}
+            onClick={toggleTheme}
+          >
+            {resolvedTheme === "dark" ? (
+              <Sun className={cn("h-5 w-5 flex-shrink-0 text-amber-500", !isExpanded && "h-6 w-6")} />
+            ) : (
+              <Moon className={cn("h-5 w-5 flex-shrink-0 text-primary", !isExpanded && "h-6 w-6")} />
+            )}
+            {isExpanded && <span className="ml-2">{resolvedTheme === "dark" ? "Modo Claro" : "Modo Oscuro"}</span>}
+          </Button>
+        </div>
+
+        {/* User Info */}
+        <div className={cn("px-3 py-3 border-b border-sidebar-border", !isExpanded && "px-2")}>
+          <div className={cn(
+            "flex items-center gap-3 p-2 rounded-lg bg-sidebar-accent/30",
+            !isExpanded && "justify-center p-1"
+          )}>
+            <div className="relative flex-shrink-0">
+              <div className="w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center overflow-hidden">
+                {user?.foto ? (
+                  <Image src={user.foto || "/placeholder.svg"} alt={user.nombre} fill className="object-cover" />
+                ) : (
+                  <Users className="h-5 w-5 text-primary" />
+                )}
+              </div>
+              <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-sidebar rounded-full" />
+            </div>
+            {isExpanded && (
+              <div className="flex flex-col min-w-0">
+                <span className="font-medium text-sidebar-foreground text-sm truncate">{user?.nombre || "Usuario"}</span>
+                <span className="text-xs text-muted-foreground truncate">{user?.rol || "Rol"}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Navigation */}
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          {filteredNavItems.map((item) => {
+            const isActive = pathname === item.href
+            const Icon = item.icon
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "flex items-center gap-3 px-3 py-3 rounded-lg transition-all text-sm font-medium group relative",
+                  isActive
+                    ? "bg-sidebar-accent text-sidebar-accent-foreground shadow-sm"
+                    : "text-sidebar-foreground hover:bg-sidebar-accent/50",
+                  !isExpanded && "justify-center px-2"
+                )}
+                title={!isExpanded ? item.label : undefined}
+              >
+                {isActive && isExpanded && (
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-8 bg-primary rounded-r-full" />
+                )}
+                <Icon className={cn(
+                  "h-5 w-5 flex-shrink-0 transition-colors",
+                  isActive ? "text-primary" : "text-muted-foreground group-hover:text-primary",
+                  !isExpanded && "h-6 w-6"
+                )} />
+                {isExpanded && <span className="flex-1">{item.label}</span>}
+              </Link>
+            )
+          })}
+        </nav>
+
+        {/* Logout */}
+        <div className={cn("p-4 border-t border-sidebar-border", !isExpanded && "px-2")}>
+          <Button
+            className={cn(
+              "w-full bg-destructive text-destructive-foreground hover:bg-destructive/90 transition-all shadow-sm",
+              !isExpanded && "px-2"
+            )}
+            onClick={() => setShowLogoutModal(true)}
+          >
+            <LogOut className={cn("h-5 w-5 flex-shrink-0", !isExpanded && "h-6 w-6")} />
+            {isExpanded && <span className="ml-2">Cerrar Sesion</span>}
+          </Button>
+        </div>
       </aside>
 
-      {/* Logout Confirmation Dialog */}
+      {/* ========== LOGOUT DIALOG ========== */}
       <AlertDialog open={showLogoutModal} onOpenChange={setShowLogoutModal}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Confirmar Cierre de Sesión</AlertDialogTitle>
+            <AlertDialogTitle>Confirmar Cierre de Sesion</AlertDialogTitle>
             <AlertDialogDescription>
-              ¿Estás seguro de que deseas cerrar sesión? Tendrás que volver a iniciar sesión para acceder al sistema.
+              Estas seguro de que deseas cerrar sesion? Tendras que volver a iniciar sesion para acceder al sistema.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={handleLogout} className="bg-destructive text-destructive-foreground">
-              Cerrar Sesión
+              Cerrar Sesion
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

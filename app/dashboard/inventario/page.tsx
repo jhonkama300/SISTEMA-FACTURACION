@@ -2,6 +2,7 @@
 
 import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ProtectedRoute } from "@/components/protected-route"
 
 import React, { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
@@ -742,7 +743,8 @@ export default function InventarioPage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <ProtectedRoute allowedRoles={["admin", "superadmin", "vendedor"]}>
+      <div className="space-y-6 animate-fade-in">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -1941,5 +1943,6 @@ export default function InventarioPage() {
         </TabsContent>
       </Tabs>
     </div>
+    </ProtectedRoute>
   )
 }
