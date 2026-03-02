@@ -760,7 +760,7 @@ export default function FacturacionPage() {
                     <p className="text-lg font-bold">
                       {typeof selectedFacturaDescarga.fecha === 'string' 
                         ? new Date(selectedFacturaDescarga.fecha).toLocaleDateString('es-CO')
-                        : (selectedFacturaDescarga.fecha as any)?.toLocaleDateString?.('es-CO') || '-'}
+                        : String(selectedFacturaDescarga.fecha) || '-'}
                     </p>
                   </div>
                 </div>
@@ -883,7 +883,7 @@ export default function FacturacionPage() {
                           <div class="factura-num">FACTURA ${selectedFacturaDescarga.noFactura}</div>
                           <div>${typeof selectedFacturaDescarga.fecha === 'string' 
                             ? new Date(selectedFacturaDescarga.fecha).toLocaleDateString('es-CO')
-                            : (selectedFacturaDescarga.fecha as any)?.toLocaleDateString?.('es-CO')}</div>
+                            : String(selectedFacturaDescarga.fecha)}</div>
                         </div>
 
                         <div class="info-grid">

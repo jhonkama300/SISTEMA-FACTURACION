@@ -164,7 +164,7 @@ export default function VentasPage() {
         const clientesData: Cliente[] = clientesSnapshot.docs.map(doc => ({
           id: doc.id,
           ...doc.data()
-        } as Cliente))
+        } as unknown as Cliente))
         setClientes(clientesData)
 
         // Load productos
@@ -172,7 +172,7 @@ export default function VentasPage() {
         const productosData: Producto[] = productosSnapshot.docs.map(doc => ({
           id: doc.id,
           ...doc.data()
-        } as Producto))
+        } as unknown as Producto))
         setProductos(productosData)
 
         // Load vendedores y distribuidores (unique user names with role Vendedor/Distribuidor)
@@ -809,7 +809,7 @@ export default function VentasPage() {
                               variant="ghost"
                               size="icon"
                               onClick={() => handleRemoveItem(index)}
-                              className="h-7 w-7 text-destructive hover:bg-destructive/10 flex-shrink-0"
+                              className="h-7 w-7 text-destructive hover:bg-destructive/10 shrink-0"
                             >
                               <X className="h-3.5 w-3.5" />
                             </Button>
