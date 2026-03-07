@@ -182,30 +182,19 @@ const safeNumber = (value: unknown) => {
 
 const toDateValue = (value: any): Date | null => {
   if (!value) return null
-
-  if (value instanceof Date) {
-    return isNaN(value.getTime()) ? null : value
-  }
-
+  if (value instanceof Date) return isNaN(value.getTime()) ? null : value
   if (typeof value === "string" || typeof value === "number") {
     const d = new Date(value)
     return isNaN(d.getTime()) ? null : d
   }
-
   if (typeof value?.toDate === "function") {
     const d = value.toDate()
     return d instanceof Date && !isNaN(d.getTime()) ? d : null
   }
-
-  if (
-    typeof value === "object" &&
-    value !== null &&
-    typeof value.seconds === "number"
-  ) {
+  if (typeof value === "object" && value !== null && typeof value.seconds === "number") {
     const d = new Date(value.seconds * 1000)
     return isNaN(d.getTime()) ? null : d
   }
-
   return null
 }
 
@@ -218,10 +207,7 @@ const formatDate = (date?: any) => {
 const formatTime = (date?: any) => {
   const d = toDateValue(date)
   if (!d) return "-"
-  return d.toLocaleTimeString("es-CO", {
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })
 }
 
 const toISO = (date: Date) => date.toISOString()
@@ -234,13 +220,10 @@ const getFieldDateString = (value?: any) => {
 const isWithinRange = (value: any, start: Date, end: Date) => {
   const d = toDateValue(value)
   if (!d) return false
-
   const startDay = new Date(start)
   startDay.setHours(0, 0, 0, 0)
-
   const endDay = new Date(end)
   endDay.setHours(23, 59, 59, 999)
-
   return d >= startDay && d <= endDay
 }
 
@@ -314,9 +297,9 @@ export default function ReportesPage() {
     [gastosData, dateRange]
   )
 
+  // ─── Dashboard KPIs ───────────────────────────────────────────────────────
   useEffect(() => {
     if (!user) return
-
     const load = async () => {
       setLoading(true)
       try {
@@ -326,13 +309,7 @@ export default function ReportesPage() {
 
         const [facturasSnap, comprasSnap, productosSnap, entregasSnap, clientesSnap] =
           await Promise.all([
-            getDocs(
-              query(
-                collection(db, "facturas"),
-                where("fecha", ">=", start),
-                where("fecha", "<=", end)
-              )
-            ),
+            getDocs(query(collection(db, "facturas"), where("fecha", ">=", start), where("fecha", "<=", end))),
             getDocs(collection(db, "compras")),
             getDocs(collection(db, "productos")),
             getDocs(query(collection(db, "entregas"), where("estado", "==", "Pendiente"))),
@@ -340,30 +317,17 @@ export default function ReportesPage() {
           ])
 
         const tv = facturasSnap.docs.reduce(
-          (s, d) => s + safeNumber(d.data().vrFactura || d.data().total),
-          0
+          (s, d) => s + safeNumber(d.data().vrFactura || d.data().total), 0
         )
 
         const comprasRows: Compra[] = comprasSnap.docs.map((doc) => {
           const d = doc.data() as DocumentData
-          return {
-            id: doc.id,
-            noCompra: d.noCompra,
-            proveedor: d.proveedor,
-            totalCompra: safeNumber(d.totalCompra || d.total),
-            fecha: d.fecha,
-            estado: d.estado,
-          }
+          return { id: doc.id, noCompra: d.noCompra, proveedor: d.proveedor, totalCompra: safeNumber(d.totalCompra || d.total), fecha: d.fecha, estado: d.estado }
         })
 
-        const comprasDelPeriodo = comprasRows.filter((c) =>
-          isWithinRange(c.fecha, dateRange.start, dateRange.end)
-        )
-
-        const tc = comprasDelPeriodo.reduce(
-          (s, d) => s + safeNumber(d.totalCompra),
-          0
-        )
+        const tc = comprasRows
+          .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
+          .reduce((s, d) => s + safeNumber(d.totalCompra), 0)
 
         setVentasMes(tv)
         setComprasMes(tc)
@@ -373,50 +337,28 @@ export default function ReportesPage() {
         setClientesTotales(clientesSnap.size)
       } catch (err) {
         console.error("[Reportes] Dashboard KPIs error:", err)
-        toast({
-          title: "Error",
-          description: "No se pudieron cargar los KPIs.",
-          variant: "destructive",
-        })
+        toast({ title: "Error", description: "No se pudieron cargar los KPIs.", variant: "destructive" })
       } finally {
         setLoading(false)
       }
     }
-
     load()
   }, [dateRange, user, toast])
 
+  // ─── Ventas ───────────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "ventas" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
-        const start = toISO(dateRange.start)
-        const end = toISO(dateRange.end)
-
         const snap = await getDocs(
-          query(
-            collection(db, "facturas"),
-            where("fecha", ">=", start),
-            where("fecha", "<=", end)
-          )
+          query(collection(db, "facturas"), where("fecha", ">=", toISO(dateRange.start)), where("fecha", "<=", toISO(dateRange.end)))
         )
-
         const ventas: Venta[] = snap.docs.map((doc) => {
           const d = doc.data() as DocumentData
-          return {
-            id: doc.id,
-            noFactura: d.noFactura,
-            nombreCliente: d.nombreCliente,
-            vendedor: d.vendedor,
-            vrFactura: safeNumber(d.vrFactura),
-            total: safeNumber(d.total),
-            fecha: getFieldDateString(d.fecha),
-          }
+          return { id: doc.id, noFactura: d.noFactura, nombreCliente: d.nombreCliente, vendedor: d.vendedor, vrFactura: safeNumber(d.vrFactura), total: safeNumber(d.total), fecha: getFieldDateString(d.fecha) }
         })
-
         setVentasData(ventas)
 
         const vendedorMap: Record<string, { monto: number; cantidad: number }> = {}
@@ -429,11 +371,7 @@ export default function ReportesPage() {
         })
 
         const resumen = Object.entries(vendedorMap)
-          .map(([vendedor, v]) => ({
-            vendedor,
-            monto: v.monto,
-            cantidad: v.cantidad,
-          }))
+          .map(([vendedor, v]) => ({ vendedor, monto: v.monto, cantidad: v.cantidad }))
           .sort((a, b) => b.monto - a.monto)
 
         setVentasPorVendedor(resumen)
@@ -444,30 +382,21 @@ export default function ReportesPage() {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, dateRange, user])
 
+  // ─── Compras ──────────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "compras" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
         const snap = await getDocs(collection(db, "compras"))
-
         const compras: Compra[] = snap.docs
           .map((doc) => {
             const d = doc.data() as DocumentData
-            return {
-              id: doc.id,
-              noCompra: d.noCompra,
-              proveedor: d.proveedor,
-              totalCompra: safeNumber(d.totalCompra || d.total),
-              fecha: d.fecha,
-              estado: d.estado,
-            }
+            return { id: doc.id, noCompra: d.noCompra, proveedor: d.proveedor, totalCompra: safeNumber(d.totalCompra || d.total), fecha: d.fecha, estado: d.estado }
           })
           .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
 
@@ -475,25 +404,16 @@ export default function ReportesPage() {
 
         const estadoMap: Record<string, number> = {}
         const proveedorMap: Record<string, number> = {}
-
         compras.forEach((c) => {
           const estado = c.estado || "Pendiente"
           estadoMap[estado] = (estadoMap[estado] || 0) + 1
-
           const proveedor = c.proveedor || "Sin proveedor"
-          proveedorMap[proveedor] =
-            (proveedorMap[proveedor] || 0) + safeNumber(c.totalCompra)
+          proveedorMap[proveedor] = (proveedorMap[proveedor] || 0) + safeNumber(c.totalCompra)
         })
 
-        setComprasPorEstado(
-          Object.entries(estadoMap).map(([name, value]) => ({ name, value }))
-        )
-
+        setComprasPorEstado(Object.entries(estadoMap).map(([name, value]) => ({ name, value })))
         setComprasPorProveedor(
-          Object.entries(proveedorMap)
-            .map(([name, value]) => ({ name, value }))
-            .sort((a, b) => b.value - a.value)
-            .slice(0, 8)
+          Object.entries(proveedorMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value).slice(0, 8)
         )
       } catch (err) {
         console.error("[Reportes] Compras error:", err)
@@ -501,53 +421,30 @@ export default function ReportesPage() {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, dateRange, user])
 
+  // ─── Ganancias ────────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "ganancias" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
-        const start = toISO(dateRange.start)
-        const end = toISO(dateRange.end)
-
         const [facSnap, compSnap] = await Promise.all([
-          getDocs(
-            query(
-              collection(db, "facturas"),
-              where("fecha", ">=", start),
-              where("fecha", "<=", end)
-            )
-          ),
+          getDocs(query(collection(db, "facturas"), where("fecha", ">=", toISO(dateRange.start)), where("fecha", "<=", toISO(dateRange.end)))),
           getDocs(collection(db, "compras")),
         ])
 
-        const tv = facSnap.docs.reduce(
-          (s, d) => s + safeNumber(d.data().vrFactura || d.data().total),
-          0
-        )
-
-        const comprasRows = compSnap.docs
-          .map((doc) => {
-            const d = doc.data()
-            return {
-              total: safeNumber(d.totalCompra || d.total),
-              fecha: d.fecha,
-            }
-          })
+        const tv = facSnap.docs.reduce((s, d) => s + safeNumber(d.data().vrFactura || d.data().total), 0)
+        const tc = compSnap.docs
+          .map((doc) => { const d = doc.data(); return { total: safeNumber(d.totalCompra || d.total), fecha: d.fecha } })
           .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
-
-        const tc = comprasRows.reduce((s, d) => s + safeNumber(d.total), 0)
+          .reduce((s, d) => s + safeNumber(d.total), 0)
 
         const gan = tv - tc
-        const margen = tv > 0 ? (gan / tv) * 100 : 0
-
         setTotalGanancias(gan)
-        setMargenPromedio(margen)
+        setMargenPromedio(tv > 0 ? (gan / tv) * 100 : 0)
         setGananciasData([
           { name: "Ventas", value: tv },
           { name: "Costos", value: tc },
@@ -559,38 +456,27 @@ export default function ReportesPage() {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, dateRange, user])
 
+  // ─── Gastos ───────────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "gastos" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
         const gastosSnap = await getDocs(collection(db, "gastos"))
-
         const gastosRows: Gasto[] = gastosSnap.docs
           .map((doc) => {
             const d = doc.data() as DocumentData
             return {
-              id: doc.id,
-              nombre: d.nombre,
-              descripcion: d.descripcion,
-              categoria: d.categoria,
-              fecha: d.fecha,
-              valor: safeNumber(d.valor),
-              proveedor: d.proveedor,
-              proveedorId: d.proveedorId ?? null,
-              numeroComprobante: d.numeroComprobante,
-              estadoPago: d.estadoPago,
-              montoPagado: safeNumber(d.montoPagado),
-              saldoPendiente: safeNumber(d.saldoPendiente),
-              historialPagos: d.historialPagos || [],
-              createdBy: d.createdBy,
-              createdAt: d.createdAt,
+              id: doc.id, nombre: d.nombre, descripcion: d.descripcion, categoria: d.categoria,
+              fecha: d.fecha, valor: safeNumber(d.valor), proveedor: d.proveedor,
+              proveedorId: d.proveedorId ?? null, numeroComprobante: d.numeroComprobante,
+              estadoPago: d.estadoPago, montoPagado: safeNumber(d.montoPagado),
+              saldoPendiente: safeNumber(d.saldoPendiente), historialPagos: d.historialPagos || [],
+              createdBy: d.createdBy, createdAt: d.createdAt,
             }
           })
           .filter((g) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
@@ -599,7 +485,6 @@ export default function ReportesPage() {
 
         const grouped: Record<string, number> = {}
         let total = 0
-
         gastosRows.forEach((g) => {
           const val = safeNumber(g.valor)
           total += val
@@ -609,9 +494,7 @@ export default function ReportesPage() {
 
         setTotalGastos(total)
         setGastosDetalleData(
-          Object.entries(grouped)
-            .map(([name, value]) => ({ name, value }))
-            .sort((a, b) => b.value - a.value)
+          Object.entries(grouped).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
         )
       } catch (err) {
         console.error("[Reportes] Gastos error:", err)
@@ -619,30 +502,21 @@ export default function ReportesPage() {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, dateRange, user])
 
+  // ─── Clientes ─────────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "clientes" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
         const snap = await getDocs(collection(db, "clientes"))
-
         const clientes: Cliente[] = snap.docs.map((doc) => {
           const d = doc.data() as DocumentData
-          return {
-            id: doc.id,
-            nombre: d.nombre,
-            email: d.email,
-            telefono: d.telefono,
-            poblacion: d.poblacion,
-          }
+          return { id: doc.id, nombre: d.nombre, email: d.email, telefono: d.telefono, poblacion: d.poblacion }
         })
-
         setClientesData(clientes)
 
         const pobMap: Record<string, number> = {}
@@ -650,11 +524,8 @@ export default function ReportesPage() {
           const pob = c.poblacion || "Sin población"
           pobMap[pob] = (pobMap[pob] || 0) + 1
         })
-
         setClientesPorCiudad(
-          Object.entries(pobMap)
-            .map(([name, value]) => ({ name, value }))
-            .sort((a, b) => b.value - a.value)
+          Object.entries(pobMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
         )
       } catch (err) {
         console.error("[Reportes] Clientes error:", err)
@@ -662,92 +533,58 @@ export default function ReportesPage() {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, user])
 
+  // ─── Productos ────────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "productos" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
-        const start = toISO(dateRange.start)
-        const end = toISO(dateRange.end)
-
         const snap = await getDocs(
-          query(
-            collection(db, "facturas"),
-            where("fecha", ">=", start),
-            where("fecha", "<=", end)
-          )
+          query(collection(db, "facturas"), where("fecha", ">=", toISO(dateRange.start)), where("fecha", "<=", toISO(dateRange.end)))
         )
-
         const prodMap: Record<string, ProductoBestSeller> = {}
-
         snap.docs.forEach((doc) => {
           const factura = doc.data() as DocumentData
           ;(factura.productos || factura.items || []).forEach((p: any) => {
             const key = p.codigo || p.referencia || p.nombre
             if (!key) return
-
-            if (!prodMap[key]) {
-              prodMap[key] = {
-                nombre: p.descripcion || p.nombre || key,
-                codigo: key,
-                cantidad: 0,
-                total: 0,
-              }
-            }
-
+            if (!prodMap[key]) prodMap[key] = { nombre: p.descripcion || p.nombre || key, codigo: key, cantidad: 0, total: 0 }
             prodMap[key].cantidad += safeNumber(p.cantidad)
             prodMap[key].total += safeNumber(p.total || p.subtotal || p.subTotal)
           })
         })
-
-        const sorted = Object.values(prodMap)
-          .sort((a, b) => b.cantidad - a.cantidad)
-          .slice(0, 10)
-
+        const sorted = Object.values(prodMap).sort((a, b) => b.cantidad - a.cantidad).slice(0, 10)
         setProductosTable(sorted)
-        setProductosVendidos(
-          sorted.map((p) => ({
-            name: p.nombre.slice(0, 22),
-            value: p.cantidad,
-            total: p.total,
-          }))
-        )
+        setProductosVendidos(sorted.map((p) => ({ name: p.nombre.slice(0, 22), value: p.cantidad, total: p.total })))
       } catch (err) {
         console.error("[Reportes] Productos error:", err)
       } finally {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, dateRange, user])
 
+  // ─── Categorías ───────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "categorias" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
         const snap = await getDocs(collection(db, "productos"))
         const catMap: Record<string, number> = {}
-
         snap.docs.forEach((doc) => {
           const d = doc.data() as DocumentData
           const cat = d.categoria || "Sin categoría"
           catMap[cat] = (catMap[cat] || 0) + safeNumber(d.stock)
         })
-
         setCategoriasData(
-          Object.entries(catMap)
-            .map(([name, value]) => ({ name, value }))
-            .sort((a, b) => b.value - a.value)
+          Object.entries(catMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
         )
       } catch (err) {
         console.error("[Reportes] Categorías error:", err)
@@ -755,93 +592,66 @@ export default function ReportesPage() {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, user])
 
+  // ─── Inventario ───────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "inventario" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
         const snap = await getDocs(collection(db, "productos"))
-
         const productos: Producto[] = snap.docs.map((doc) => {
           const d = doc.data() as DocumentData
           return {
-            id: doc.id,
-            codigo: d.codigo,
-            nombre: d.nombre,
-            categoria: d.categoria,
-            stock: safeNumber(d.stock),
-            stockMinimo: safeNumber(d.stockMinimo || 5),
+            id: doc.id, codigo: d.codigo, nombre: d.nombre, categoria: d.categoria,
+            stock: safeNumber(d.stock), stockMinimo: safeNumber(d.stockMinimo || 5),
             precioVenta: safeNumber(d.precioVenta || d.precio || 0),
             costoCompra: safeNumber(d.costoCompra || d.costo || 0),
           }
         })
-
         setInventarioLista(productos)
-        setInventarioBajoStock(
-          productos.filter((p) => safeNumber(p.stock) <= safeNumber(p.stockMinimo || 5))
-        )
+        setInventarioBajoStock(productos.filter((p) => safeNumber(p.stock) <= safeNumber(p.stockMinimo || 5)))
       } catch (err) {
         console.error("[Reportes] Inventario error:", err)
       } finally {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, user])
 
+  // ─── Entregas ─────────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "entregas" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
         const snap = await getDocs(collection(db, "entregas"))
-
         const data: Entrega[] = snap.docs.map((doc) => {
           const d = doc.data() as DocumentData
-
-          const fechaFuente =
-            d.fechaEntrega || d.fechaActualizacion || d.fecha || d.fechaCreacion
-
-          const fechaEntrega = formatDate(fechaFuente)
-          const horaEntrega = formatTime(fechaFuente)
-
+          const fechaFuente = d.fechaEntrega || d.fechaActualizacion || d.fecha || d.fechaCreacion
           return {
-            id: doc.id,
-            consecutivo: d.consecutivo,
-            clienteNombre: d.clienteNombre,
-            distribuidorNombre: d.distribuidorNombre,
-            total: safeNumber(d.total),
+            id: doc.id, consecutivo: d.consecutivo, clienteNombre: d.clienteNombre,
+            distribuidorNombre: d.distribuidorNombre, total: safeNumber(d.total),
             estado: d.estado || "Pendiente",
-            fechaEntrega: d.estado === "Entregada" ? fechaEntrega : "",
-            horaEntrega: d.estado === "Entregada" ? horaEntrega : "",
+            fechaEntrega: d.estado === "Entregada" ? formatDate(fechaFuente) : "",
+            horaEntrega: d.estado === "Entregada" ? formatTime(fechaFuente) : "",
             fechaCreacion: d.fechaCreacion,
           }
         })
-
         setEntregas(data)
 
-        const porEstado: EntregasPorEstado = {
-          Pendiente: 0,
-          Entregada: 0,
-          Cancelada: 0,
-        }
-
+        const porEstado: EntregasPorEstado = { Pendiente: 0, Entregada: 0, Cancelada: 0 }
         data.forEach((e) => {
           const est = e.estado || "Pendiente"
           if (est === "Pendiente") porEstado.Pendiente++
           else if (est === "Entregada") porEstado.Entregada++
           else if (est === "Cancelada") porEstado.Cancelada++
         })
-
         setEntregasPorEstado(porEstado)
       } catch (err) {
         console.error("[Reportes] Entregas error:", err)
@@ -849,56 +659,34 @@ export default function ReportesPage() {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, user])
 
+  // ─── Comparativa ──────────────────────────────────────────────────────────
   useEffect(() => {
     if (activeTab !== "comparativa" || !user) return
-
     const load = async () => {
       setLoading(true)
       try {
         const db = getDb()
-        const actualStart = toISO(dateRange.start)
-        const actualEnd = toISO(dateRange.end)
-
         const anteriorStart = new Date(dateRange.start)
         anteriorStart.setMonth(anteriorStart.getMonth() - 1)
         const anteriorEnd = new Date(dateRange.end)
         anteriorEnd.setMonth(anteriorEnd.getMonth() - 1)
 
         const [snapActual, snapAnterior] = await Promise.all([
-          getDocs(
-            query(
-              collection(db, "facturas"),
-              where("fecha", ">=", actualStart),
-              where("fecha", "<=", actualEnd)
-            )
-          ),
-          getDocs(
-            query(
-              collection(db, "facturas"),
-              where("fecha", ">=", toISO(anteriorStart)),
-              where("fecha", "<=", toISO(anteriorEnd))
-            )
-          ),
+          getDocs(query(collection(db, "facturas"), where("fecha", ">=", toISO(dateRange.start)), where("fecha", "<=", toISO(dateRange.end)))),
+          getDocs(query(collection(db, "facturas"), where("fecha", ">=", toISO(anteriorStart)), where("fecha", "<=", toISO(anteriorEnd)))),
         ])
 
-        const actual = snapActual.docs.reduce(
-          (s, d) => s + safeNumber(d.data().vrFactura || d.data().total),
-          0
-        )
-        const anterior = snapAnterior.docs.reduce(
-          (s, d) => s + safeNumber(d.data().vrFactura || d.data().total),
-          0
-        )
+        const actual   = snapActual.docs.reduce((s, d) => s + safeNumber(d.data().vrFactura || d.data().total), 0)
+        const anterior = snapAnterior.docs.reduce((s, d) => s + safeNumber(d.data().vrFactura || d.data().total), 0)
 
         setComparativaVentas(actual)
         setComparativaAnterior(anterior)
         setComparativaData([
           { name: "Período Anterior", value: anterior },
-          { name: "Período Actual", value: actual },
+          { name: "Período Actual",   value: actual   },
         ])
       } catch (err) {
         console.error("[Reportes] Comparativa error:", err)
@@ -906,646 +694,901 @@ export default function ReportesPage() {
         setLoading(false)
       }
     }
-
     load()
   }, [activeTab, dateRange, user])
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // EXPORT PDF — MEJORADO
+  // ═══════════════════════════════════════════════════════════════════════════
   const exportPDF = useCallback(() => {
+    type RGB = [number, number, number]
+
+    const BRAND: RGB       = [34, 197, 94]
+    const BRAND_DARK: RGB  = [21, 128, 61]
+    const BLUE: RGB        = [59, 130, 246]
+    const BLUE_DARK: RGB   = [30, 64, 175]
+    const RED: RGB         = [239, 68, 68]
+    const RED_DARK: RGB    = [153, 27, 27]
+    const AMBER: RGB       = [245, 158, 11]
+    const AMBER_DARK: RGB  = [146, 64, 14]
+    const PURPLE: RGB      = [139, 92, 246]
+    const CYAN: RGB        = [6, 182, 212]
+    const PINK: RGB        = [236, 72, 153]
+    const TEAL: RGB        = [20, 184, 166]
+    const GRAY: RGB        = [100, 116, 139]
+
+    const BG_GREEN: RGB    = [240, 253, 244]
+    const BG_BLUE: RGB     = [239, 246, 255]
+    const BG_RED: RGB      = [255, 241, 242]
+    const BG_AMBER: RGB    = [255, 251, 235]
+    const BG_PURPLE: RGB   = [245, 243, 255]
+    const BG_CYAN: RGB     = [236, 254, 255]
+    const BG_PINK: RGB     = [253, 242, 248]
+    const BG_GRAY: RGB     = [248, 250, 252]
+
     const doc = new jsPDF("p", "mm", "a4")
-    const pw = doc.internal.pageSize.getWidth()
-    const ph = doc.internal.pageSize.getHeight()
+    const pw  = doc.internal.pageSize.getWidth()
+    const ph  = doc.internal.pageSize.getHeight()
 
-    const ACCENT: [number, number, number] = [34, 197, 94]
-    const ACCENT2: [number, number, number] = [59, 130, 246]
-    const ACCENT_RED: [number, number, number] = [239, 68, 68]
-    const ACCENT_AMBER: [number, number, number] = [245, 158, 11]
-
-    const titles: Record<string, string> = {
-      dashboard: "Reporte Dashboard",
-      ventas: "Reporte de Ventas",
-      compras: "Reporte de Compras",
-      ganancias: "Reporte de Ganancias",
-      gastos: "Reporte de Gastos",
-      clientes: "Reporte de Clientes",
-      productos: "Productos Best Sellers",
-      categorias: "Reporte de Categorías",
-      inventario: "Reporte de Inventario",
-      entregas: "Reporte de Entregas",
-      comparativa: "Comparativa de Períodos",
+    const ACCENT_MAP: Record<string, { main: RGB; dark: RGB; bg: RGB }> = {
+      dashboard:  { main: BRAND,  dark: BRAND_DARK,    bg: BG_GREEN  },
+      ventas:     { main: BLUE,   dark: BLUE_DARK,     bg: BG_BLUE   },
+      compras:    { main: AMBER,  dark: AMBER_DARK,    bg: BG_AMBER  },
+      ganancias:  { main: TEAL,   dark: [13,148,136],  bg: [240,253,250] },
+      gastos:     { main: RED,    dark: RED_DARK,      bg: BG_RED    },
+      clientes:   { main: PURPLE, dark: [109,40,217],  bg: BG_PURPLE },
+      productos:  { main: PINK,   dark: [157,23,77],   bg: BG_PINK   },
+      categorias: { main: CYAN,   dark: [14,116,144],  bg: BG_CYAN   },
+      inventario: { main: AMBER,  dark: AMBER_DARK,    bg: BG_AMBER  },
+      entregas:   { main: BRAND,  dark: BRAND_DARK,    bg: BG_GREEN  },
+      comparativa:{ main: BLUE,   dark: BLUE_DARK,     bg: BG_BLUE   },
     }
 
-    const title = titles[activeTab] || "Reporte"
+    const accent = ACCENT_MAP[activeTab] ?? ACCENT_MAP.dashboard
+    let pageCount = 1
 
-    doc.setFillColor(...ACCENT)
-    doc.rect(0, 0, pw, 34, "F")
-    doc.setFont("helvetica", "bold")
-    doc.setFontSize(18)
-    doc.setTextColor(255, 255, 255)
-    doc.text(title, 14, 15)
-    doc.setFont("helvetica", "normal")
-    doc.setFontSize(9)
-    doc.text(
-      `Período: ${formatDate(dateRange.start)} — ${formatDate(dateRange.end)}`,
-      14,
-      23
-    )
-    doc.text(`Generado: ${new Date().toLocaleString("es-CO")}`, 14, 29)
-    doc.setTextColor(0, 0, 0)
+    // ── Page header ─────────────────────────────────────────────────────────
+    const drawPageHeader = (isFirstPage = false, title = "") => {
+      doc.setFillColor(...accent.main)
+      doc.rect(0, 0, pw, isFirstPage ? 42 : 14, "F")
 
-    const sy = 42
-
-    if (activeTab === "dashboard") {
-      autoTable(doc, {
-        startY: sy,
-        head: [["Métrica", "Valor"]],
-        body: [
-          ["Ventas del período", formatCurrency(ventasMes)],
-          ["Compras del período", formatCurrency(comprasMes)],
-          ["Ganancias netas", formatCurrency(gananciasMes)],
-          ["Productos en inventario", inventarioTotal.toString()],
-          ["Entregas pendientes", entregasPendientes.toString()],
-          ["Clientes registrados", clientesTotales.toString()],
-        ],
-        styles: { fontSize: 11, cellPadding: 5 },
-        headStyles: { fillColor: ACCENT, textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [240, 253, 244] },
-        columnStyles: { 1: { halign: "right", fontStyle: "bold" } },
-      })
+      if (isFirstPage) {
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(20)
+        doc.setTextColor(255, 255, 255)
+        doc.text(title, 14, 16)
+        doc.setFont("helvetica", "normal")
+        doc.setFontSize(8.5)
+        doc.text(`Período: ${formatDate(dateRange.start)} — ${formatDate(dateRange.end)}`, 14, 25)
+        doc.text(`Generado: ${new Date().toLocaleString("es-CO")}`, 14, 31)
+      } else {
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(8)
+        doc.setTextColor(255, 255, 255)
+        doc.text(`${title}  ·  continuación`, 14, 9)
+        doc.text(`Período: ${formatDate(dateRange.start)} — ${formatDate(dateRange.end)}`, pw - 14, 9, { align: "right" })
+      }
+      doc.setTextColor(0, 0, 0)
     }
 
-    if (activeTab === "ventas") {
+    // ── Page footer ─────────────────────────────────────────────────────────
+    const drawPageFooter = () => {
+      doc.setDrawColor(220, 220, 220)
+      doc.line(14, ph - 12, pw - 14, ph - 12)
+      doc.setFont("helvetica", "normal")
+      doc.setFontSize(7.5)
+      doc.setTextColor(160, 160, 160)
+      doc.text("Sistema de Reportes — Exportación PDF", 14, ph - 7)
+      doc.text(`Pág. ${pageCount}`, pw - 14, ph - 7, { align: "right" })
+      doc.setTextColor(0, 0, 0)
+    }
+
+    // ── Section title ────────────────────────────────────────────────────────
+    const drawSectionTitle = (text: string, y: number, color: RGB = accent.main): number => {
+      doc.setFillColor(...color)
+      doc.rect(14, y, 4, 6, "F")
       doc.setFont("helvetica", "bold")
       doc.setFontSize(11)
-      doc.text("Resumen por Vendedor", 14, sy - 4)
-
-      autoTable(doc, {
-        startY: sy,
-        head: [["#", "Vendedor", "Facturas", "Monto Total", "Promedio"]],
-        body: ventasPorVendedor.map((r, i) => [
-          i + 1,
-          r.vendedor,
-          r.cantidad,
-          formatCurrency(r.monto),
-          formatCurrency(r.cantidad > 0 ? r.monto / r.cantidad : 0),
-        ]),
-        styles: { fontSize: 9, cellPadding: 4 },
-        headStyles: { fillColor: ACCENT2, textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [239, 246, 255] },
-        columnStyles: { 3: { halign: "right", fontStyle: "bold" }, 4: { halign: "right" } },
-        foot: [[
-          "",
-          "TOTAL",
-          ventasPorVendedor.reduce((s, r) => s + r.cantidad, 0),
-          formatCurrency(ventasMes),
-          "",
-        ]],
-        footStyles: { fillColor: [30, 64, 175], textColor: [255, 255, 255], fontStyle: "bold" },
-      })
-
-      const y2 = ((doc as any).lastAutoTable?.finalY || sy + 30) + 10
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(11)
-      doc.text("Detalle de Facturas", 14, y2 - 4)
-
-      autoTable(doc, {
-        startY: y2,
-        head: [["Factura", "Cliente", "Vendedor", "Monto", "Fecha"]],
-        body: ventasData.map((v) => [
-          v.noFactura || "-",
-          v.nombreCliente || "-",
-          v.vendedor || "Sin asignar",
-          formatCurrency(v.vrFactura || v.total || 0),
-          formatDate(v.fecha),
-        ]),
-        styles: { fontSize: 8, cellPadding: 3 },
-        headStyles: { fillColor: [99, 102, 241], textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [245, 243, 255] },
-        columnStyles: { 3: { halign: "right", fontStyle: "bold" }, 4: { halign: "center" } },
-      })
+      doc.setTextColor(...color)
+      doc.text(text, 21, y + 5)
+      doc.setTextColor(0, 0, 0)
+      return y + 10
     }
 
-    if (activeTab === "compras") {
-      autoTable(doc, {
-        startY: sy,
-        head: [["Proveedor", "Total Comprado", "% del Total"]],
-        body: comprasPorProveedor.map((r) => [
-          r.name,
-          formatCurrency(r.value),
-          comprasMes > 0 ? `${((r.value / comprasMes) * 100).toFixed(1)}%` : "-",
-        ]),
-        styles: { fontSize: 10, cellPadding: 4 },
-        headStyles: { fillColor: ACCENT_AMBER, textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [255, 251, 235] },
-        columnStyles: { 1: { halign: "right", fontStyle: "bold" }, 2: { halign: "right" } },
-        foot: [["TOTAL", formatCurrency(comprasMes), "100%"]],
-        footStyles: { fillColor: [146, 64, 14], textColor: [255, 255, 255], fontStyle: "bold" },
-      })
-    }
+    // ── KPI grid ────────────────────────────────────────────────────────────
+    const drawKPIGrid = (
+      kpis: { label: string; value: string | number; color?: RGB }[],
+      startY: number,
+      cols = 3
+    ): number => {
+      const margin = 14
+      const gap    = 4
+      const boxW   = (pw - margin * 2 - gap * (cols - 1)) / cols
+      const boxH   = 20
 
-    if (activeTab === "ganancias") {
-      autoTable(doc, {
-        startY: sy,
-        head: [["Indicador", "Valor"]],
-        body: [
-          ["Total Ventas del período", formatCurrency(ventasMes)],
-          ["Total Costos (Compras)", formatCurrency(comprasMes)],
-          ["Ganancias Netas", formatCurrency(totalGanancias)],
-          ["Margen de Ganancia", `${margenPromedio.toFixed(2)}%`],
-        ],
-        styles: { fontSize: 11, cellPadding: 5 },
-        headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [236, 253, 245] },
-        columnStyles: { 1: { halign: "right", fontStyle: "bold" } },
-      })
-    }
+      kpis.forEach((kpi, i) => {
+        const col = i % cols
+        const row = Math.floor(i / cols)
+        const x   = margin + col * (boxW + gap)
+        const y   = startY + row * (boxH + gap)
 
-    if (activeTab === "gastos") {
-      const totalRow = gastosDetalleData.reduce((s, r) => s + r.value, 0)
-      autoTable(doc, {
-        startY: sy,
-        head: [["Categoría / Proveedor", "Monto Gastado", "% del Total"]],
-        body: gastosDetalleData.map((r) => [
-          r.name,
-          formatCurrency(r.value),
-          totalRow > 0 ? `${((r.value / totalRow) * 100).toFixed(1)}%` : "-",
-        ]),
-        styles: { fontSize: 10, cellPadding: 4 },
-        headStyles: { fillColor: ACCENT_RED, textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [255, 241, 242] },
-        columnStyles: { 1: { halign: "right", fontStyle: "bold" }, 2: { halign: "right" } },
-        foot: [["TOTAL GASTOS", formatCurrency(totalRow), "100%"]],
-        footStyles: { fillColor: [153, 27, 27], textColor: [255, 255, 255], fontStyle: "bold" },
-      })
+        const bg: RGB = kpi.color
+          ? ([Math.min(255, kpi.color[0] * 0.15 + 230), Math.min(255, kpi.color[1] * 0.15 + 230), Math.min(255, kpi.color[2] * 0.15 + 230)] as RGB)
+          : BG_GRAY
 
-      const y2 = ((doc as any).lastAutoTable?.finalY || sy + 30) + 10
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(11)
-      doc.text("Detalle de Gastos", 14, y2 - 4)
+        doc.setFillColor(...bg)
+        doc.roundedRect(x, y, boxW, boxH, 3, 3, "F")
+        doc.setDrawColor(...(kpi.color ?? GRAY))
+        doc.setLineWidth(0.4)
+        doc.roundedRect(x, y, boxW, boxH, 3, 3, "S")
+        doc.setLineWidth(0.2)
 
-      autoTable(doc, {
-        startY: y2,
-        head: [["Comprobante", "Nombre", "Categoría", "Proveedor", "Valor", "Fecha"]],
-        body: gastosData.map((g) => [
-          g.numeroComprobante || "-",
-          g.nombre || "-",
-          g.categoria || "-",
-          g.proveedor || "-",
-          formatCurrency(g.valor || 0),
-          formatDate(g.fecha),
-        ]),
-        styles: { fontSize: 8, cellPadding: 3 },
-        headStyles: { fillColor: [190, 24, 93], textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [252, 231, 243] },
-        columnStyles: { 4: { halign: "right", fontStyle: "bold" } },
-      })
-    }
+        doc.setFont("helvetica", "normal")
+        doc.setFontSize(7)
+        doc.setTextColor(100, 100, 100)
+        doc.text(kpi.label.toUpperCase(), x + boxW / 2, y + 6, { align: "center" })
 
-    if (activeTab === "clientes") {
-      autoTable(doc, {
-        startY: sy,
-        head: [["Nombre", "Teléfono", "Población"]],
-        body: clientesData.map((c) => [
-          c.nombre || "-",
-          c.telefono || "-",
-          c.poblacion || "-",
-        ]),
-        styles: { fontSize: 9, cellPadding: 4 },
-        headStyles: { fillColor: [139, 92, 246], textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [245, 243, 255] },
-      })
-    }
-
-    if (activeTab === "productos") {
-      autoTable(doc, {
-        startY: sy,
-        head: [["#", "Producto", "Código", "Cantidad Vendida", "Ingresos"]],
-        body: productosTable.map((p, i) => [
-          i + 1,
-          p.nombre,
-          p.codigo,
-          p.cantidad,
-          formatCurrency(p.total),
-        ]),
-        styles: { fontSize: 9, cellPadding: 4 },
-        headStyles: { fillColor: [236, 72, 153], textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [253, 242, 248] },
-        columnStyles: { 3: { halign: "center" }, 4: { halign: "right", fontStyle: "bold" } },
-      })
-    }
-
-    if (activeTab === "categorias") {
-      const totalStock = categoriasData.reduce((s, c) => s + c.value, 0)
-      autoTable(doc, {
-        startY: sy,
-        head: [["Categoría", "Stock Total", "% del Inventario"]],
-        body: categoriasData.map((c) => [
-          c.name,
-          c.value,
-          totalStock > 0 ? `${((c.value / totalStock) * 100).toFixed(1)}%` : "-",
-        ]),
-        styles: { fontSize: 10, cellPadding: 4 },
-        headStyles: { fillColor: [6, 182, 212], textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [236, 254, 255] },
-        columnStyles: { 1: { halign: "center", fontStyle: "bold" }, 2: { halign: "right" } },
-        foot: [["TOTAL", totalStock, "100%"]],
-        footStyles: { fillColor: [14, 116, 144], textColor: [255, 255, 255], fontStyle: "bold" },
-      })
-    }
-
-    if (activeTab === "inventario") {
-      const totalStock = inventarioLista.reduce((s, p) => s + safeNumber(p.stock), 0)
-      const valorTotal = inventarioLista.reduce(
-        (s, p) => s + safeNumber(p.stock) * safeNumber(p.precioVenta),
-        0
-      )
-
-      autoTable(doc, {
-        startY: sy,
-        head: [["KPI", "Valor"]],
-        body: [
-          ["Productos Totales", inventarioLista.length.toString()],
-          ["Con Bajo Stock", inventarioBajoStock.length.toString()],
-          ["Stock Total (unidades)", totalStock.toString()],
-          ["Valor en Inventario", formatCurrency(valorTotal)],
-        ],
-        styles: { fontSize: 10, cellPadding: 4 },
-        headStyles: { fillColor: ACCENT_AMBER, textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [255, 251, 235] },
-        columnStyles: { 1: { halign: "right", fontStyle: "bold" } },
-        tableWidth: 100,
-      })
-
-      if (inventarioBajoStock.length > 0) {
-        const y2 = ((doc as any).lastAutoTable?.finalY || sy + 30) + 10
         doc.setFont("helvetica", "bold")
         doc.setFontSize(11)
-        doc.setTextColor(180, 83, 9)
-        doc.text(
-          `Alerta: Productos con Bajo Stock (${inventarioBajoStock.length})`,
-          14,
-          y2 - 4
-        )
-        doc.setTextColor(0, 0, 0)
+        doc.setTextColor(...(kpi.color ?? ([30, 30, 30] as RGB)))
+        doc.text(String(kpi.value), x + boxW / 2, y + 15, { align: "center" })
+      })
 
-        autoTable(doc, {
-          startY: y2,
-          head: [["Código", "Nombre", "Categoría", "Stock", "Mínimo"]],
-          body: inventarioBajoStock.map((p) => [
-            p.codigo || "-",
-            p.nombre || "-",
-            p.categoria || "-",
-            p.stock || 0,
-            p.stockMinimo || 5,
-          ]),
-          styles: { fontSize: 8, cellPadding: 3 },
-          headStyles: { fillColor: [217, 119, 6], textColor: [255, 255, 255], fontStyle: "bold" },
-          alternateRowStyles: { fillColor: [255, 251, 235] },
-          columnStyles: {
-            3: { halign: "center", textColor: [185, 28, 28], fontStyle: "bold" },
-            4: { halign: "center" },
-          },
-        })
+      doc.setTextColor(0, 0, 0)
+      return startY + Math.ceil(kpis.length / cols) * (boxH + gap) + 4
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+    const needsNewPage = (currentY: number, needed = 30) => currentY + needed > ph - 18
+
+    const addPage = (title: string) => {
+      drawPageFooter()
+      doc.addPage()
+      pageCount++
+      drawPageHeader(false, title)
+      return 20
+    }
+
+    const at = (opts: any): number => {
+      autoTable(doc, opts)
+      return (doc as any).lastAutoTable?.finalY ?? opts.startY + 20
+    }
+
+    // ── Title map ─────────────────────────────────────────────────────────
+    const titles: Record<string, string> = {
+      dashboard:  "Dashboard — KPIs Generales",
+      ventas:     "Reporte de Ventas",
+      compras:    "Reporte de Compras",
+      ganancias:  "Reporte de Ganancias",
+      gastos:     "Reporte de Gastos",
+      clientes:   "Reporte de Clientes",
+      productos:  "Productos Best Sellers",
+      categorias: "Reporte de Categorías",
+      inventario: "Reporte de Inventario",
+      entregas:   "Reporte de Entregas",
+      comparativa:"Comparativa de Períodos",
+    }
+    const title = titles[activeTab] ?? "Reporte"
+
+    drawPageHeader(true, title)
+    drawPageFooter()
+    let y = 50
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // DASHBOARD
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "dashboard") {
+      y = drawKPIGrid([
+        { label: "Ventas del período",      value: formatCurrency(ventasMes),    color: BLUE   },
+        { label: "Compras del período",     value: formatCurrency(comprasMes),   color: AMBER  },
+        { label: "Ganancias netas",         value: formatCurrency(gananciasMes), color: gananciasMes >= 0 ? BRAND : RED },
+        { label: "Productos en inventario", value: inventarioTotal,              color: CYAN   },
+        { label: "Entregas pendientes",     value: entregasPendientes,           color: AMBER  },
+        { label: "Clientes registrados",    value: clientesTotales,              color: PURPLE },
+      ], y)
+
+      y = drawSectionTitle("Resumen Financiero del Período", y + 4)
+      y = at({
+        startY: y,
+        head: [["Concepto", "Monto", "% sobre Ventas"]],
+        body: [
+          ["Ventas totales", formatCurrency(ventasMes), "100%"],
+          ["Costos (Compras)", formatCurrency(comprasMes), ventasMes > 0 ? `${((comprasMes / ventasMes) * 100).toFixed(1)}%` : "-"],
+          ["Ganancias netas", formatCurrency(gananciasMes), ventasMes > 0 ? `${((gananciasMes / ventasMes) * 100).toFixed(1)}%` : "-"],
+        ],
+        styles: { fontSize: 10, cellPadding: 5 },
+        headStyles: { fillColor: accent.main, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: accent.bg },
+        columnStyles: { 1: { halign: "right", fontStyle: "bold" }, 2: { halign: "right" } },
+        foot: [["Margen bruto", "", ventasMes > 0 ? `${((gananciasMes / ventasMes) * 100).toFixed(2)}%` : "N/A"]],
+        footStyles: { fillColor: accent.dark, textColor: [255,255,255], fontStyle: "bold" },
+      }) + 8
+
+      y = drawSectionTitle("Indicadores Operativos", y)
+      at({
+        startY: y,
+        head: [["Indicador", "Estado", "Valor"]],
+        body: [
+          ["Rentabilidad", gananciasMes >= 0 ? "Positiva" : "Negativa", formatCurrency(gananciasMes)],
+          ["Ratio Compras / Ventas", ventasMes > 0 ? (comprasMes / ventasMes > 0.8 ? "Alto" : "Controlado") : "N/A", ventasMes > 0 ? `${((comprasMes / ventasMes) * 100).toFixed(1)}%` : "-"],
+          ["Entregas en espera", entregasPendientes > 10 ? "Revisar" : "Normal", entregasPendientes.toString()],
+        ],
+        styles: { fontSize: 9, cellPadding: 4 },
+        headStyles: { fillColor: GRAY, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_GRAY },
+        columnStyles: { 2: { halign: "right", fontStyle: "bold" } },
+      })
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // VENTAS
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "ventas") {
+      const totalFacturas = ventasData.length
+      const ticketProm    = totalFacturas > 0 ? ventasMes / totalFacturas : 0
+      const topVendedor   = ventasPorVendedor[0]
+
+      y = drawKPIGrid([
+        { label: "Total ventas",       value: formatCurrency(ventasMes),     color: BLUE   },
+        { label: "N° facturas",        value: totalFacturas,                  color: CYAN   },
+        { label: "Ticket promedio",    value: formatCurrency(ticketProm),     color: PURPLE },
+        { label: "Vendedores activos", value: ventasPorVendedor.length,       color: TEAL   },
+        { label: "Top vendedor",       value: topVendedor?.vendedor ?? "-",   color: BRAND  },
+        { label: "Máximo factura",     value: formatCurrency(Math.max(...ventasData.map(v => safeNumber(v.vrFactura || v.total)), 0)), color: PINK },
+      ], y)
+
+      y = drawSectionTitle("Ranking de Vendedores", y + 4, BLUE)
+      y = at({
+        startY: y,
+        head: [["#", "Vendedor", "Facturas", "Monto Total", "Promedio / Fact.", "% del Total"]],
+        body: ventasPorVendedor.map((r, i) => [
+          i + 1, r.vendedor, r.cantidad,
+          formatCurrency(r.monto),
+          formatCurrency(r.cantidad > 0 ? r.monto / r.cantidad : 0),
+          ventasMes > 0 ? `${((r.monto / ventasMes) * 100).toFixed(1)}%` : "-",
+        ]),
+        styles: { fontSize: 9, cellPadding: 4 },
+        headStyles: { fillColor: BLUE, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_BLUE },
+        columnStyles: { 0: { halign: "center", cellWidth: 10 }, 2: { halign: "center" }, 3: { halign: "right", fontStyle: "bold" }, 4: { halign: "right" }, 5: { halign: "right" } },
+        foot: [["", "TOTAL", ventasPorVendedor.reduce((s,r) => s + r.cantidad, 0), formatCurrency(ventasMes), formatCurrency(ticketProm), "100%"]],
+        footStyles: { fillColor: BLUE_DARK, textColor: [255,255,255], fontStyle: "bold" },
+      }) + 8
+
+      if (needsNewPage(y, 40)) y = addPage(title)
+
+      y = drawSectionTitle("Detalle de Facturas", y, BLUE)
+      at({
+        startY: y,
+        head: [["Factura", "Cliente", "Vendedor", "Monto", "Fecha"]],
+        body: ventasData.map(v => [
+          v.noFactura || "-", v.nombreCliente || "-", v.vendedor || "Sin asignar",
+          formatCurrency(v.vrFactura || v.total || 0), formatDate(v.fecha),
+        ]),
+        styles: { fontSize: 8, cellPadding: 3 },
+        headStyles: { fillColor: [99,102,241], textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_PURPLE },
+        columnStyles: { 3: { halign: "right", fontStyle: "bold" }, 4: { halign: "center" } },
+        foot: [["", "", "TOTAL", formatCurrency(ventasMes), ""]],
+        footStyles: { fillColor: [67,56,202], textColor: [255,255,255], fontStyle: "bold" },
+      })
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // COMPRAS
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "compras") {
+      const comprasDelPeriodo = comprasData.filter(c => isWithinRange(c.fecha, dateRange.start, dateRange.end))
+      const totalComp  = comprasDelPeriodo.reduce((s,c) => s + safeNumber(c.totalCompra), 0)
+      const numProv    = new Set(comprasDelPeriodo.map(c => c.proveedor)).size
+      const recibidas  = comprasDelPeriodo.filter(c => c.estado === "Recibida").length
+      const pendComp   = comprasDelPeriodo.filter(c => !c.estado || c.estado === "Pendiente").length
+
+      y = drawKPIGrid([
+        { label: "Total compras",      value: formatCurrency(totalComp),         color: AMBER  },
+        { label: "N° órdenes",         value: comprasDelPeriodo.length,          color: CYAN   },
+        { label: "Proveedores únicos", value: numProv,                           color: PURPLE },
+        { label: "Recibidas",          value: recibidas,                         color: BRAND  },
+        { label: "Pendientes",         value: pendComp,                          color: RED    },
+        { label: "Compra promedio",    value: formatCurrency(comprasDelPeriodo.length > 0 ? totalComp / comprasDelPeriodo.length : 0), color: TEAL },
+      ], y)
+
+      y = drawSectionTitle("Compras por Estado", y + 4, AMBER)
+      const estadoMap: Record<string, { count: number; total: number }> = {}
+      comprasDelPeriodo.forEach(c => {
+        const k = c.estado || "Pendiente"
+        if (!estadoMap[k]) estadoMap[k] = { count: 0, total: 0 }
+        estadoMap[k].count++
+        estadoMap[k].total += safeNumber(c.totalCompra)
+      })
+
+      y = at({
+        startY: y,
+        head: [["Estado", "N° Órdenes", "Monto Total", "% del Total"]],
+        body: Object.entries(estadoMap).map(([estado, d]) => [
+          estado, d.count, formatCurrency(d.total),
+          totalComp > 0 ? `${((d.total / totalComp) * 100).toFixed(1)}%` : "-",
+        ]),
+        styles: { fontSize: 10, cellPadding: 4 },
+        headStyles: { fillColor: AMBER, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_AMBER },
+        columnStyles: { 1: { halign: "center" }, 2: { halign: "right", fontStyle: "bold" }, 3: { halign: "right" } },
+      }) + 8
+
+      y = drawSectionTitle("Top Proveedores por Monto", y, AMBER)
+      y = at({
+        startY: y,
+        head: [["Proveedor", "Total Comprado", "% del Total", "N° Órdenes"]],
+        body: comprasPorProveedor.map(r => {
+          const ordenes = comprasDelPeriodo.filter(c => c.proveedor === r.name).length
+          return [r.name, formatCurrency(r.value), totalComp > 0 ? `${((r.value / totalComp) * 100).toFixed(1)}%` : "-", ordenes]
+        }),
+        styles: { fontSize: 9, cellPadding: 4 },
+        headStyles: { fillColor: AMBER_DARK, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_AMBER },
+        columnStyles: { 1: { halign: "right", fontStyle: "bold" }, 2: { halign: "right" }, 3: { halign: "center" } },
+        foot: [["TOTAL", formatCurrency(totalComp), "100%", comprasDelPeriodo.length.toString()]],
+        footStyles: { fillColor: AMBER_DARK, textColor: [255,255,255], fontStyle: "bold" },
+      }) + 8
+
+      if (needsNewPage(y, 40)) y = addPage(title)
+
+      y = drawSectionTitle("Detalle de Órdenes de Compra", y, AMBER)
+      at({
+        startY: y,
+        head: [["N° Compra", "Proveedor", "Estado", "Total", "Fecha"]],
+        body: comprasDelPeriodo.map(c => [
+          c.noCompra || "-", c.proveedor || "-", c.estado || "Pendiente",
+          formatCurrency(c.totalCompra || 0), formatDate(c.fecha),
+        ]),
+        styles: { fontSize: 8, cellPadding: 3 },
+        headStyles: { fillColor: [180,120,0], textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_AMBER },
+        columnStyles: { 2: { halign: "center" }, 3: { halign: "right", fontStyle: "bold" }, 4: { halign: "center" } },
+      })
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // GANANCIAS
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "ganancias") {
+      const TEAL_C: RGB  = [20, 184, 166]
+      const TEAL_D: RGB  = [13, 148, 136]
+
+      y = drawKPIGrid([
+        { label: "Total Ventas",       value: formatCurrency(ventasMes),      color: BLUE  },
+        { label: "Total Costos",       value: formatCurrency(comprasMes),     color: RED   },
+        { label: "Ganancias Netas",    value: formatCurrency(totalGanancias), color: totalGanancias >= 0 ? TEAL_C : RED },
+        { label: "Margen de Ganancia", value: `${margenPromedio.toFixed(2)}%`, color: margenPromedio >= 30 ? BRAND : margenPromedio >= 10 ? AMBER : RED },
+        { label: "Rentabilidad",       value: totalGanancias >= 0 ? "Positiva" : "Negativa", color: totalGanancias >= 0 ? BRAND : RED },
+        { label: "ROI estimado",       value: comprasMes > 0 ? `${((totalGanancias / comprasMes) * 100).toFixed(1)}%` : "N/A", color: PURPLE },
+      ], y)
+
+      y = drawSectionTitle("Estado de Resultados del Período", y + 4, TEAL_C)
+      y = at({
+        startY: y,
+        head: [["Concepto", "Monto", "% sobre Ventas", "Evaluación"]],
+        body: [
+          ["Ingresos por Ventas", formatCurrency(ventasMes), "100%", "Base de cálculo"],
+          ["(-) Costos de Compras", formatCurrency(comprasMes), ventasMes > 0 ? `${((comprasMes / ventasMes) * 100).toFixed(1)}%` : "-", comprasMes / Math.max(ventasMes, 1) < 0.7 ? "Controlado" : "Revisar"],
+          ["= Utilidad Bruta", formatCurrency(totalGanancias), ventasMes > 0 ? `${margenPromedio.toFixed(1)}%` : "-", margenPromedio >= 30 ? "Excelente" : margenPromedio >= 15 ? "Bueno" : margenPromedio >= 0 ? "Bajo" : "Pérdida"],
+        ],
+        styles: { fontSize: 10, cellPadding: 5 },
+        headStyles: { fillColor: TEAL_C, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: [240,253,250] },
+        columnStyles: { 1: { halign: "right", fontStyle: "bold" }, 2: { halign: "right" }, 3: { halign: "center" } },
+      }) + 8
+
+      y = drawSectionTitle("Análisis de Márgenes", y, TEAL_C)
+      at({
+        startY: y,
+        head: [["Indicador", "Valor", "Referencia", "Estado"]],
+        body: [
+          ["Margen Bruto", `${margenPromedio.toFixed(2)}%`, "> 30% ideal", margenPromedio >= 30 ? "Óptimo" : margenPromedio >= 15 ? "Aceptable" : "Bajo"],
+          ["Ratio Costo/Venta", ventasMes > 0 ? `${((comprasMes/ventasMes)*100).toFixed(2)}%` : "N/A", "< 70%", (comprasMes/Math.max(ventasMes,1)) < 0.7 ? "Bien" : "Alto"],
+          ["ROI sobre Costos", comprasMes > 0 ? `${((totalGanancias/comprasMes)*100).toFixed(2)}%` : "N/A", "> 20% bueno", comprasMes > 0 && (totalGanancias/comprasMes) >= 0.2 ? "Bien" : "Revisar"],
+          ["Ticket prom. de venta", formatCurrency(ventasData.length > 0 ? ventasMes / ventasData.length : 0), "Referencia histórica", "—"],
+        ],
+        styles: { fontSize: 9, cellPadding: 4 },
+        headStyles: { fillColor: TEAL_D, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: [240,253,250] },
+        columnStyles: { 1: { halign: "right", fontStyle: "bold" }, 2: { halign: "center" }, 3: { halign: "center" } },
+      })
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // GASTOS
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "gastos") {
+      const pagados    = gastosData.filter(g => g.estadoPago === "Pagado").length
+      const parciales  = gastosData.filter(g => g.estadoPago === "Parcial").length
+      const pendGastos = gastosData.filter(g => !g.estadoPago || g.estadoPago === "Pendiente").length
+      const maxGasto   = gastosData.reduce((m, g) => Math.max(m, safeNumber(g.valor)), 0)
+      const promGasto  = gastosData.length > 0 ? totalGastos / gastosData.length : 0
+
+      y = drawKPIGrid([
+        { label: "Total Gastos",              value: formatCurrency(totalGastos), color: RED   },
+        { label: "N° registros",              value: gastosData.length,           color: CYAN  },
+        { label: "Gasto promedio",            value: formatCurrency(promGasto),   color: AMBER },
+        { label: "Mayor gasto",               value: formatCurrency(maxGasto),    color: PINK  },
+        { label: "Pagados",                   value: pagados,                     color: BRAND },
+        { label: "Pendientes / Parciales",    value: pendGastos + parciales,      color: RED   },
+      ], y)
+
+      y = drawSectionTitle("Distribución por Categoría / Proveedor", y + 4, RED)
+      const totalCats = gastosDetalleData.reduce((s,r) => s + r.value, 0)
+      y = at({
+        startY: y,
+        head: [["Categoría / Proveedor", "Monto", "% del Total", "N° Gastos"]],
+        body: gastosDetalleData.map(r => {
+          const count = gastosData.filter(g => (g.categoria || g.proveedor || "Sin categoría") === r.name).length
+          return [r.name, formatCurrency(r.value), totalCats > 0 ? `${((r.value / totalCats) * 100).toFixed(1)}%` : "-", count]
+        }),
+        styles: { fontSize: 9, cellPadding: 4 },
+        headStyles: { fillColor: RED, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_RED },
+        columnStyles: { 1: { halign: "right", fontStyle: "bold" }, 2: { halign: "right" }, 3: { halign: "center" } },
+        foot: [["TOTAL", formatCurrency(totalCats), "100%", gastosData.length.toString()]],
+        footStyles: { fillColor: RED_DARK, textColor: [255,255,255], fontStyle: "bold" },
+      }) + 8
+
+      y = drawSectionTitle("Resumen por Estado de Pago", y, RED)
+      y = at({
+        startY: y,
+        head: [["Estado", "N° Registros", "Monto Total", "% del Total"]],
+        body: (() => {
+          const groups: Record<string, { count: number; total: number }> = {}
+          gastosData.forEach(g => {
+            const k = g.estadoPago || "Pendiente"
+            if (!groups[k]) groups[k] = { count: 0, total: 0 }
+            groups[k].count++
+            groups[k].total += safeNumber(g.valor)
+          })
+          return Object.entries(groups).map(([estado, d]) => [
+            estado, d.count, formatCurrency(d.total),
+            totalGastos > 0 ? `${((d.total / totalGastos) * 100).toFixed(1)}%` : "-",
+          ])
+        })(),
+        styles: { fontSize: 9, cellPadding: 4 },
+        headStyles: { fillColor: [190,24,93], textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_PINK },
+        columnStyles: { 1: { halign: "center" }, 2: { halign: "right", fontStyle: "bold" }, 3: { halign: "right" } },
+        tableWidth: 140,
+      }) + 8
+
+      if (needsNewPage(y, 40)) y = addPage(title)
+
+      y = drawSectionTitle("Detalle Completo de Gastos", y, RED)
+      at({
+        startY: y,
+        head: [["Comprobante", "Nombre", "Categoría", "Proveedor", "Valor", "Estado", "Fecha"]],
+        body: gastosData.map(g => [
+          g.numeroComprobante || "-", g.nombre || "-", g.categoria || "-", g.proveedor || "-",
+          formatCurrency(g.valor || 0), g.estadoPago || "Pendiente", formatDate(g.fecha),
+        ]),
+        styles: { fontSize: 7.5, cellPadding: 2.8 },
+        headStyles: { fillColor: [190,24,93], textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_RED },
+        columnStyles: { 4: { halign: "right", fontStyle: "bold" }, 5: { halign: "center" }, 6: { halign: "center" } },
+        foot: [["", "", "", "TOTAL", formatCurrency(totalGastos), "", ""]],
+        footStyles: { fillColor: RED_DARK, textColor: [255,255,255], fontStyle: "bold" },
+      })
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // CLIENTES
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "clientes") {
+      const ciudades = new Set(clientesData.map(c => c.poblacion).filter(Boolean)).size
+      const conTel   = clientesData.filter(c => c.telefono).length
+      const conEmail = clientesData.filter(c => c.email).length
+
+      y = drawKPIGrid([
+        { label: "Total clientes",        value: clientesData.length,  color: PURPLE },
+        { label: "Ciudades / Poblaciones",value: ciudades,             color: CYAN   },
+        { label: "Con teléfono",          value: conTel,               color: BRAND  },
+        { label: "Con email",             value: conEmail,             color: BLUE   },
+        { label: "Sin contacto",          value: clientesData.length - Math.max(conTel, conEmail), color: AMBER },
+        { label: "Top ciudad",            value: clientesPorCiudad[0]?.name ?? "-", color: PINK },
+      ], y)
+
+      y = drawSectionTitle("Distribución por Población / Ciudad", y + 4, PURPLE)
+      y = at({
+        startY: y,
+        head: [["Población / Ciudad", "N° Clientes", "% del Total", "Ranking"]],
+        body: clientesPorCiudad.map((c, i) => [
+          c.name, c.value,
+          clientesData.length > 0 ? `${((c.value / clientesData.length) * 100).toFixed(1)}%` : "-",
+          i + 1,
+        ]),
+        styles: { fontSize: 9, cellPadding: 4 },
+        headStyles: { fillColor: PURPLE, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_PURPLE },
+        columnStyles: { 1: { halign: "center", fontStyle: "bold" }, 2: { halign: "right" }, 3: { halign: "center" } },
+        foot: [["TOTAL", clientesData.length, "100%", ""]],
+        footStyles: { fillColor: [109,40,217], textColor: [255,255,255], fontStyle: "bold" },
+      }) + 8
+
+      if (needsNewPage(y, 40)) y = addPage(title)
+
+      y = drawSectionTitle("Directorio Completo de Clientes", y, PURPLE)
+      at({
+        startY: y,
+        head: [["#", "Nombre", "Teléfono", "Email", "Población"]],
+        body: clientesData.map((c, i) => [i + 1, c.nombre || "-", c.telefono || "-", c.email || "-", c.poblacion || "-"]),
+        styles: { fontSize: 8, cellPadding: 3 },
+        headStyles: { fillColor: [109,40,217], textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_PURPLE },
+        columnStyles: { 0: { halign: "center", cellWidth: 10 }, 2: { halign: "center" }, 3: { halign: "center" }, 4: { halign: "center" } },
+      })
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // PRODUCTOS BEST SELLERS
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "productos") {
+      const totalCantidad = productosTable.reduce((s, p) => s + p.cantidad, 0)
+      const totalIngresos = productosTable.reduce((s, p) => s + p.total, 0)
+      const topProd       = productosTable[0]
+      const promPrecio    = totalCantidad > 0 ? totalIngresos / totalCantidad : 0
+
+      y = drawKPIGrid([
+        { label: "Ingresos top 10",       value: formatCurrency(totalIngresos),          color: PINK   },
+        { label: "Unidades vendidas",     value: totalCantidad,                          color: BLUE   },
+        { label: "Precio prom. unitario", value: formatCurrency(promPrecio),             color: CYAN   },
+        { label: "Producto #1",           value: topProd?.nombre?.slice(0,20) ?? "-",    color: BRAND  },
+        { label: "Cant. producto #1",     value: topProd?.cantidad ?? 0,                 color: TEAL   },
+        { label: "Ingreso producto #1",   value: formatCurrency(topProd?.total ?? 0),    color: PURPLE },
+      ], y)
+
+      y = drawSectionTitle("Top 10 Productos Más Vendidos", y + 4, PINK)
+      at({
+        startY: y,
+        head: [["Rank", "Producto", "Código", "Cant. Vendida", "Ingresos", "% Ingresos", "Precio Prom."]],
+        body: productosTable.map((p, i) => [
+          i + 1, p.nombre, p.codigo, p.cantidad,
+          formatCurrency(p.total),
+          totalIngresos > 0 ? `${((p.total / totalIngresos) * 100).toFixed(1)}%` : "-",
+          formatCurrency(p.cantidad > 0 ? p.total / p.cantidad : 0),
+        ]),
+        styles: { fontSize: 8.5, cellPadding: 3.5 },
+        headStyles: { fillColor: PINK, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_PINK },
+        columnStyles: { 0: { halign: "center", cellWidth: 12, fontStyle: "bold" }, 3: { halign: "center" }, 4: { halign: "right", fontStyle: "bold" }, 5: { halign: "right" }, 6: { halign: "right" } },
+        foot: [["", "TOTAL TOP 10", "", totalCantidad, formatCurrency(totalIngresos), "100%", ""]],
+        footStyles: { fillColor: [157,23,77], textColor: [255,255,255], fontStyle: "bold" },
+      })
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // CATEGORÍAS
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "categorias") {
+      const totalStock = categoriasData.reduce((s, c) => s + c.value, 0)
+      const topCat     = categoriasData[0]
+      const sinCat     = categoriasData.find(c => c.name === "Sin categoría")?.value ?? 0
+
+      y = drawKPIGrid([
+        { label: "Total categorías",  value: categoriasData.length,                     color: CYAN   },
+        { label: "Stock total",       value: totalStock.toLocaleString("es-CO"),        color: BLUE   },
+        { label: "Categoría #1",      value: topCat?.name ?? "-",                       color: BRAND  },
+        { label: "Stock cat. #1",     value: topCat?.value ?? 0,                        color: TEAL   },
+        { label: "% cat. #1",         value: totalStock > 0 ? `${((topCat?.value ?? 0) / totalStock * 100).toFixed(1)}%` : "-", color: PURPLE },
+        { label: "Sin categoría",     value: sinCat,                                    color: sinCat > 0 ? AMBER : GRAY },
+      ], y)
+
+      y = drawSectionTitle("Stock por Categoría", y + 4, CYAN)
+      at({
+        startY: y,
+        head: [["Categoría", "Stock Total", "% del Inventario", "Rank", "Evaluación"]],
+        body: categoriasData.map((c, i) => [
+          c.name, c.value,
+          totalStock > 0 ? `${((c.value / totalStock) * 100).toFixed(1)}%` : "-",
+          i + 1,
+          c.value === 0 ? "✗ Sin stock" : c.value < 10 ? "⚠ Bajo" : "✓ OK",
+        ]),
+        styles: { fontSize: 9.5, cellPadding: 4 },
+        headStyles: { fillColor: CYAN, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_CYAN },
+        columnStyles: { 1: { halign: "center", fontStyle: "bold" }, 2: { halign: "right" }, 3: { halign: "center" }, 4: { halign: "center" } },
+        foot: [["TOTAL", totalStock, "100%", "", ""]],
+        footStyles: { fillColor: [14,116,144], textColor: [255,255,255], fontStyle: "bold" },
+      })
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // INVENTARIO
+    // ═══════════════════════════════════════════════════════════════════════
+    if (activeTab === "inventario") {
+      const totalStock = inventarioLista.reduce((s, p) => s + safeNumber(p.stock), 0)
+      const valorTotal = inventarioLista.reduce((s, p) => s + safeNumber(p.stock) * safeNumber(p.precioVenta), 0)
+      const sinStock   = inventarioLista.filter(p => safeNumber(p.stock) === 0).length
+      const normal     = inventarioLista.filter(p => safeNumber(p.stock) > safeNumber(p.stockMinimo || 5)).length
+
+      y = drawKPIGrid([
+        { label: "Productos totales",    value: inventarioLista.length,                 color: AMBER  },
+        { label: "Stock total (uds.)",   value: totalStock.toLocaleString("es-CO"),     color: BLUE   },
+        { label: "Valor en inventario",  value: formatCurrency(valorTotal),             color: BRAND  },
+        { label: "Con bajo stock",       value: inventarioBajoStock.length,             color: inventarioBajoStock.length > 0 ? RED : BRAND },
+        { label: "Sin stock",            value: sinStock,                               color: sinStock > 0 ? RED : GRAY },
+        { label: "Stock normal",         value: normal,                                 color: BRAND  },
+      ], y)
+
+      if (inventarioBajoStock.length > 0) {
+        doc.setFillColor(254, 243, 199)
+        doc.setDrawColor(...AMBER)
+        doc.setLineWidth(0.5)
+        doc.roundedRect(14, y + 4, pw - 28, 10, 2, 2, "FD")
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(9)
+        doc.setTextColor(...AMBER_DARK)
+        doc.text(
+          `⚠  ALERTA: ${inventarioBajoStock.length} producto(s) por debajo del stock mínimo requieren reabastecimiento.`,
+          pw / 2, y + 10.5, { align: "center" }
+        )
+        doc.setLineWidth(0.2)
+        y += 18
       }
 
-      const y3 = ((doc as any).lastAutoTable?.finalY || sy + 60) + 10
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(11)
-      doc.text("Inventario Completo", 14, y3 - 4)
+      y = drawSectionTitle(`Productos con Bajo Stock (${inventarioBajoStock.length})`, y + 2, AMBER)
+      y = at({
+        startY: y,
+        head: [["Código", "Nombre", "Categoría", "Stock Actual", "Stock Mínimo", "Déficit", "Estado"]],
+        body: inventarioBajoStock.map(p => {
+          const stock = safeNumber(p.stock)
+          const min   = safeNumber(p.stockMinimo || 5)
+          return [p.codigo || "-", p.nombre || "-", p.categoria || "-", stock, min, Math.max(0, min - stock), stock === 0 ? "✗ Sin stock" : "⚠ Bajo"]
+        }),
+        styles: { fontSize: 8, cellPadding: 3.5 },
+        headStyles: { fillColor: [217,119,6], textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_AMBER },
+        columnStyles: { 3: { halign: "center", textColor: [185,28,28], fontStyle: "bold" }, 4: { halign: "center" }, 5: { halign: "center", textColor: [185,28,28] }, 6: { halign: "center" } },
+      }) + 8
 
-      autoTable(doc, {
-        startY: y3,
-        head: [["Código", "Nombre", "Categoría", "Stock", "Precio Venta", "Valor"]],
-        body: inventarioLista.map((p) => [
-          p.codigo || "-",
-          p.nombre || "-",
-          p.categoria || "-",
-          p.stock || 0,
-          formatCurrency(p.precioVenta || 0),
+      if (needsNewPage(y, 40)) y = addPage(title)
+
+      y = drawSectionTitle("Inventario Completo", y, AMBER)
+      at({
+        startY: y,
+        head: [["Código", "Nombre", "Categoría", "Stock", "Mín.", "Precio Venta", "Costo", "Valor Total"]],
+        body: inventarioLista.map(p => [
+          p.codigo || "-", p.nombre || "-", p.categoria || "-",
+          safeNumber(p.stock), safeNumber(p.stockMinimo || 5),
+          formatCurrency(p.precioVenta || 0), formatCurrency(p.costoCompra || 0),
           formatCurrency(safeNumber(p.stock) * safeNumber(p.precioVenta)),
         ]),
-        styles: { fontSize: 7.5, cellPadding: 2.5 },
-        headStyles: { fillColor: [249, 115, 22], textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [255, 247, 237] },
-        columnStyles: {
-          3: { halign: "center" },
-          4: { halign: "right" },
-          5: { halign: "right", fontStyle: "bold" },
-        },
-        foot: [["", "TOTALES", "", totalStock, "", formatCurrency(valorTotal)]],
-        footStyles: { fillColor: [154, 52, 18], textColor: [255, 255, 255], fontStyle: "bold" },
+        styles: { fontSize: 7.2, cellPadding: 2.5 },
+        headStyles: { fillColor: [249,115,22], textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_AMBER },
+        columnStyles: { 3: { halign: "center" }, 4: { halign: "center" }, 5: { halign: "right" }, 6: { halign: "right" }, 7: { halign: "right", fontStyle: "bold" } },
+        foot: [["", "TOTALES", "", totalStock, "", "", "", formatCurrency(valorTotal)]],
+        footStyles: { fillColor: [154,52,18], textColor: [255,255,255], fontStyle: "bold" },
       })
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // ENTREGAS
+    // ═══════════════════════════════════════════════════════════════════════
     if (activeTab === "entregas") {
-      autoTable(doc, {
-        startY: sy,
-        head: [["Estado", "Cantidad", "% del Total"]],
-        body: (() => {
-          const total =
-            entregasPorEstado.Pendiente +
-            entregasPorEstado.Entregada +
-            entregasPorEstado.Cancelada
+      const total       = entregasPorEstado.Pendiente + entregasPorEstado.Entregada + entregasPorEstado.Cancelada
+      const tasaExito   = total > 0 ? ((entregasPorEstado.Entregada / total) * 100).toFixed(1) : "0"
+      const montoTotal  = entregas.reduce((s, e) => s + safeNumber(e.total), 0)
+      const distribUnicos = new Set(entregas.map(e => e.distribuidorNombre).filter(Boolean)).size
 
-          return [
-            [
-              "Pendiente",
-              entregasPorEstado.Pendiente,
-              total > 0
-                ? `${((entregasPorEstado.Pendiente / total) * 100).toFixed(1)}%`
-                : "-",
-            ],
-            [
-              "Entregada",
-              entregasPorEstado.Entregada,
-              total > 0
-                ? `${((entregasPorEstado.Entregada / total) * 100).toFixed(1)}%`
-                : "-",
-            ],
-            [
-              "Cancelada",
-              entregasPorEstado.Cancelada,
-              total > 0
-                ? `${((entregasPorEstado.Cancelada / total) * 100).toFixed(1)}%`
-                : "-",
-            ],
-          ]
-        })(),
+      y = drawKPIGrid([
+        { label: "Total entregas",        value: total,                        color: BRAND  },
+        { label: "Entregadas ✓",          value: entregasPorEstado.Entregada,  color: BRAND  },
+        { label: "Pendientes",            value: entregasPorEstado.Pendiente,  color: AMBER  },
+        { label: "Canceladas",            value: entregasPorEstado.Cancelada,  color: RED    },
+        { label: "Tasa de éxito",         value: `${tasaExito}%`,              color: parseFloat(tasaExito) >= 80 ? BRAND : AMBER },
+        { label: "Distribuidores activos",value: distribUnicos,                color: PURPLE },
+      ], y)
+
+      y = drawSectionTitle("Resumen por Estado", y + 4, BRAND)
+      y = at({
+        startY: y,
+        head: [["Estado", "Cantidad", "% del Total", "Monto Asociado"]],
+        body: [
+          ["✓ Entregada", entregasPorEstado.Entregada, total > 0 ? `${((entregasPorEstado.Entregada / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregas.filter(e => e.estado === "Entregada").reduce((s,e) => s + safeNumber(e.total), 0))],
+          ["⏳ Pendiente", entregasPorEstado.Pendiente, total > 0 ? `${((entregasPorEstado.Pendiente / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregas.filter(e => e.estado === "Pendiente").reduce((s,e) => s + safeNumber(e.total), 0))],
+          ["✗ Cancelada",  entregasPorEstado.Cancelada, total > 0 ? `${((entregasPorEstado.Cancelada / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregas.filter(e => e.estado === "Cancelada").reduce((s,e) => s + safeNumber(e.total), 0))],
+        ],
         styles: { fontSize: 10, cellPadding: 4 },
-        headStyles: { fillColor: [16, 185, 129], textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [240, 253, 244] },
-        columnStyles: { 1: { halign: "center", fontStyle: "bold" }, 2: { halign: "right" } },
-        tableWidth: 100,
-      })
+        headStyles: { fillColor: BRAND, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_GREEN },
+        columnStyles: { 1: { halign: "center", fontStyle: "bold" }, 2: { halign: "right" }, 3: { halign: "right", fontStyle: "bold" } },
+        foot: [["TOTAL", total, "100%", formatCurrency(montoTotal)]],
+        footStyles: { fillColor: BRAND_DARK, textColor: [255,255,255], fontStyle: "bold" },
+        tableWidth: 150,
+      }) + 8
 
-      const y2 = ((doc as any).lastAutoTable?.finalY || sy + 30) + 10
-      doc.setFont("helvetica", "bold")
-      doc.setFontSize(11)
-      doc.text("Detalle de Entregas", 14, y2 - 4)
+      if (needsNewPage(y, 40)) y = addPage(title)
 
-      autoTable(doc, {
-        startY: y2,
-        head: [["Consecutivo", "Cliente", "Distribuidor", "Total", "Estado", "Fecha Entrega", "Hora"]],
-        body: entregas.map((e) => [
-          e.consecutivo || "-",
-          e.clienteNombre || "-",
-          e.distribuidorNombre || "-",
-          formatCurrency(e.total || 0),
-          e.estado || "-",
+      y = drawSectionTitle("Detalle de Entregas", y, BRAND)
+      at({
+        startY: y,
+        head: [["Consec.", "Cliente", "Distribuidor", "Total", "Estado", "Fecha Entrega", "Hora"]],
+        body: entregas.map(e => [
+          e.consecutivo || "-", e.clienteNombre || "-", e.distribuidorNombre || "-",
+          formatCurrency(e.total || 0), e.estado || "-",
           e.estado === "Entregada" ? e.fechaEntrega || "-" : "-",
-          e.estado === "Entregada" ? e.horaEntrega || "-" : "-",
+          e.estado === "Entregada" ? e.horaEntrega  || "-" : "-",
         ]),
         styles: { fontSize: 7.5, cellPadding: 2.5 },
-        headStyles: { fillColor: ACCENT_RED, textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [255, 241, 242] },
-        columnStyles: {
-          3: { halign: "right", fontStyle: "bold" },
-          4: { halign: "center" },
-          5: { halign: "center" },
-          6: { halign: "center" },
-        },
+        headStyles: { fillColor: BRAND_DARK, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_GREEN },
+        columnStyles: { 3: { halign: "right", fontStyle: "bold" }, 4: { halign: "center" }, 5: { halign: "center" }, 6: { halign: "center" } },
+        foot: [["", "", "TOTAL", formatCurrency(montoTotal), "", "", ""]],
+        footStyles: { fillColor: BRAND_DARK, textColor: [255,255,255], fontStyle: "bold" },
       })
     }
 
+    // ═══════════════════════════════════════════════════════════════════════
+    // COMPARATIVA
+    // ═══════════════════════════════════════════════════════════════════════
     if (activeTab === "comparativa") {
-      const variacion =
-        comparativaAnterior > 0
-          ? (((comparativaVentas - comparativaAnterior) / comparativaAnterior) * 100).toFixed(2)
-          : "N/A"
+      const diff    = comparativaVentas - comparativaAnterior
+      const variPct = comparativaAnterior > 0 ? (diff / comparativaAnterior) * 100 : null
+      const tendencia = diff >= 0 ? "Positiva ▲" : "Negativa ▼"
 
-      const diff = comparativaVentas - comparativaAnterior
+      y = drawKPIGrid([
+        { label: "Período anterior",     value: formatCurrency(comparativaAnterior),  color: GRAY  },
+        { label: "Período actual",       value: formatCurrency(comparativaVentas),    color: BLUE  },
+        { label: "Variación absoluta",   value: formatCurrency(diff),                color: diff >= 0 ? BRAND : RED },
+        { label: "Variación %",          value: variPct !== null ? `${variPct >= 0 ? "+" : ""}${variPct.toFixed(2)}%` : "N/A", color: variPct === null ? GRAY : variPct >= 0 ? BRAND : RED },
+        { label: "Tendencia",            value: tendencia,                           color: diff >= 0 ? BRAND : RED },
+        { label: "Rendimiento",          value: variPct !== null ? (variPct >= 10 ? "Excelente ✓" : variPct >= 0 ? "Bueno ✓" : "Cayó ✗") : "Sin ref.", color: diff >= 0 ? BRAND : RED },
+      ], y)
 
-      autoTable(doc, {
-        startY: sy,
-        head: [["Período", "Ventas", "Variación Absoluta", "Variación %"]],
+      y = drawSectionTitle("Tabla Comparativa", y + 4, BLUE)
+      y = at({
+        startY: y,
+        head: [["Período", "Ventas", "Var. Absoluta", "Var. %", "Evaluación"]],
         body: [
-          ["Período Anterior", formatCurrency(comparativaAnterior), "—", "—"],
-          ["Período Actual", formatCurrency(comparativaVentas), formatCurrency(diff), `${variacion}%`],
+          ["Período Anterior", formatCurrency(comparativaAnterior), "—", "Línea base", "Referencia"],
+          [
+            "Período Actual", formatCurrency(comparativaVentas),
+            `${diff >= 0 ? "+" : ""}${formatCurrency(diff)}`,
+            variPct !== null ? `${variPct >= 0 ? "+" : ""}${variPct.toFixed(2)}%` : "N/A",
+            diff >= 0 ? "✓ Mejora" : "✗ Caída",
+          ],
         ],
         styles: { fontSize: 11, cellPadding: 5 },
-        headStyles: { fillColor: ACCENT2, textColor: [255, 255, 255], fontStyle: "bold" },
-        alternateRowStyles: { fillColor: [239, 246, 255] },
-        columnStyles: {
-          1: { halign: "right", fontStyle: "bold" },
-          2: { halign: "right" },
-          3: { halign: "right" },
-        },
+        headStyles: { fillColor: BLUE, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_BLUE },
+        columnStyles: { 1: { halign: "right", fontStyle: "bold" }, 2: { halign: "right" }, 3: { halign: "right" }, 4: { halign: "center" } },
+      }) + 8
+
+      y = drawSectionTitle("Análisis de Desempeño", y, BLUE)
+      at({
+        startY: y,
+        head: [["Indicador", "Resultado", "Interpretación"]],
+        body: [
+          [
+            "Crecimiento de ventas",
+            variPct !== null ? `${variPct.toFixed(2)}%` : "Sin datos base",
+            variPct === null ? "No hay período anterior con datos" :
+            variPct >= 20  ? "Crecimiento muy fuerte" :
+            variPct >= 10  ? "Crecimiento sólido" :
+            variPct >= 0   ? "Crecimiento moderado" :
+            variPct >= -10 ? "Leve caída — revisar causas" :
+                             "Caída significativa — acción requerida",
+          ],
+          [
+            "Variación monetaria",
+            formatCurrency(diff),
+            diff >= 0
+              ? `Se facturaron ${formatCurrency(diff)} adicionales respecto al período anterior`
+              : `Se facturaron ${formatCurrency(Math.abs(diff))} menos que el período anterior`,
+          ],
+          [
+            "Período analizado",
+            `${formatDate(dateRange.start)} — ${formatDate(dateRange.end)}`,
+            "Período de referencia: mes anterior al seleccionado",
+          ],
+        ],
+        styles: { fontSize: 9, cellPadding: 4 },
+        headStyles: { fillColor: BLUE_DARK, textColor: [255,255,255], fontStyle: "bold" },
+        alternateRowStyles: { fillColor: BG_BLUE },
+        columnStyles: { 1: { halign: "right", fontStyle: "bold", cellWidth: 45 } },
       })
     }
 
-    doc.setFontSize(8)
-    doc.setTextColor(160, 160, 160)
-    doc.text("Sistema de Reportes — Exportación PDF", pw / 2, ph - 8, {
-      align: "center",
-    })
-
+    drawPageFooter()
     doc.save(`${title.toLowerCase().replace(/\s+/g, "-")}.pdf`)
   }, [
-    activeTab,
-    dateRange,
-    ventasMes,
-    comprasMes,
-    gananciasMes,
-    inventarioTotal,
-    entregasPendientes,
-    clientesTotales,
-    ventasPorVendedor,
-    ventasData,
-    comprasPorProveedor,
-    totalGanancias,
-    margenPromedio,
-    gastosDetalleData,
-    gastosData,
-    clientesData,
+    activeTab, dateRange,
+    ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales,
+    ventasPorVendedor, ventasData,
+    comprasData, comprasPorProveedor,
+    totalGanancias, margenPromedio,
+    gastosDetalleData, gastosData, totalGastos,
+    clientesData, clientesPorCiudad,
     productosTable,
     categoriasData,
-    inventarioLista,
-    inventarioBajoStock,
-    entregasPorEstado,
-    entregas,
-    comparativaVentas,
-    comparativaAnterior,
+    inventarioLista, inventarioBajoStock,
+    entregasPorEstado, entregas,
+    comparativaVentas, comparativaAnterior,
   ])
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // EXPORT CSV
+  // ═══════════════════════════════════════════════════════════════════════════
   const exportCSV = useCallback(() => {
     const rows: (string | number)[][] = []
     const fileName = `reporte-${activeTab}.csv`
 
     if (activeTab === "dashboard") {
       rows.push(["Métrica", "Valor"])
-      rows.push(
-        ["Ventas", ventasMes],
-        ["Compras", comprasMes],
-        ["Ganancias", gananciasMes],
-        ["Inventario (items)", inventarioTotal],
-        ["Entregas Pendientes", entregasPendientes],
-        ["Clientes", clientesTotales]
-      )
+      rows.push(["Ventas", ventasMes], ["Compras", comprasMes], ["Ganancias", gananciasMes], ["Inventario (items)", inventarioTotal], ["Entregas Pendientes", entregasPendientes], ["Clientes", clientesTotales])
     }
-
     if (activeTab === "ventas") {
       rows.push(["Factura", "Cliente", "Vendedor", "Monto", "Fecha"])
-      ventasData.forEach((v) =>
-        rows.push([
-          v.noFactura || "",
-          v.nombreCliente || "",
-          v.vendedor || "",
-          safeNumber(v.vrFactura || v.total),
-          formatDate(v.fecha),
-        ])
-      )
+      ventasData.forEach((v) => rows.push([v.noFactura || "", v.nombreCliente || "", v.vendedor || "", safeNumber(v.vrFactura || v.total), formatDate(v.fecha)]))
     }
-
     if (activeTab === "compras") {
       rows.push(["Proveedor", "Total"])
       comprasPorProveedor.forEach((r) => rows.push([r.name, r.value]))
     }
-
     if (activeTab === "ganancias") {
       rows.push(["Indicador", "Valor"])
-      rows.push(
-        ["Total Ventas", ventasMes],
-        ["Total Compras", comprasMes],
-        ["Ganancias", totalGanancias],
-        ["Margen %", margenPromedio.toFixed(2)]
-      )
+      rows.push(["Total Ventas", ventasMes], ["Total Compras", comprasMes], ["Ganancias", totalGanancias], ["Margen %", margenPromedio.toFixed(2)])
     }
-
     if (activeTab === "gastos") {
       rows.push(["Comprobante", "Nombre", "Categoría", "Proveedor", "Valor", "Fecha"])
-      gastosData.forEach((g) =>
-        rows.push([
-          g.numeroComprobante || "",
-          g.nombre || "",
-          g.categoria || "",
-          g.proveedor || "",
-          safeNumber(g.valor),
-          formatDate(g.fecha),
-        ])
-      )
+      gastosData.forEach((g) => rows.push([g.numeroComprobante || "", g.nombre || "", g.categoria || "", g.proveedor || "", safeNumber(g.valor), formatDate(g.fecha)]))
     }
-
     if (activeTab === "clientes") {
       rows.push(["Nombre", "Teléfono", "Población"])
-      clientesData.forEach((c) =>
-        rows.push([c.nombre || "", c.telefono || "", c.poblacion || ""])
-      )
+      clientesData.forEach((c) => rows.push([c.nombre || "", c.telefono || "", c.poblacion || ""]))
     }
-
     if (activeTab === "productos") {
       rows.push(["Producto", "Código", "Cantidad", "Ingresos"])
-      productosTable.forEach((p) =>
-        rows.push([p.nombre, p.codigo, p.cantidad, p.total])
-      )
+      productosTable.forEach((p) => rows.push([p.nombre, p.codigo, p.cantidad, p.total]))
     }
-
     if (activeTab === "categorias") {
       rows.push(["Categoría", "Stock"])
       categoriasData.forEach((c) => rows.push([c.name, c.value]))
     }
-
     if (activeTab === "inventario") {
       rows.push(["Código", "Nombre", "Categoría", "Stock", "Mínimo", "Precio Venta"])
-      inventarioLista.forEach((p) =>
-        rows.push([
-          p.codigo || "",
-          p.nombre || "",
-          p.categoria || "",
-          safeNumber(p.stock),
-          safeNumber(p.stockMinimo || 5),
-          safeNumber(p.precioVenta),
-        ])
-      )
+      inventarioLista.forEach((p) => rows.push([p.codigo || "", p.nombre || "", p.categoria || "", safeNumber(p.stock), safeNumber(p.stockMinimo || 5), safeNumber(p.precioVenta)]))
     }
-
     if (activeTab === "entregas") {
-      rows.push([
-        "Consecutivo",
-        "Cliente",
-        "Distribuidor",
-        "Total",
-        "Estado",
-        "Fecha Entrega",
-        "Hora Entrega",
-      ])
-      entregas.forEach((e) =>
-        rows.push([
-          e.consecutivo || "",
-          e.clienteNombre || "",
-          e.distribuidorNombre || "",
-          safeNumber(e.total),
-          e.estado || "",
-          e.estado === "Entregada" ? e.fechaEntrega || "" : "",
-          e.estado === "Entregada" ? e.horaEntrega || "" : "",
-        ])
-      )
+      rows.push(["Consecutivo", "Cliente", "Distribuidor", "Total", "Estado", "Fecha Entrega", "Hora Entrega"])
+      entregas.forEach((e) => rows.push([e.consecutivo || "", e.clienteNombre || "", e.distribuidorNombre || "", safeNumber(e.total), e.estado || "", e.estado === "Entregada" ? e.fechaEntrega || "" : "", e.estado === "Entregada" ? e.horaEntrega || "" : ""]))
     }
-
     if (activeTab === "comparativa") {
       rows.push(["Período", "Ventas"])
-      rows.push(
-        ["Período Anterior", comparativaAnterior],
-        ["Período Actual", comparativaVentas]
-      )
+      rows.push(["Período Anterior", comparativaAnterior], ["Período Actual", comparativaVentas])
     }
 
-    const csv = rows
-      .map((row) =>
-        row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")
-      )
-      .join("\n")
-
-    const blob = new Blob(["\uFEFF" + csv], {
-      type: "text/csv;charset=utf-8;",
-    })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
+    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n")
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" })
+    const url  = URL.createObjectURL(blob)
+    const a    = document.createElement("a")
     a.href = url
     a.download = fileName
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  }, [
-    activeTab,
-    ventasMes,
-    comprasMes,
-    gananciasMes,
-    inventarioTotal,
-    entregasPendientes,
-    clientesTotales,
-    ventasData,
-    comprasPorProveedor,
-    totalGanancias,
-    margenPromedio,
-    gastosData,
-    clientesData,
-    productosTable,
-    categoriasData,
-    inventarioLista,
-    entregas,
-    comparativaAnterior,
-    comparativaVentas,
-  ])
+  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas])
 
   const handleExport = (format: "csv" | "pdf") => {
     try {
       if (format === "csv") exportCSV()
       else exportPDF()
-
-      toast({
-        title: "Exportado",
-        description: `Reporte exportado como ${format.toUpperCase()}.`,
-      })
+      toast({ title: "Exportado", description: `Reporte exportado como ${format.toUpperCase()}.` })
     } catch (err) {
       console.error("[Reportes] Export error:", err)
-      toast({
-        title: "Error al exportar",
-        description: "Intenta de nuevo.",
-        variant: "destructive",
-      })
+      toast({ title: "Error al exportar", description: "Intenta de nuevo.", variant: "destructive" })
     }
   }
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // UI HELPERS
+  // ═══════════════════════════════════════════════════════════════════════════
   const EmptyState = ({ message }: { message: string }) => (
     <div className="flex flex-col items-center justify-center py-16 text-muted-foreground gap-2">
       <BarChart3 className="h-10 w-10 opacity-30" />
@@ -1553,58 +1596,36 @@ export default function ReportesPage() {
     </div>
   )
 
-  const KPICard = ({
-    title,
-    value,
-    icon: Icon,
-    valueClass = "",
-  }: {
-    title: string
-    value: string | number
-    icon: React.ElementType
-    valueClass?: string
-  }) => (
+  const KPICard = ({ title, value, icon: Icon, valueClass = "" }: { title: string; value: string | number; icon: React.ElementType; valueClass?: string }) => (
     <Card>
       <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
-        <CardTitle className="text-sm font-medium text-muted-foreground">
-          {title}
-        </CardTitle>
+        <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
         <Icon className="h-4 w-4 text-muted-foreground" />
       </CardHeader>
       <CardContent>
-        <div className={`text-2xl font-bold tracking-tight ${valueClass}`}>
-          {value}
-        </div>
+        <div className={`text-2xl font-bold tracking-tight ${valueClass}`}>{value}</div>
       </CardContent>
     </Card>
   )
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // RENDER
+  // ═══════════════════════════════════════════════════════════════════════════
   return (
     <ProtectedRoute requiredRole="Administrador">
       <div className="space-y-6 pb-10">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-foreground mb-1 text-balance">
-              Reportes Avanzados
-            </h1>
-            <p className="text-muted-foreground text-sm text-pretty">
-              Análisis detallado de ventas, compras, gastos, inventario, entregas y más
-            </p>
+            <h1 className="text-3xl font-bold text-foreground mb-1 text-balance">Reportes Avanzados</h1>
+            <p className="text-muted-foreground text-sm text-pretty">Análisis detallado de ventas, compras, gastos, inventario, entregas y más</p>
           </div>
           <div className="flex items-center gap-2">
             {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleExport("csv")}
-              disabled={loading}
-            >
-              <Download className="h-4 w-4 mr-1.5" />
-              CSV
+            <Button variant="outline" size="sm" onClick={() => handleExport("csv")} disabled={loading}>
+              <Download className="h-4 w-4 mr-1.5" /> CSV
             </Button>
             <Button size="sm" onClick={() => handleExport("pdf")} disabled={loading}>
-              <Download className="h-4 w-4 mr-1.5" />
-              PDF
+              <Download className="h-4 w-4 mr-1.5" /> PDF
             </Button>
           </div>
         </div>
@@ -1612,33 +1633,18 @@ export default function ReportesPage() {
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
-              <Calendar className="h-4 w-4" />
-              Rango de Fechas
+              <Calendar className="h-4 w-4" /> Rango de Fechas
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="flex flex-col sm:flex-row gap-4">
               <div className="flex-1 space-y-1">
-                <Label htmlFor="start-date" className="text-xs text-muted-foreground">
-                  Fecha inicio
-                </Label>
-                <Input
-                  id="start-date"
-                  type="date"
-                  value={dateRange.start.toISOString().split("T")[0]}
-                  onChange={(e) => handleDateChange("start", e.target.value)}
-                />
+                <Label htmlFor="start-date" className="text-xs text-muted-foreground">Fecha inicio</Label>
+                <Input id="start-date" type="date" value={dateRange.start.toISOString().split("T")[0]} onChange={(e) => handleDateChange("start", e.target.value)} />
               </div>
               <div className="flex-1 space-y-1">
-                <Label htmlFor="end-date" className="text-xs text-muted-foreground">
-                  Fecha fin
-                </Label>
-                <Input
-                  id="end-date"
-                  type="date"
-                  value={dateRange.end.toISOString().split("T")[0]}
-                  onChange={(e) => handleDateChange("end", e.target.value)}
-                />
+                <Label htmlFor="end-date" className="text-xs text-muted-foreground">Fecha fin</Label>
+                <Input id="end-date" type="date" value={dateRange.end.toISOString().split("T")[0]} onChange={(e) => handleDateChange("end", e.target.value)} />
               </div>
             </div>
           </CardContent>
@@ -1647,92 +1653,61 @@ export default function ReportesPage() {
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="flex flex-wrap h-auto gap-1 bg-muted p-1">
             <TabsTrigger value="dashboard" className="flex items-center gap-1 text-xs sm:text-sm">
-              <BarChart3 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Dashboard</span>
-              <span className="sm:hidden">KPIs</span>
+              <BarChart3 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Dashboard</span><span className="sm:hidden">KPIs</span>
             </TabsTrigger>
             <TabsTrigger value="ventas" className="flex items-center gap-1 text-xs sm:text-sm">
-              <ShoppingCart className="h-3.5 w-3.5" />
-              <span>Ventas</span>
+              <ShoppingCart className="h-3.5 w-3.5" /><span>Ventas</span>
             </TabsTrigger>
             <TabsTrigger value="compras" className="flex items-center gap-1 text-xs sm:text-sm">
-              <Package className="h-3.5 w-3.5" />
-              <span>Compras</span>
+              <Package className="h-3.5 w-3.5" /><span>Compras</span>
             </TabsTrigger>
             <TabsTrigger value="ganancias" className="flex items-center gap-1 text-xs sm:text-sm">
-              <TrendingUp className="h-3.5 w-3.5" />
-              <span>Ganancias</span>
+              <TrendingUp className="h-3.5 w-3.5" /><span>Ganancias</span>
             </TabsTrigger>
             <TabsTrigger value="gastos" className="flex items-center gap-1 text-xs sm:text-sm">
-              <Receipt className="h-3.5 w-3.5" />
-              <span>Gastos</span>
+              <Receipt className="h-3.5 w-3.5" /><span>Gastos</span>
             </TabsTrigger>
             <TabsTrigger value="clientes" className="flex items-center gap-1 text-xs sm:text-sm">
-              <Users className="h-3.5 w-3.5" />
-              <span>Clientes</span>
+              <Users className="h-3.5 w-3.5" /><span>Clientes</span>
             </TabsTrigger>
             <TabsTrigger value="productos" className="flex items-center gap-1 text-xs sm:text-sm">
-              <DollarSign className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Top Productos</span>
-              <span className="sm:hidden">Prod.</span>
+              <DollarSign className="h-3.5 w-3.5" /><span className="hidden sm:inline">Top Productos</span><span className="sm:hidden">Prod.</span>
             </TabsTrigger>
             <TabsTrigger value="categorias" className="flex items-center gap-1 text-xs sm:text-sm">
-              <PieChartIcon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Categorías</span>
-              <span className="sm:hidden">Cat.</span>
+              <PieChartIcon className="h-3.5 w-3.5" /><span className="hidden sm:inline">Categorías</span><span className="sm:hidden">Cat.</span>
             </TabsTrigger>
             <TabsTrigger value="inventario" className="flex items-center gap-1 text-xs sm:text-sm">
-              <Package className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Inventario</span>
-              <span className="sm:hidden">Inv.</span>
+              <Package className="h-3.5 w-3.5" /><span className="hidden sm:inline">Inventario</span><span className="sm:hidden">Inv.</span>
             </TabsTrigger>
             <TabsTrigger value="entregas" className="flex items-center gap-1 text-xs sm:text-sm">
-              <Truck className="h-3.5 w-3.5" />
-              <span>Entregas</span>
+              <Truck className="h-3.5 w-3.5" /><span>Entregas</span>
             </TabsTrigger>
             <TabsTrigger value="comparativa" className="flex items-center gap-1 text-xs sm:text-sm">
-              <BarChart3 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Comparativa</span>
-              <span className="sm:hidden">Comp.</span>
+              <BarChart3 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Comparativa</span><span className="sm:hidden">Comp.</span>
             </TabsTrigger>
           </TabsList>
 
+          {/* ── Dashboard ─────────────────────────────────────────────────── */}
           <TabsContent value="dashboard" className="space-y-4 pt-4">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-              <KPICard title="Ventas del período" value={formatCurrency(ventasMes)} icon={ShoppingCart} />
-              <KPICard title="Compras del período" value={formatCurrency(comprasMes)} icon={Package} />
-              <KPICard
-                title="Ganancias netas"
-                value={formatCurrency(gananciasMes)}
-                icon={TrendingUp}
-                valueClass={gananciasMes >= 0 ? "text-green-600" : "text-red-600"}
-              />
-              <KPICard title="Productos en inventario" value={inventarioTotal} icon={Package} />
-              <KPICard title="Entregas pendientes" value={entregasPendientes} icon={Truck} valueClass="text-orange-600" />
-              <KPICard title="Clientes registrados" value={clientesTotales} icon={Users} />
+              <KPICard title="Ventas del período"     value={formatCurrency(ventasMes)}    icon={ShoppingCart} />
+              <KPICard title="Compras del período"    value={formatCurrency(comprasMes)}   icon={Package} />
+              <KPICard title="Ganancias netas"        value={formatCurrency(gananciasMes)} icon={TrendingUp} valueClass={gananciasMes >= 0 ? "text-green-600" : "text-red-600"} />
+              <KPICard title="Productos en inventario"value={inventarioTotal}              icon={Package} />
+              <KPICard title="Entregas pendientes"    value={entregasPendientes}           icon={Truck}   valueClass="text-orange-600" />
+              <KPICard title="Clientes registrados"   value={clientesTotales}              icon={Users} />
             </div>
-
             <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Resumen Financiero del Período</CardTitle>
-              </CardHeader>
+              <CardHeader><CardTitle className="text-base">Resumen Financiero del Período</CardTitle></CardHeader>
               <CardContent>
                 <ResponsiveContainer width="100%" height={280}>
-                  <BarChart
-                    data={[
-                      { name: "Ventas", value: ventasMes },
-                      { name: "Compras", value: comprasMes },
-                      { name: "Ganancias", value: gananciasMes },
-                    ]}
-                  >
+                  <BarChart data={[{ name: "Ventas", value: ventasMes }, { name: "Compras", value: comprasMes }, { name: "Ganancias", value: gananciasMes }]}>
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="name" />
                     <YAxis tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`} />
                     <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
-                    <Bar dataKey="value" radius={[6, 6, 0, 0]}>
-                      {["#3b82f6", "#ef4444", "#10b981"].map((color, i) => (
-                        <Cell key={i} fill={color} />
-                      ))}
+                    <Bar dataKey="value" radius={[6,6,0,0]}>
+                      {["#3b82f6","#ef4444","#10b981"].map((color, i) => <Cell key={i} fill={color} />)}
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
@@ -1740,13 +1715,12 @@ export default function ReportesPage() {
             </Card>
           </TabsContent>
 
+          {/* ── Ventas ────────────────────────────────────────────────────── */}
           <TabsContent value="ventas" className="space-y-4 pt-4">
             {ventasChartData.length > 0 ? (
               <>
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Ventas por Vendedor</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Ventas por Vendedor</CardTitle></CardHeader>
                   <CardContent>
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={ventasChartData}>
@@ -1754,24 +1728,19 @@ export default function ReportesPage() {
                         <XAxis dataKey="name" angle={-30} textAnchor="end" height={70} />
                         <YAxis tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`} />
                         <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
-                        <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="value" fill="#3b82f6" radius={[6,6,0,0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </CardContent>
                 </Card>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Ranking de Vendedores</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Ranking de Vendedores</CardTitle></CardHeader>
                   <CardContent>
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>#</TableHead>
-                          <TableHead>Vendedor</TableHead>
-                          <TableHead className="text-right">Facturas</TableHead>
-                          <TableHead className="text-right">Monto Total</TableHead>
+                          <TableHead>#</TableHead><TableHead>Vendedor</TableHead>
+                          <TableHead className="text-right">Facturas</TableHead><TableHead className="text-right">Monto Total</TableHead>
                           <TableHead className="text-right hidden sm:table-cell">Promedio</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -1782,27 +1751,21 @@ export default function ReportesPage() {
                             <TableCell className="font-medium">{item.vendedor}</TableCell>
                             <TableCell className="text-right">{item.cantidad}</TableCell>
                             <TableCell className="text-right font-semibold">{formatCurrency(item.monto)}</TableCell>
-                            <TableCell className="text-right text-muted-foreground hidden sm:table-cell">
-                              {formatCurrency(item.cantidad > 0 ? item.monto / item.cantidad : 0)}
-                            </TableCell>
+                            <TableCell className="text-right text-muted-foreground hidden sm:table-cell">{formatCurrency(item.cantidad > 0 ? item.monto / item.cantidad : 0)}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
                   </CardContent>
                 </Card>
-
                 {ventasData.length > 0 && (
                   <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Detalle de Facturas</CardTitle>
-                    </CardHeader>
+                    <CardHeader><CardTitle className="text-base">Detalle de Facturas</CardTitle></CardHeader>
                     <CardContent>
                       <Table>
                         <TableHeader>
                           <TableRow>
-                            <TableHead>Factura</TableHead>
-                            <TableHead>Cliente</TableHead>
+                            <TableHead>Factura</TableHead><TableHead>Cliente</TableHead>
                             <TableHead className="hidden sm:table-cell">Vendedor</TableHead>
                             <TableHead className="text-right">Monto</TableHead>
                             <TableHead className="hidden md:table-cell">Fecha</TableHead>
@@ -1813,15 +1776,9 @@ export default function ReportesPage() {
                             <TableRow key={venta.id}>
                               <TableCell className="font-mono text-xs">{venta.noFactura || "-"}</TableCell>
                               <TableCell>{venta.nombreCliente || "-"}</TableCell>
-                              <TableCell className="hidden sm:table-cell text-muted-foreground">
-                                {venta.vendedor || "Sin asignar"}
-                              </TableCell>
-                              <TableCell className="text-right font-semibold">
-                                {formatCurrency(venta.vrFactura || venta.total || 0)}
-                              </TableCell>
-                              <TableCell className="hidden md:table-cell text-muted-foreground text-sm">
-                                {formatDate(venta.fecha)}
-                              </TableCell>
+                              <TableCell className="hidden sm:table-cell text-muted-foreground">{venta.vendedor || "Sin asignar"}</TableCell>
+                              <TableCell className="text-right font-semibold">{formatCurrency(venta.vrFactura || venta.total || 0)}</TableCell>
+                              <TableCell className="hidden md:table-cell text-muted-foreground text-sm">{formatDate(venta.fecha)}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -1835,41 +1792,26 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Compras ───────────────────────────────────────────────────── */}
           <TabsContent value="compras" className="space-y-4 pt-4">
             {comprasFiltradas.length > 0 ? (
               <>
                 <div className="grid md:grid-cols-2 gap-4">
                   <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Compras por Estado</CardTitle>
-                    </CardHeader>
+                    <CardHeader><CardTitle className="text-base">Compras por Estado</CardTitle></CardHeader>
                     <CardContent>
                       <ResponsiveContainer width="100%" height={280}>
                         <PieChart>
-                          <Pie
-                            data={comprasPorEstado}
-                            cx="50%"
-                            cy="50%"
-                            outerRadius={100}
-                            dataKey="value"
-                            label={({ name, value }) => `${name}: ${value}`}
-                            labelLine={false}
-                          >
-                            {comprasPorEstado.map((_, i) => (
-                              <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                            ))}
+                          <Pie data={comprasPorEstado} cx="50%" cy="50%" outerRadius={100} dataKey="value" label={({ name, value }) => `${name}: ${value}`} labelLine={false}>
+                            {comprasPorEstado.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
                           </Pie>
-                          <Tooltip />
-                          <Legend />
+                          <Tooltip /><Legend />
                         </PieChart>
                       </ResponsiveContainer>
                     </CardContent>
                   </Card>
-
                   <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Top Proveedores por Monto</CardTitle>
-                    </CardHeader>
+                    <CardHeader><CardTitle className="text-base">Top Proveedores por Monto</CardTitle></CardHeader>
                     <CardContent>
                       <ResponsiveContainer width="100%" height={280}>
                         <BarChart data={comprasPorProveedor}>
@@ -1877,25 +1819,20 @@ export default function ReportesPage() {
                           <XAxis dataKey="name" angle={-30} textAnchor="end" height={70} />
                           <YAxis tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`} />
                           <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
-                          <Bar dataKey="value" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+                          <Bar dataKey="value" fill="#f59e0b" radius={[6,6,0,0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </CardContent>
                   </Card>
                 </div>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Detalle de Compras</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Detalle de Compras</CardTitle></CardHeader>
                   <CardContent>
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>N° Compra</TableHead>
-                          <TableHead>Proveedor</TableHead>
-                          <TableHead>Estado</TableHead>
-                          <TableHead className="text-right">Total</TableHead>
+                          <TableHead>N° Compra</TableHead><TableHead>Proveedor</TableHead>
+                          <TableHead>Estado</TableHead><TableHead className="text-right">Total</TableHead>
                           <TableHead className="hidden md:table-cell">Fecha</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -1905,24 +1842,12 @@ export default function ReportesPage() {
                             <TableCell className="font-mono text-xs">{compra.noCompra || "-"}</TableCell>
                             <TableCell>{compra.proveedor || "-"}</TableCell>
                             <TableCell>
-                              <Badge
-                                variant={
-                                  compra.estado === "Recibida"
-                                    ? "default"
-                                    : compra.estado === "Cancelada"
-                                    ? "destructive"
-                                    : "secondary"
-                                }
-                              >
+                              <Badge variant={compra.estado === "Recibida" ? "default" : compra.estado === "Cancelada" ? "destructive" : "secondary"}>
                                 {compra.estado || "Pendiente"}
                               </Badge>
                             </TableCell>
-                            <TableCell className="text-right font-semibold">
-                              {formatCurrency(compra.totalCompra || 0)}
-                            </TableCell>
-                            <TableCell className="hidden md:table-cell text-muted-foreground text-sm">
-                              {formatDate(compra.fecha)}
-                            </TableCell>
+                            <TableCell className="text-right font-semibold">{formatCurrency(compra.totalCompra || 0)}</TableCell>
+                            <TableCell className="hidden md:table-cell text-muted-foreground text-sm">{formatDate(compra.fecha)}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -1935,30 +1860,18 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Ganancias ─────────────────────────────────────────────────── */}
           <TabsContent value="ganancias" className="space-y-4 pt-4">
             {gananciasData.length > 0 ? (
               <>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <KPICard title="Total Ventas" value={formatCurrency(ventasMes)} icon={ShoppingCart} />
-                  <KPICard title="Total Costos" value={formatCurrency(comprasMes)} icon={TrendingDown} valueClass="text-red-600" />
-                  <KPICard
-                    title="Ganancias Netas"
-                    value={formatCurrency(totalGanancias)}
-                    icon={DollarSign}
-                    valueClass={totalGanancias >= 0 ? "text-green-600" : "text-red-600"}
-                  />
-                  <KPICard
-                    title="Margen de Ganancia"
-                    value={`${margenPromedio.toFixed(1)}%`}
-                    icon={TrendingUp}
-                    valueClass={margenPromedio >= 0 ? "text-green-600" : "text-red-600"}
-                  />
+                  <KPICard title="Total Ventas"      value={formatCurrency(ventasMes)}      icon={ShoppingCart} />
+                  <KPICard title="Total Costos"      value={formatCurrency(comprasMes)}     icon={TrendingDown} valueClass="text-red-600" />
+                  <KPICard title="Ganancias Netas"   value={formatCurrency(totalGanancias)} icon={DollarSign}   valueClass={totalGanancias >= 0 ? "text-green-600" : "text-red-600"} />
+                  <KPICard title="Margen de Ganancia"value={`${margenPromedio.toFixed(1)}%`}icon={TrendingUp}   valueClass={margenPromedio >= 0 ? "text-green-600" : "text-red-600"} />
                 </div>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Análisis Financiero</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Análisis Financiero</CardTitle></CardHeader>
                   <CardContent>
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={gananciasData}>
@@ -1966,10 +1879,8 @@ export default function ReportesPage() {
                         <XAxis dataKey="name" />
                         <YAxis tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`} />
                         <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
-                        <Bar dataKey="value" radius={[6, 6, 0, 0]}>
-                          {["#3b82f6", "#ef4444", "#10b981"].map((color, i) => (
-                            <Cell key={i} fill={color} />
-                          ))}
+                        <Bar dataKey="value" radius={[6,6,0,0]}>
+                          {["#3b82f6","#ef4444","#10b981"].map((color, i) => <Cell key={i} fill={color} />)}
                         </Bar>
                       </BarChart>
                     </ResponsiveContainer>
@@ -1981,86 +1892,53 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Gastos ────────────────────────────────────────────────────── */}
           <TabsContent value="gastos" className="space-y-4 pt-4">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <KPICard
-                title="Total Gastos"
-                value={formatCurrency(totalGastos)}
-                icon={TrendingDown}
-                valueClass="text-red-600"
-              />
-              <KPICard title="Categorías / Orígenes" value={gastosDetalleData.length} icon={Receipt} />
-              <KPICard
-                title="Promedio"
-                value={gastosDetalleData.length > 0 ? formatCurrency(totalGastos / gastosDetalleData.length) : "$0"}
-                icon={DollarSign}
-              />
+              <KPICard title="Total Gastos"        value={formatCurrency(totalGastos)}   icon={TrendingDown} valueClass="text-red-600" />
+              <KPICard title="Categorías / Orígenes"value={gastosDetalleData.length}     icon={Receipt} />
+              <KPICard title="Promedio"            value={gastosDetalleData.length > 0 ? formatCurrency(totalGastos / gastosDetalleData.length) : "$0"} icon={DollarSign} />
             </div>
-
             {gastosFiltrados.length > 0 ? (
               <>
                 <div className="grid md:grid-cols-2 gap-4">
                   <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Distribución de Gastos</CardTitle>
-                    </CardHeader>
+                    <CardHeader><CardTitle className="text-base">Distribución de Gastos</CardTitle></CardHeader>
                     <CardContent>
                       <ResponsiveContainer width="100%" height={300}>
                         <PieChart>
-                          <Pie
-                            data={gastosDetalleData}
-                            cx="50%"
-                            cy="50%"
-                            outerRadius={100}
-                            dataKey="value"
-                            label={({ name, percent }) =>
-                              `${String(name).slice(0, 12)}: ${((percent || 0) * 100).toFixed(0)}%`
-                            }
-                            labelLine={false}
-                          >
-                            {gastosDetalleData.map((_, i) => (
-                              <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                            ))}
+                          <Pie data={gastosDetalleData} cx="50%" cy="50%" outerRadius={100} dataKey="value" label={({ name, percent }) => `${String(name).slice(0,12)}: ${((percent||0)*100).toFixed(0)}%`} labelLine={false}>
+                            {gastosDetalleData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
                           </Pie>
-                          <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
-                          <Legend />
+                          <Tooltip formatter={(v: any) => formatCurrency(Number(v))} /><Legend />
                         </PieChart>
                       </ResponsiveContainer>
                     </CardContent>
                   </Card>
-
                   <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Monto por Categoría / Proveedor</CardTitle>
-                    </CardHeader>
+                    <CardHeader><CardTitle className="text-base">Monto por Categoría / Proveedor</CardTitle></CardHeader>
                     <CardContent>
                       <ResponsiveContainer width="100%" height={300}>
-                        <BarChart data={gastosDetalleData.slice(0, 8)} layout="vertical">
+                        <BarChart data={gastosDetalleData.slice(0,8)} layout="vertical">
                           <CartesianGrid strokeDasharray="3 3" />
-                          <XAxis type="number" tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`} />
+                          <XAxis type="number" tickFormatter={(v) => `$${(Number(v)/1000).toFixed(0)}k`} />
                           <YAxis dataKey="name" type="category" width={110} tick={{ fontSize: 11 }} />
                           <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
-                          <Bar dataKey="value" fill="#ef4444" radius={[0, 6, 6, 0]}>
-                            {gastosDetalleData.slice(0, 8).map((_, i) => (
-                              <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                            ))}
+                          <Bar dataKey="value" fill="#ef4444" radius={[0,6,6,0]}>
+                            {gastosDetalleData.slice(0,8).map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
                           </Bar>
                         </BarChart>
                       </ResponsiveContainer>
                     </CardContent>
                   </Card>
                 </div>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Detalle de Gastos</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Detalle de Gastos</CardTitle></CardHeader>
                   <CardContent>
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Comprobante</TableHead>
-                          <TableHead>Nombre</TableHead>
+                          <TableHead>Comprobante</TableHead><TableHead>Nombre</TableHead>
                           <TableHead className="hidden sm:table-cell">Categoría</TableHead>
                           <TableHead className="hidden md:table-cell">Proveedor</TableHead>
                           <TableHead className="text-right">Valor</TableHead>
@@ -2071,30 +1949,14 @@ export default function ReportesPage() {
                       <TableBody>
                         {gastosFiltrados.map((item) => (
                           <TableRow key={item.id}>
-                            <TableCell className="font-mono text-xs">
-                              {item.numeroComprobante || "-"}
-                            </TableCell>
+                            <TableCell className="font-mono text-xs">{item.numeroComprobante || "-"}</TableCell>
                             <TableCell className="font-medium">{item.nombre || "-"}</TableCell>
                             <TableCell className="hidden sm:table-cell">{item.categoria || "-"}</TableCell>
-                            <TableCell className="hidden md:table-cell text-muted-foreground">
-                              {item.proveedor || "-"}
-                            </TableCell>
-                            <TableCell className="text-right font-semibold">
-                              {formatCurrency(item.valor || 0)}
-                            </TableCell>
-                            <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">
-                              {formatDate(item.fecha)}
-                            </TableCell>
+                            <TableCell className="hidden md:table-cell text-muted-foreground">{item.proveedor || "-"}</TableCell>
+                            <TableCell className="text-right font-semibold">{formatCurrency(item.valor || 0)}</TableCell>
+                            <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">{formatDate(item.fecha)}</TableCell>
                             <TableCell>
-                              <Badge
-                                variant={
-                                  item.estadoPago === "Pagado"
-                                    ? "default"
-                                    : item.estadoPago === "Parcial"
-                                    ? "secondary"
-                                    : "destructive"
-                                }
-                              >
+                              <Badge variant={item.estadoPago === "Pagado" ? "default" : item.estadoPago === "Parcial" ? "secondary" : "destructive"}>
                                 {item.estadoPago || "Pendiente"}
                               </Badge>
                             </TableCell>
@@ -2110,16 +1972,14 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Clientes ──────────────────────────────────────────────────── */}
           <TabsContent value="clientes" className="space-y-4 pt-4">
             <KPICard title="Total Clientes Registrados" value={clientesData.length} icon={Users} />
-
             {clientesData.length > 0 ? (
               <>
                 {clientesPorCiudad.length > 0 && (
                   <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Clientes por Población</CardTitle>
-                    </CardHeader>
+                    <CardHeader><CardTitle className="text-base">Clientes por Población</CardTitle></CardHeader>
                     <CardContent>
                       <ResponsiveContainer width="100%" height={280}>
                         <BarChart data={clientesPorCiudad}>
@@ -2127,17 +1987,14 @@ export default function ReportesPage() {
                           <XAxis dataKey="name" angle={-30} textAnchor="end" height={70} />
                           <YAxis allowDecimals={false} />
                           <Tooltip />
-                          <Bar dataKey="value" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
+                          <Bar dataKey="value" fill="#8b5cf6" radius={[6,6,0,0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </CardContent>
                   </Card>
                 )}
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Directorio de Clientes</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Directorio de Clientes</CardTitle></CardHeader>
                   <CardContent>
                     <Table>
                       <TableHeader>
@@ -2151,9 +2008,7 @@ export default function ReportesPage() {
                         {clientesData.map((cliente) => (
                           <TableRow key={cliente.id}>
                             <TableCell className="font-medium">{cliente.nombre || "-"}</TableCell>
-                            <TableCell className="hidden sm:table-cell text-muted-foreground text-sm">
-                              {cliente.telefono || "-"}
-                            </TableCell>
+                            <TableCell className="hidden sm:table-cell text-muted-foreground text-sm">{cliente.telefono || "-"}</TableCell>
                             <TableCell>{cliente.poblacion || "-"}</TableCell>
                           </TableRow>
                         ))}
@@ -2167,13 +2022,12 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Productos ─────────────────────────────────────────────────── */}
           <TabsContent value="productos" className="space-y-4 pt-4">
             {productosVendidos.length > 0 ? (
               <>
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Top 10 Productos más Vendidos (por cantidad)</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Top 10 Productos más Vendidos (por cantidad)</CardTitle></CardHeader>
                   <CardContent>
                     <ResponsiveContainer width="100%" height={320}>
                       <BarChart data={productosVendidos} layout="vertical">
@@ -2181,25 +2035,20 @@ export default function ReportesPage() {
                         <XAxis type="number" allowDecimals={false} />
                         <YAxis dataKey="name" type="category" width={180} tick={{ fontSize: 11 }} />
                         <Tooltip />
-                        <Bar dataKey="value" fill="#ec4899" radius={[0, 6, 6, 0]} />
+                        <Bar dataKey="value" fill="#ec4899" radius={[0,6,6,0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </CardContent>
                 </Card>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Detalle de Productos Vendidos</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Detalle de Productos Vendidos</CardTitle></CardHeader>
                   <CardContent>
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>#</TableHead>
-                          <TableHead>Producto</TableHead>
+                          <TableHead>#</TableHead><TableHead>Producto</TableHead>
                           <TableHead className="hidden sm:table-cell">Código</TableHead>
-                          <TableHead className="text-right">Cantidad</TableHead>
-                          <TableHead className="text-right">Ingresos</TableHead>
+                          <TableHead className="text-right">Cantidad</TableHead><TableHead className="text-right">Ingresos</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -2207,13 +2056,9 @@ export default function ReportesPage() {
                           <TableRow key={i}>
                             <TableCell className="text-muted-foreground">{i + 1}</TableCell>
                             <TableCell className="font-medium">{prod.nombre}</TableCell>
-                            <TableCell className="hidden sm:table-cell font-mono text-xs text-muted-foreground">
-                              {prod.codigo}
-                            </TableCell>
+                            <TableCell className="hidden sm:table-cell font-mono text-xs text-muted-foreground">{prod.codigo}</TableCell>
                             <TableCell className="text-right">{prod.cantidad}</TableCell>
-                            <TableCell className="text-right font-semibold">
-                              {formatCurrency(prod.total)}
-                            </TableCell>
+                            <TableCell className="text-right font-semibold">{formatCurrency(prod.total)}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -2226,42 +2071,25 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Categorías ────────────────────────────────────────────────── */}
           <TabsContent value="categorias" className="space-y-4 pt-4">
             {categoriasData.length > 0 ? (
               <div className="grid md:grid-cols-2 gap-4">
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Distribución de Stock por Categoría</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Distribución de Stock por Categoría</CardTitle></CardHeader>
                   <CardContent>
                     <ResponsiveContainer width="100%" height={300}>
                       <PieChart>
-                        <Pie
-                          data={categoriasData}
-                          cx="50%"
-                          cy="50%"
-                          outerRadius={110}
-                          dataKey="value"
-                          label={({ name, percent }) =>
-                            `${String(name).slice(0, 12)}: ${((percent || 0) * 100).toFixed(0)}%`
-                          }
-                          labelLine={false}
-                        >
-                          {categoriasData.map((_, i) => (
-                            <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                          ))}
+                        <Pie data={categoriasData} cx="50%" cy="50%" outerRadius={110} dataKey="value" label={({ name, percent }) => `${String(name).slice(0,12)}: ${((percent||0)*100).toFixed(0)}%`} labelLine={false}>
+                          {categoriasData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
                         </Pie>
-                        <Tooltip />
-                        <Legend />
+                        <Tooltip /><Legend />
                       </PieChart>
                     </ResponsiveContainer>
                   </CardContent>
                 </Card>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Stock por Categoría</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Stock por Categoría</CardTitle></CardHeader>
                   <CardContent>
                     <Table>
                       <TableHeader>
@@ -2277,16 +2105,11 @@ export default function ReportesPage() {
                           return (
                             <TableRow key={i}>
                               <TableCell className="flex items-center gap-2">
-                                <span
-                                  className="w-3 h-3 rounded-full flex-shrink-0"
-                                  style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }}
-                                />
+                                <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} />
                                 {cat.name}
                               </TableCell>
                               <TableCell className="text-right font-semibold">{cat.value}</TableCell>
-                              <TableCell className="text-right text-muted-foreground hidden sm:table-cell">
-                                {total > 0 ? `${((cat.value / total) * 100).toFixed(1)}%` : "-"}
-                              </TableCell>
+                              <TableCell className="text-right text-muted-foreground hidden sm:table-cell">{total > 0 ? `${((cat.value / total) * 100).toFixed(1)}%` : "-"}</TableCell>
                             </TableRow>
                           )
                         })}
@@ -2300,95 +2123,45 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Inventario ────────────────────────────────────────────────── */}
           <TabsContent value="inventario" className="space-y-4 pt-4">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <KPICard title="Productos Totales" value={inventarioLista.length} icon={Package} />
-              <KPICard title="Con Bajo Stock" value={inventarioBajoStock.length} icon={AlertTriangle} valueClass="text-red-600" />
-              <KPICard
-                title="Stock Total"
-                value={inventarioLista.reduce((s, p) => s + safeNumber(p.stock), 0).toLocaleString("es-CO")}
-                icon={Package}
-              />
-              <KPICard
-                title="Valor en Inventario"
-                value={formatCurrency(
-                  inventarioLista.reduce(
-                    (s, p) => s + safeNumber(p.stock) * safeNumber(p.precioVenta),
-                    0
-                  )
-                )}
-                icon={DollarSign}
-              />
+              <KPICard title="Con Bajo Stock"    value={inventarioBajoStock.length} icon={AlertTriangle} valueClass="text-red-600" />
+              <KPICard title="Stock Total"       value={inventarioLista.reduce((s,p) => s + safeNumber(p.stock), 0).toLocaleString("es-CO")} icon={Package} />
+              <KPICard title="Valor en Inventario" value={formatCurrency(inventarioLista.reduce((s,p) => s + safeNumber(p.stock) * safeNumber(p.precioVenta), 0))} icon={DollarSign} />
             </div>
-
             {inventarioLista.length > 0 && (
               <div className="grid md:grid-cols-2 gap-4">
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Stock por Categoría</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Stock por Categoría</CardTitle></CardHeader>
                   <CardContent>
                     <ResponsiveContainer width="100%" height={260}>
-                      <BarChart
-                        data={Object.entries(
-                          inventarioLista.reduce<Record<string, number>>((acc, p) => {
-                            const cat = p.categoria || "Sin categoría"
-                            acc[cat] = (acc[cat] || 0) + safeNumber(p.stock)
-                            return acc
-                          }, {})
-                        )
-                          .map(([name, value]) => ({ name, value }))
-                          .sort((a, b) => b.value - a.value)
-                          .slice(0, 8)}
-                      >
+                      <BarChart data={Object.entries(inventarioLista.reduce<Record<string,number>>((acc,p) => { const cat = p.categoria||"Sin categoría"; acc[cat]=(acc[cat]||0)+safeNumber(p.stock); return acc }, {})).map(([name,value])=>({name,value})).sort((a,b)=>b.value-a.value).slice(0,8)}>
                         <CartesianGrid strokeDasharray="3 3" />
                         <XAxis dataKey="name" angle={-25} textAnchor="end" height={65} tick={{ fontSize: 11 }} />
                         <YAxis allowDecimals={false} />
                         <Tooltip />
-                        <Bar dataKey="value" fill="#f97316" radius={[6, 6, 0, 0]} />
+                        <Bar dataKey="value" fill="#f97316" radius={[6,6,0,0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </CardContent>
                 </Card>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Estado del Stock</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Estado del Stock</CardTitle></CardHeader>
                   <CardContent>
                     {(() => {
-                      const normal = inventarioLista.filter(
-                        (p) => safeNumber(p.stock) > safeNumber(p.stockMinimo || 5)
-                      ).length
-                      const bajo = inventarioBajoStock.length
-                      const sinStock = inventarioLista.filter(
-                        (p) => safeNumber(p.stock) === 0
-                      ).length
-
-                      const statusData = [
-                        { name: "Stock Normal", value: normal },
-                        { name: "Bajo Stock", value: Math.max(0, bajo - sinStock) },
-                        { name: "Sin Stock", value: sinStock },
-                      ].filter((d) => d.value > 0)
-
+                      const normal   = inventarioLista.filter(p => safeNumber(p.stock) > safeNumber(p.stockMinimo||5)).length
+                      const bajo     = inventarioBajoStock.length
+                      const sinStock = inventarioLista.filter(p => safeNumber(p.stock) === 0).length
+                      const statusData = [{ name:"Stock Normal",value:normal },{ name:"Bajo Stock",value:Math.max(0,bajo-sinStock) },{ name:"Sin Stock",value:sinStock }].filter(d=>d.value>0)
                       return (
                         <ResponsiveContainer width="100%" height={260}>
                           <PieChart>
-                            <Pie
-                              data={statusData}
-                              cx="50%"
-                              cy="50%"
-                              outerRadius={100}
-                              dataKey="value"
-                              label={({ name, value }) => `${name}: ${value}`}
-                              labelLine={false}
-                            >
-                              <Cell fill="#10b981" />
-                              <Cell fill="#f59e0b" />
-                              <Cell fill="#ef4444" />
+                            <Pie data={statusData} cx="50%" cy="50%" outerRadius={100} dataKey="value" label={({ name, value }) => `${name}: ${value}`} labelLine={false}>
+                              <Cell fill="#10b981" /><Cell fill="#f59e0b" /><Cell fill="#ef4444" />
                             </Pie>
-                            <Tooltip />
-                            <Legend />
+                            <Tooltip /><Legend />
                           </PieChart>
                         </ResponsiveContainer>
                       )
@@ -2397,24 +2170,20 @@ export default function ReportesPage() {
                 </Card>
               </div>
             )}
-
             {inventarioBajoStock.length > 0 && (
               <Card className="border-amber-300">
                 <CardHeader>
                   <CardTitle className="text-base flex items-center gap-2 text-amber-700">
-                    <AlertTriangle className="h-4 w-4" />
-                    Productos con Bajo Stock ({inventarioBajoStock.length})
+                    <AlertTriangle className="h-4 w-4" /> Productos con Bajo Stock ({inventarioBajoStock.length})
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Código</TableHead>
-                        <TableHead>Nombre</TableHead>
+                        <TableHead>Código</TableHead><TableHead>Nombre</TableHead>
                         <TableHead className="hidden sm:table-cell">Categoría</TableHead>
-                        <TableHead className="text-right">Stock</TableHead>
-                        <TableHead className="text-right">Mínimo</TableHead>
+                        <TableHead className="text-right">Stock</TableHead><TableHead className="text-right">Mínimo</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -2422,15 +2191,9 @@ export default function ReportesPage() {
                         <TableRow key={prod.id} className="bg-amber-50/30">
                           <TableCell className="font-mono text-xs">{prod.codigo || "-"}</TableCell>
                           <TableCell className="font-medium">{prod.nombre || "-"}</TableCell>
-                          <TableCell className="hidden sm:table-cell text-muted-foreground">
-                            {prod.categoria || "-"}
-                          </TableCell>
-                          <TableCell className="text-right text-red-600 font-bold">
-                            {prod.stock || 0}
-                          </TableCell>
-                          <TableCell className="text-right text-muted-foreground">
-                            {prod.stockMinimo || 5}
-                          </TableCell>
+                          <TableCell className="hidden sm:table-cell text-muted-foreground">{prod.categoria || "-"}</TableCell>
+                          <TableCell className="text-right text-red-600 font-bold">{prod.stock || 0}</TableCell>
+                          <TableCell className="text-right text-muted-foreground">{prod.stockMinimo || 5}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -2438,18 +2201,14 @@ export default function ReportesPage() {
                 </CardContent>
               </Card>
             )}
-
             {inventarioLista.length > 0 && (
               <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Inventario Completo</CardTitle>
-                </CardHeader>
+                <CardHeader><CardTitle className="text-base">Inventario Completo</CardTitle></CardHeader>
                 <CardContent>
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Código</TableHead>
-                        <TableHead>Nombre</TableHead>
+                        <TableHead>Código</TableHead><TableHead>Nombre</TableHead>
                         <TableHead className="hidden sm:table-cell">Categoría</TableHead>
                         <TableHead className="text-right">Stock</TableHead>
                         <TableHead className="text-right hidden md:table-cell">Precio Venta</TableHead>
@@ -2461,26 +2220,12 @@ export default function ReportesPage() {
                         <TableRow key={prod.id}>
                           <TableCell className="font-mono text-xs">{prod.codigo || "-"}</TableCell>
                           <TableCell className="font-medium">{prod.nombre || "-"}</TableCell>
-                          <TableCell className="hidden sm:table-cell text-muted-foreground">
-                            {prod.categoria || "-"}
-                          </TableCell>
+                          <TableCell className="hidden sm:table-cell text-muted-foreground">{prod.categoria || "-"}</TableCell>
                           <TableCell className="text-right">
-                            <span
-                              className={
-                                safeNumber(prod.stock) <= safeNumber(prod.stockMinimo || 5)
-                                  ? "text-red-600 font-semibold"
-                                  : ""
-                              }
-                            >
-                              {prod.stock || 0}
-                            </span>
+                            <span className={safeNumber(prod.stock) <= safeNumber(prod.stockMinimo||5) ? "text-red-600 font-semibold" : ""}>{prod.stock || 0}</span>
                           </TableCell>
-                          <TableCell className="text-right hidden md:table-cell">
-                            {formatCurrency(prod.precioVenta || 0)}
-                          </TableCell>
-                          <TableCell className="text-right hidden lg:table-cell text-muted-foreground">
-                            {formatCurrency(safeNumber(prod.stock) * safeNumber(prod.precioVenta))}
-                          </TableCell>
+                          <TableCell className="text-right hidden md:table-cell">{formatCurrency(prod.precioVenta || 0)}</TableCell>
+                          <TableCell className="text-right hidden lg:table-cell text-muted-foreground">{formatCurrency(safeNumber(prod.stock) * safeNumber(prod.precioVenta))}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -2490,59 +2235,37 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Entregas ──────────────────────────────────────────────────── */}
           <TabsContent value="entregas" className="space-y-4 pt-4">
             <div className="grid grid-cols-3 gap-4">
-              <KPICard title="Pendientes" value={entregasPorEstado.Pendiente} icon={Truck} valueClass="text-orange-600" />
-              <KPICard title="Entregadas" value={entregasPorEstado.Entregada} icon={Truck} valueClass="text-green-600" />
-              <KPICard title="Canceladas" value={entregasPorEstado.Cancelada} icon={Truck} valueClass="text-red-600" />
+              <KPICard title="Pendientes"  value={entregasPorEstado.Pendiente}  icon={Truck} valueClass="text-orange-600" />
+              <KPICard title="Entregadas"  value={entregasPorEstado.Entregada}  icon={Truck} valueClass="text-green-600" />
+              <KPICard title="Canceladas"  value={entregasPorEstado.Cancelada}  icon={Truck} valueClass="text-red-600" />
             </div>
-
             {entregas.length > 0 ? (
               <>
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Distribución por Estado</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Distribución por Estado</CardTitle></CardHeader>
                   <CardContent>
                     <ResponsiveContainer width="100%" height={250}>
                       <PieChart>
-                        <Pie
-                          data={[
-                            { name: "Pendiente", value: entregasPorEstado.Pendiente },
-                            { name: "Entregada", value: entregasPorEstado.Entregada },
-                            { name: "Cancelada", value: entregasPorEstado.Cancelada },
-                          ].filter((d) => d.value > 0)}
-                          cx="50%"
-                          cy="50%"
-                          outerRadius={90}
-                          dataKey="value"
-                          label={({ name, value }) => `${name}: ${value}`}
-                          labelLine={false}
-                        >
-                          <Cell fill="#f59e0b" />
-                          <Cell fill="#10b981" />
-                          <Cell fill="#ef4444" />
+                        <Pie data={[{ name:"Pendiente",value:entregasPorEstado.Pendiente },{ name:"Entregada",value:entregasPorEstado.Entregada },{ name:"Cancelada",value:entregasPorEstado.Cancelada }].filter(d=>d.value>0)} cx="50%" cy="50%" outerRadius={90} dataKey="value" label={({ name, value }) => `${name}: ${value}`} labelLine={false}>
+                          <Cell fill="#f59e0b" /><Cell fill="#10b981" /><Cell fill="#ef4444" />
                         </Pie>
-                        <Tooltip />
-                        <Legend />
+                        <Tooltip /><Legend />
                       </PieChart>
                     </ResponsiveContainer>
                   </CardContent>
                 </Card>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Detalle de Entregas</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Detalle de Entregas</CardTitle></CardHeader>
                   <CardContent>
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Consecutivo</TableHead>
-                          <TableHead>Cliente</TableHead>
+                          <TableHead>Consecutivo</TableHead><TableHead>Cliente</TableHead>
                           <TableHead className="hidden sm:table-cell">Distribuidor</TableHead>
-                          <TableHead className="text-right">Total</TableHead>
-                          <TableHead>Estado</TableHead>
+                          <TableHead className="text-right">Total</TableHead><TableHead>Estado</TableHead>
                           <TableHead className="hidden md:table-cell">Fecha Entrega</TableHead>
                           <TableHead className="hidden lg:table-cell">Hora</TableHead>
                         </TableRow>
@@ -2552,29 +2275,15 @@ export default function ReportesPage() {
                           <TableRow key={entrega.id}>
                             <TableCell className="font-mono text-xs">{entrega.consecutivo || "-"}</TableCell>
                             <TableCell>{entrega.clienteNombre || "-"}</TableCell>
-                            <TableCell className="hidden sm:table-cell text-muted-foreground">
-                              {entrega.distribuidorNombre || "-"}
-                            </TableCell>
+                            <TableCell className="hidden sm:table-cell text-muted-foreground">{entrega.distribuidorNombre || "-"}</TableCell>
                             <TableCell className="text-right">{formatCurrency(entrega.total || 0)}</TableCell>
                             <TableCell>
-                              <Badge
-                                variant={
-                                  entrega.estado === "Entregada"
-                                    ? "default"
-                                    : entrega.estado === "Cancelada"
-                                    ? "destructive"
-                                    : "secondary"
-                                }
-                              >
+                              <Badge variant={entrega.estado === "Entregada" ? "default" : entrega.estado === "Cancelada" ? "destructive" : "secondary"}>
                                 {entrega.estado}
                               </Badge>
                             </TableCell>
-                            <TableCell className="hidden md:table-cell text-muted-foreground text-sm">
-                              {entrega.estado === "Entregada" ? entrega.fechaEntrega || "-" : "-"}
-                            </TableCell>
-                            <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">
-                              {entrega.estado === "Entregada" ? entrega.horaEntrega || "-" : "-"}
-                            </TableCell>
+                            <TableCell className="hidden md:table-cell text-muted-foreground text-sm">{entrega.estado === "Entregada" ? entrega.fechaEntrega || "-" : "-"}</TableCell>
+                            <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">{entrega.estado === "Entregada" ? entrega.horaEntrega || "-" : "-"}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -2587,54 +2296,43 @@ export default function ReportesPage() {
             )}
           </TabsContent>
 
+          {/* ── Comparativa ───────────────────────────────────────────────── */}
           <TabsContent value="comparativa" className="space-y-4 pt-4">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               <KPICard title="Período Anterior" value={formatCurrency(comparativaAnterior)} icon={TrendingDown} />
-              <KPICard title="Período Actual" value={formatCurrency(comparativaVentas)} icon={TrendingUp} />
+              <KPICard title="Período Actual"   value={formatCurrency(comparativaVentas)}   icon={TrendingUp} />
               <KPICard
                 title="Variación"
-                value={
-                  comparativaAnterior > 0
-                    ? `${(((comparativaVentas - comparativaAnterior) / comparativaAnterior) * 100).toFixed(1)}%`
-                    : "N/A"
-                }
+                value={comparativaAnterior > 0 ? `${(((comparativaVentas - comparativaAnterior) / comparativaAnterior) * 100).toFixed(1)}%` : "N/A"}
                 icon={BarChart3}
                 valueClass={comparativaVentas >= comparativaAnterior ? "text-green-600" : "text-red-600"}
               />
             </div>
-
             {comparativaData.length > 0 ? (
               <>
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Comparativa de Ventas</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Comparativa de Ventas</CardTitle></CardHeader>
                   <CardContent>
                     <ResponsiveContainer width="100%" height={300}>
                       <BarChart data={comparativaData}>
                         <CartesianGrid strokeDasharray="3 3" />
                         <XAxis dataKey="name" />
-                        <YAxis tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`} />
+                        <YAxis tickFormatter={(v) => `$${(Number(v)/1000).toFixed(0)}k`} />
                         <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
-                        <Bar dataKey="value" radius={[6, 6, 0, 0]}>
-                          <Cell fill="#94a3b8" />
-                          <Cell fill="#3b82f6" />
+                        <Bar dataKey="value" radius={[6,6,0,0]}>
+                          <Cell fill="#94a3b8" /><Cell fill="#3b82f6" />
                         </Bar>
                       </BarChart>
                     </ResponsiveContainer>
                   </CardContent>
                 </Card>
-
                 <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Resumen Comparativo</CardTitle>
-                  </CardHeader>
+                  <CardHeader><CardTitle className="text-base">Resumen Comparativo</CardTitle></CardHeader>
                   <CardContent>
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Período</TableHead>
-                          <TableHead className="text-right">Ventas</TableHead>
+                          <TableHead>Período</TableHead><TableHead className="text-right">Ventas</TableHead>
                           <TableHead className="text-right hidden sm:table-cell">Variación Abs.</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -2647,11 +2345,7 @@ export default function ReportesPage() {
                         <TableRow>
                           <TableCell>Período Actual</TableCell>
                           <TableCell className="text-right font-semibold">{formatCurrency(comparativaVentas)}</TableCell>
-                          <TableCell
-                            className={`text-right font-semibold hidden sm:table-cell ${
-                              comparativaVentas >= comparativaAnterior ? "text-green-600" : "text-red-600"
-                            }`}
-                          >
+                          <TableCell className={`text-right font-semibold hidden sm:table-cell ${comparativaVentas >= comparativaAnterior ? "text-green-600" : "text-red-600"}`}>
                             {formatCurrency(comparativaVentas - comparativaAnterior)}
                           </TableCell>
                         </TableRow>
