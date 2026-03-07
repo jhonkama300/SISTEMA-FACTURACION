@@ -433,7 +433,8 @@ export default function FacturacionPage() {
         clienteNegocio: facturaParaEntrega.razonSocial || "",
         productos: (facturaParaEntrega.productos || []).map((p) => ({
           nombre: p.nombre || p.descripcion || "",
-          codigo: p.codigo || p.referencia || "",
+          // codigo: p.codigo || p.referencia || "",
+          codigo: p.codigo || "",
           cantidad: p.cantidad || 1,
           precioUnitario: p.vrVenta || p.precio || 0,
           subtotal: p.total || 0,
