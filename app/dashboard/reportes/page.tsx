@@ -1,7 +1,7 @@
 "use client"
 
 import { ProtectedRoute } from "@/components/protected-route"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -80,21 +80,26 @@ interface Compra {
   noCompra?: string
   proveedor?: string
   totalCompra?: number
-  fecha?: string
+  fecha?: unknown
   estado?: string
 }
 
 interface Gasto {
   id: string
-  concepto?: string
+  nombre?: string
+  descripcion?: string
   categoria?: string
-  proveedor?: string
-  responsable?: string
+  fecha?: unknown
   valor?: number
-  total?: number
-  monto?: number
-  fecha?: string
-  estado?: string
+  proveedor?: string
+  proveedorId?: string | null
+  numeroComprobante?: string
+  estadoPago?: "Pendiente" | "Parcial" | "Pagado" | string
+  montoPagado?: number
+  saldoPendiente?: number
+  historialPagos?: any[]
+  createdBy?: string
+  createdAt?: unknown
 }
 
 interface Producto {
@@ -226,6 +231,19 @@ const getFieldDateString = (value?: any) => {
   return d ? d.toISOString() : ""
 }
 
+const isWithinRange = (value: any, start: Date, end: Date) => {
+  const d = toDateValue(value)
+  if (!d) return false
+
+  const startDay = new Date(start)
+  startDay.setHours(0, 0, 0, 0)
+
+  const endDay = new Date(end)
+  endDay.setHours(23, 59, 59, 999)
+
+  return d >= startDay && d <= endDay
+}
+
 export default function ReportesPage() {
   const { user } = useAuth()
   const { toast } = useToast()
@@ -286,6 +304,16 @@ export default function ReportesPage() {
     setDateRange((prev) => ({ ...prev, [type]: new Date(value) }))
   }
 
+  const comprasFiltradas = useMemo(
+    () => comprasData.filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end)),
+    [comprasData, dateRange]
+  )
+
+  const gastosFiltrados = useMemo(
+    () => gastosData.filter((g) => isWithinRange(g.fecha, dateRange.start, dateRange.end)),
+    [gastosData, dateRange]
+  )
+
   useEffect(() => {
     if (!user) return
 
@@ -305,13 +333,7 @@ export default function ReportesPage() {
                 where("fecha", "<=", end)
               )
             ),
-            getDocs(
-              query(
-                collection(db, "compras"),
-                where("fecha", ">=", start),
-                where("fecha", "<=", end)
-              )
-            ),
+            getDocs(collection(db, "compras")),
             getDocs(collection(db, "productos")),
             getDocs(query(collection(db, "entregas"), where("estado", "==", "Pendiente"))),
             getDocs(collection(db, "clientes")),
@@ -322,8 +344,24 @@ export default function ReportesPage() {
           0
         )
 
-        const tc = comprasSnap.docs.reduce(
-          (s, d) => s + safeNumber(d.data().totalCompra || d.data().total),
+        const comprasRows: Compra[] = comprasSnap.docs.map((doc) => {
+          const d = doc.data() as DocumentData
+          return {
+            id: doc.id,
+            noCompra: d.noCompra,
+            proveedor: d.proveedor,
+            totalCompra: safeNumber(d.totalCompra || d.total),
+            fecha: d.fecha,
+            estado: d.estado,
+          }
+        })
+
+        const comprasDelPeriodo = comprasRows.filter((c) =>
+          isWithinRange(c.fecha, dateRange.start, dateRange.end)
+        )
+
+        const tc = comprasDelPeriodo.reduce(
+          (s, d) => s + safeNumber(d.totalCompra),
           0
         )
 
@@ -417,28 +455,21 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const db = getDb()
-        const start = toISO(dateRange.start)
-        const end = toISO(dateRange.end)
+        const snap = await getDocs(collection(db, "compras"))
 
-        const snap = await getDocs(
-          query(
-            collection(db, "compras"),
-            where("fecha", ">=", start),
-            where("fecha", "<=", end)
-          )
-        )
-
-        const compras: Compra[] = snap.docs.map((doc) => {
-          const d = doc.data() as DocumentData
-          return {
-            id: doc.id,
-            noCompra: d.noCompra,
-            proveedor: d.proveedor,
-            totalCompra: safeNumber(d.totalCompra || d.total),
-            fecha: getFieldDateString(d.fecha),
-            estado: d.estado,
-          }
-        })
+        const compras: Compra[] = snap.docs
+          .map((doc) => {
+            const d = doc.data() as DocumentData
+            return {
+              id: doc.id,
+              noCompra: d.noCompra,
+              proveedor: d.proveedor,
+              totalCompra: safeNumber(d.totalCompra || d.total),
+              fecha: d.fecha,
+              estado: d.estado,
+            }
+          })
+          .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
 
         setComprasData(compras)
 
@@ -492,23 +523,25 @@ export default function ReportesPage() {
               where("fecha", "<=", end)
             )
           ),
-          getDocs(
-            query(
-              collection(db, "compras"),
-              where("fecha", ">=", start),
-              where("fecha", "<=", end)
-            )
-          ),
+          getDocs(collection(db, "compras")),
         ])
 
         const tv = facSnap.docs.reduce(
           (s, d) => s + safeNumber(d.data().vrFactura || d.data().total),
           0
         )
-        const tc = compSnap.docs.reduce(
-          (s, d) => s + safeNumber(d.data().totalCompra || d.data().total),
-          0
-        )
+
+        const comprasRows = compSnap.docs
+          .map((doc) => {
+            const d = doc.data()
+            return {
+              total: safeNumber(d.totalCompra || d.total),
+              fecha: d.fecha,
+            }
+          })
+          .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
+
+        const tc = comprasRows.reduce((s, d) => s + safeNumber(d.total), 0)
 
         const gan = tv - tc
         const margen = tv > 0 ? (gan / tv) * 100 : 0
@@ -537,62 +570,30 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const db = getDb()
-        const start = toISO(dateRange.start)
-        const end = toISO(dateRange.end)
+        const gastosSnap = await getDocs(collection(db, "gastos"))
 
-        let gastosRows: Gasto[] = []
-
-        try {
-          const gastosSnap = await getDocs(
-            query(
-              collection(db, "gastos"),
-              where("fecha", ">=", start),
-              where("fecha", "<=", end)
-            )
-          )
-
-          gastosRows = gastosSnap.docs.map((doc) => {
+        const gastosRows: Gasto[] = gastosSnap.docs
+          .map((doc) => {
             const d = doc.data() as DocumentData
             return {
               id: doc.id,
-              concepto: d.concepto,
+              nombre: d.nombre,
+              descripcion: d.descripcion,
               categoria: d.categoria,
-              proveedor: d.proveedor,
-              responsable: d.responsable,
+              fecha: d.fecha,
               valor: safeNumber(d.valor),
-              total: safeNumber(d.total),
-              monto: safeNumber(d.monto),
-              fecha: getFieldDateString(d.fecha),
-              estado: d.estado,
-            }
-          })
-        } catch (error) {
-          console.warn("[Reportes] Colección gastos no disponible o consulta falló:", error)
-        }
-
-        if (gastosRows.length === 0) {
-          const comprasSnap = await getDocs(
-            query(
-              collection(db, "compras"),
-              where("fecha", ">=", start),
-              where("fecha", "<=", end)
-            )
-          )
-
-          gastosRows = comprasSnap.docs.map((doc) => {
-            const d = doc.data() as DocumentData
-            return {
-              id: doc.id,
-              concepto: "Compra",
-              categoria: "Compras",
               proveedor: d.proveedor,
-              responsable: d.usuarioNombre || d.usuario || "",
-              valor: safeNumber(d.totalCompra || d.total),
-              fecha: getFieldDateString(d.fecha),
-              estado: d.estado,
+              proveedorId: d.proveedorId ?? null,
+              numeroComprobante: d.numeroComprobante,
+              estadoPago: d.estadoPago,
+              montoPagado: safeNumber(d.montoPagado),
+              saldoPendiente: safeNumber(d.saldoPendiente),
+              historialPagos: d.historialPagos || [],
+              createdBy: d.createdBy,
+              createdAt: d.createdAt,
             }
           })
-        }
+          .filter((g) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
 
         setGastosData(gastosRows)
 
@@ -600,7 +601,7 @@ export default function ReportesPage() {
         let total = 0
 
         gastosRows.forEach((g) => {
-          const val = safeNumber(g.valor || g.total || g.monto)
+          const val = safeNumber(g.valor)
           total += val
           const key = g.categoria || g.proveedor || "Sin categoría"
           grouped[key] = (grouped[key] || 0) + val
@@ -1083,18 +1084,19 @@ export default function ReportesPage() {
 
       autoTable(doc, {
         startY: y2,
-        head: [["Concepto", "Categoría", "Proveedor", "Valor", "Fecha"]],
+        head: [["Comprobante", "Nombre", "Categoría", "Proveedor", "Valor", "Fecha"]],
         body: gastosData.map((g) => [
-          g.concepto || "-",
+          g.numeroComprobante || "-",
+          g.nombre || "-",
           g.categoria || "-",
           g.proveedor || "-",
-          formatCurrency(g.valor || g.total || g.monto || 0),
+          formatCurrency(g.valor || 0),
           formatDate(g.fecha),
         ]),
         styles: { fontSize: 8, cellPadding: 3 },
         headStyles: { fillColor: [190, 24, 93], textColor: [255, 255, 255], fontStyle: "bold" },
         alternateRowStyles: { fillColor: [252, 231, 243] },
-        columnStyles: { 3: { halign: "right", fontStyle: "bold" } },
+        columnStyles: { 4: { halign: "right", fontStyle: "bold" } },
       })
     }
 
@@ -1409,13 +1411,14 @@ export default function ReportesPage() {
     }
 
     if (activeTab === "gastos") {
-      rows.push(["Concepto", "Categoría", "Proveedor", "Valor", "Fecha"])
+      rows.push(["Comprobante", "Nombre", "Categoría", "Proveedor", "Valor", "Fecha"])
       gastosData.forEach((g) =>
         rows.push([
-          g.concepto || "",
+          g.numeroComprobante || "",
+          g.nombre || "",
           g.categoria || "",
           g.proveedor || "",
-          safeNumber(g.valor || g.total || g.monto),
+          safeNumber(g.valor),
           formatDate(g.fecha),
         ])
       )
@@ -1833,7 +1836,7 @@ export default function ReportesPage() {
           </TabsContent>
 
           <TabsContent value="compras" className="space-y-4 pt-4">
-            {comprasData.length > 0 ? (
+            {comprasFiltradas.length > 0 ? (
               <>
                 <div className="grid md:grid-cols-2 gap-4">
                   <Card>
@@ -1897,7 +1900,7 @@ export default function ReportesPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {comprasData.map((compra) => (
+                        {comprasFiltradas.map((compra) => (
                           <TableRow key={compra.id}>
                             <TableCell className="font-mono text-xs">{compra.noCompra || "-"}</TableCell>
                             <TableCell>{compra.proveedor || "-"}</TableCell>
@@ -1994,7 +1997,7 @@ export default function ReportesPage() {
               />
             </div>
 
-            {gastosDetalleData.length > 0 ? (
+            {gastosFiltrados.length > 0 ? (
               <>
                 <div className="grid md:grid-cols-2 gap-4">
                   <Card>
@@ -2056,28 +2059,44 @@ export default function ReportesPage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>#</TableHead>
-                          <TableHead>Concepto</TableHead>
+                          <TableHead>Comprobante</TableHead>
+                          <TableHead>Nombre</TableHead>
                           <TableHead className="hidden sm:table-cell">Categoría</TableHead>
                           <TableHead className="hidden md:table-cell">Proveedor</TableHead>
                           <TableHead className="text-right">Valor</TableHead>
                           <TableHead className="hidden lg:table-cell">Fecha</TableHead>
+                          <TableHead>Estado</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {gastosData.map((item, i) => (
+                        {gastosFiltrados.map((item) => (
                           <TableRow key={item.id}>
-                            <TableCell className="text-muted-foreground">{i + 1}</TableCell>
-                            <TableCell className="font-medium">{item.concepto || "-"}</TableCell>
+                            <TableCell className="font-mono text-xs">
+                              {item.numeroComprobante || "-"}
+                            </TableCell>
+                            <TableCell className="font-medium">{item.nombre || "-"}</TableCell>
                             <TableCell className="hidden sm:table-cell">{item.categoria || "-"}</TableCell>
                             <TableCell className="hidden md:table-cell text-muted-foreground">
                               {item.proveedor || "-"}
                             </TableCell>
                             <TableCell className="text-right font-semibold">
-                              {formatCurrency(item.valor || item.total || item.monto || 0)}
+                              {formatCurrency(item.valor || 0)}
                             </TableCell>
                             <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">
                               {formatDate(item.fecha)}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={
+                                  item.estadoPago === "Pagado"
+                                    ? "default"
+                                    : item.estadoPago === "Parcial"
+                                    ? "secondary"
+                                    : "destructive"
+                                }
+                              >
+                                {item.estadoPago || "Pendiente"}
+                              </Badge>
                             </TableCell>
                           </TableRow>
                         ))}
