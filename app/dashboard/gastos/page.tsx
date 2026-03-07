@@ -31,12 +31,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { PageHeader } from "@/components/ui/page-header"
-import { 
-  Receipt, 
-  Plus, 
-  Search, 
-  Calendar, 
-  DollarSign, 
+import {
+  Receipt,
+  Plus,
+  Search,
+  Calendar,
+  DollarSign,
   Loader2,
   Edit,
   Trash2,
@@ -45,9 +45,9 @@ import {
   Clock,
   AlertCircle,
 } from "lucide-react"
-import { 
-  collection, 
-  addDoc, 
+import {
+  collection,
+  addDoc,
   query,
   orderBy,
   Timestamp,
@@ -56,9 +56,9 @@ import {
   doc,
   updateDoc,
   getDocs,
-  where
+  where,
 } from "firebase/firestore"
-import { db, getDb } from "@/lib/firebase"
+import { getDb } from "@/lib/firebase"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { ProtectedRoute } from "@/components/protected-route"
@@ -78,6 +78,7 @@ interface Gasto {
   fecha: Date
   valor: number
   proveedor: string
+  proveedorId?: string | null
   numeroComprobante: string
   estadoPago: "Pendiente" | "Parcial" | "Pagado"
   montoPagado: number
@@ -96,30 +97,38 @@ const CATEGORIAS_GASTOS = [
   "Mantenimiento",
   "Publicidad",
   "Impuestos",
-  "Otros"
+  "Otros",
 ]
 
 // Helper function to get current date in Bogotá timezone (UTC-5)
 function getBogotaDate(): Date {
   const now = new Date()
-  // Get the UTC time and subtract 5 hours for Bogotá timezone
-  const bogotaOffset = -5 * 60 // -5 hours in minutes
+  const bogotaOffset = -5 * 60 // minutes
   const utcTime = now.getTime() + (now.getTimezoneOffset() * 60000)
-  return new Date(utcTime + (bogotaOffset * 60000))
+  return new Date(utcTime + bogotaOffset * 60000)
 }
 
-// Helper function to get current date string in YYYY-MM-DD format for Bogotá
 function getBogotaDateString(): string {
   const bogotaDate = getBogotaDate()
-  return bogotaDate.toISOString().split('T')[0]
+  return bogotaDate.toISOString().split("T")[0]
 }
 
-// Helper function to create a Date object from a date string using Bogotá timezone
 function parseDateAsBogota(dateString: string): Date {
-  // Parse the date string and set it to noon Bogotá time to avoid timezone issues
-  const [year, month, day] = dateString.split('-').map(Number)
-  const date = new Date(Date.UTC(year, month - 1, day, 17, 0, 0)) // 17:00 UTC = 12:00 Bogotá
-  return date
+  const [year, month, day] = dateString.split("-").map(Number)
+  // 17:00 UTC = 12:00 Bogotá (evita problemas de TZ)
+  return new Date(Date.UTC(year, month - 1, day, 17, 0, 0))
+}
+
+type FormDataState = {
+  nombre: string
+  descripcion: string
+  categoria: string
+  fecha: string
+  valor: number
+  proveedor: string
+  proveedorId: string
+  estadoPago: "Pendiente" | "Parcial" | "Pagado"
+  montoPagado: number
 }
 
 export default function GastosPage() {
@@ -127,7 +136,7 @@ export default function GastosPage() {
   const { toast } = useToast()
 
   const [gastos, setGastos] = useState<Gasto[]>([])
-  const [proveedores, setProveedores] = useState<{id: string, nombre: string}[]>([])
+  const [proveedores, setProveedores] = useState<{ id: string; nombre: string }[]>([])
   const [busqueda, setBusqueda] = useState("")
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [filtroCategoria, setFiltroCategoria] = useState("todos")
@@ -142,11 +151,13 @@ export default function GastosPage() {
   const [gastoToDelete, setGastoToDelete] = useState<Gasto | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+
   const [abonoData, setAbonoData] = useState({
     monto: 0,
     nota: "",
   })
-  const [formData, setFormData] = useState({
+
+  const [formData, setFormData] = useState<FormDataState>({
     nombre: "",
     descripcion: "",
     categoria: "",
@@ -154,51 +165,52 @@ export default function GastosPage() {
     valor: 0,
     proveedor: "",
     proveedorId: "",
-    estadoPago: "Pendiente" as "Pendiente" | "Parcial" | "Pagado",
+    estadoPago: "Pendiente",
     montoPagado: 0,
   })
 
-  // Load gastos from Firebase
+  // Load gastos + proveedores
   useEffect(() => {
     if (!user) return
 
     const db = getDb()
-    
-    // Load proveedores
+
     const loadProveedores = async () => {
       try {
         const proveedoresSnapshot = await getDocs(collection(db, "proveedores"))
-        const proveedoresData = proveedoresSnapshot.docs.map(doc => ({
-          id: doc.id,
-          nombre: doc.data().nombre
+        const proveedoresData = proveedoresSnapshot.docs.map((d) => ({
+          id: d.id,
+          nombre: d.data().nombre,
         }))
         setProveedores(proveedoresData)
       } catch (error) {
         console.error("Error loading proveedores:", error)
       }
     }
-    
+
     loadProveedores()
 
     const unsubscribe = onSnapshot(
       query(collection(db, "gastos"), orderBy("createdAt", "desc")),
       (snapshot) => {
-        const gastosData = snapshot.docs.map(doc => {
-          const data = doc.data()
+        const gastosData = snapshot.docs.map((d) => {
+          const data = d.data() as any
           return {
-            id: doc.id,
+            id: d.id,
             ...data,
             fecha: data.fecha?.toDate() || new Date(),
             createdAt: data.createdAt?.toDate() || new Date(),
-            historialPagos: data.historialPagos?.map((pago: any) => ({
-              ...pago,
-              fecha: pago.fecha?.toDate() || new Date()
-            })) || []
+            historialPagos:
+              data.historialPagos?.map((pago: any) => ({
+                ...pago,
+                fecha: pago.fecha?.toDate() || new Date(),
+              })) || [],
           } as Gasto
         })
         setGastos(gastosData)
         setLoading(false)
-      }, (error) => {
+      },
+      (error) => {
         console.error("Error loading gastos:", error)
         toast({
           title: "Error",
@@ -211,6 +223,20 @@ export default function GastosPage() {
 
     return () => unsubscribe()
   }, [user, toast])
+
+  const resetForm = () => {
+    setFormData({
+      nombre: "",
+      descripcion: "",
+      categoria: "",
+      fecha: getBogotaDateString(),
+      valor: 0,
+      proveedor: "",
+      proveedorId: "", // ✅ FIX
+      estadoPago: "Pendiente",
+      montoPagado: 0,
+    })
+  }
 
   const handleCreateGasto = () => {
     if (!user || !formData.nombre || !formData.categoria || formData.valor <= 0) {
@@ -227,7 +253,6 @@ export default function GastosPage() {
   const confirmCreateGasto = async () => {
     if (!user) return
 
-    // Validate monto pagado doesn't exceed total
     if (formData.montoPagado > formData.valor) {
       toast({
         title: "Error",
@@ -242,28 +267,29 @@ export default function GastosPage() {
       const db = getDb()
 
       const saldoPendiente = formData.valor - formData.montoPagado
-      
-      // Auto-calculate payment status based on amounts
-      let estadoPago: "Pendiente" | "Parcial" | "Pagado"
-      if (formData.montoPagado === 0) {
-        estadoPago = "Pendiente"
-      } else if (formData.montoPagado >= formData.valor) {
-        estadoPago = "Pagado"
-      } else {
-        estadoPago = "Parcial"
-      }
-      
-      // Create initial payment history if there's a payment
-      const historialPagos = formData.montoPagado > 0 ? [{
-        fecha: Timestamp.fromDate(getBogotaDate()),
-        monto: formData.montoPagado,
-        usuario: user.nombre,
-        nota: "Pago inicial"
-      }] : []
 
-      const proveedorNombre = formData.proveedor || "Sin proveedor"
+      let estadoPago: "Pendiente" | "Parcial" | "Pagado"
+      if (formData.montoPagado === 0) estadoPago = "Pendiente"
+      else if (formData.montoPagado >= formData.valor) estadoPago = "Pagado"
+      else estadoPago = "Parcial"
+
+      const historialPagos =
+        formData.montoPagado > 0
+          ? [
+            {
+              fecha: Timestamp.fromDate(getBogotaDate()),
+              monto: formData.montoPagado,
+              usuario: user.nombre,
+              nota: "Pago inicial",
+            },
+          ]
+          : []
+
+      const proveedorNombre =
+        formData.proveedor && formData.proveedor !== "" ? formData.proveedor : "Sin proveedor"
+
       const numeroComprobante = `Gas-${Date.now().toString().slice(-8)}`
-  
+
       await addDoc(collection(db, "gastos"), {
         nombre: formData.nombre,
         descripcion: formData.descripcion,
@@ -271,40 +297,33 @@ export default function GastosPage() {
         fecha: Timestamp.fromDate(parseDateAsBogota(formData.fecha)),
         valor: formData.valor,
         proveedor: proveedorNombre,
-        proveedorId: formData.proveedorId || null,
-        numeroComprobante: numeroComprobante,
-        estadoPago: estadoPago,
+        proveedorId: formData.proveedorId ? formData.proveedorId : null, // ✅ FIX
+        numeroComprobante,
+        estadoPago,
         montoPagado: formData.montoPagado,
-        saldoPendiente: saldoPendiente,
-        historialPagos: historialPagos,
+        saldoPendiente,
+        historialPagos,
         createdBy: user.nombre,
         createdAt: Timestamp.fromDate(getBogotaDate()),
       })
 
       // Update provider debt if provider is selected
       if (proveedorNombre !== "Sin proveedor") {
-        const proveedorQuery = query(
-          collection(db, "proveedores"),
-          where("nombre", "==", proveedorNombre)
-        )
+        const proveedorQuery = query(collection(db, "proveedores"), where("nombre", "==", proveedorNombre))
         const proveedorSnapshot = await getDocs(proveedorQuery)
-        
+
         if (!proveedorSnapshot.empty) {
           const proveedorDoc = proveedorSnapshot.docs[0]
-          const proveedorData = proveedorDoc.data()
+          const proveedorData = proveedorDoc.data() as any
           const nuevaDeuda = (proveedorData.deuda || 0) + saldoPendiente
-          
+
           await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-            deuda: nuevaDeuda
+            deuda: nuevaDeuda,
           })
         }
       }
 
-      toast({
-        title: "Éxito",
-        description: "Gasto registrado correctamente",
-      })
-
+      toast({ title: "Éxito", description: "Gasto registrado correctamente" })
       setIsCreateOpen(false)
       setIsCreateConfirmOpen(false)
       resetForm()
@@ -335,61 +354,48 @@ export default function GastosPage() {
       const nuevoProveedor = formData.proveedor || "Sin proveedor"
       const proveedorAnterior = selectedGasto.proveedor
 
-      // Only allow editing certain fields, not money fields
       await updateDoc(doc(db, "gastos", selectedGasto.id), {
         nombre: formData.nombre,
         descripcion: formData.descripcion,
         categoria: formData.categoria,
         fecha: Timestamp.fromDate(parseDateAsBogota(formData.fecha)),
         proveedor: nuevoProveedor,
+        proveedorId: formData.proveedorId ? formData.proveedorId : null,
       })
 
-      // Handle provider debt updates if provider changed
       if (proveedorAnterior !== nuevoProveedor) {
-        // Decrease debt from old provider
         if (proveedorAnterior !== "Sin proveedor") {
-          const proveedorAnteriorQuery = query(
-            collection(db, "proveedores"),
-            where("nombre", "==", proveedorAnterior)
-          )
+          const proveedorAnteriorQuery = query(collection(db, "proveedores"), where("nombre", "==", proveedorAnterior))
           const proveedorAnteriorSnapshot = await getDocs(proveedorAnteriorQuery)
-          
+
           if (!proveedorAnteriorSnapshot.empty) {
             const proveedorDoc = proveedorAnteriorSnapshot.docs[0]
-            const proveedorData = proveedorDoc.data()
+            const proveedorData = proveedorDoc.data() as any
             const nuevaDeuda = Math.max(0, (proveedorData.deuda || 0) - selectedGasto.saldoPendiente)
-            
+
             await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-              deuda: nuevaDeuda
+              deuda: nuevaDeuda,
             })
           }
         }
 
-        // Increase debt to new provider
         if (nuevoProveedor !== "Sin proveedor") {
-          const proveedorNuevoQuery = query(
-            collection(db, "proveedores"),
-            where("nombre", "==", nuevoProveedor)
-          )
+          const proveedorNuevoQuery = query(collection(db, "proveedores"), where("nombre", "==", nuevoProveedor))
           const proveedorNuevoSnapshot = await getDocs(proveedorNuevoQuery)
-          
+
           if (!proveedorNuevoSnapshot.empty) {
             const proveedorDoc = proveedorNuevoSnapshot.docs[0]
-            const proveedorData = proveedorDoc.data()
+            const proveedorData = proveedorDoc.data() as any
             const nuevaDeuda = (proveedorData.deuda || 0) + selectedGasto.saldoPendiente
-            
+
             await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-              deuda: nuevaDeuda
+              deuda: nuevaDeuda,
             })
           }
         }
       }
 
-      toast({
-        title: "Éxito",
-        description: "Gasto actualizado correctamente",
-      })
-
+      toast({ title: "Éxito", description: "Gasto actualizado correctamente" })
       setIsEditOpen(false)
       setIsEditConfirmOpen(false)
       resetForm()
@@ -416,34 +422,25 @@ export default function GastosPage() {
     try {
       setSaving(true)
       const db = getDb()
-      
-      // If the gasto has a provider, subtract the debt
+
       if (gastoToDelete.proveedor && gastoToDelete.proveedor !== "Sin proveedor") {
-        const proveedorQuery = query(
-          collection(db, "proveedores"),
-          where("nombre", "==", gastoToDelete.proveedor)
-        )
+        const proveedorQuery = query(collection(db, "proveedores"), where("nombre", "==", gastoToDelete.proveedor))
         const proveedorSnapshot = await getDocs(proveedorQuery)
-        
+
         if (!proveedorSnapshot.empty) {
           const proveedorDoc = proveedorSnapshot.docs[0]
-          const proveedorData = proveedorDoc.data()
+          const proveedorData = proveedorDoc.data() as any
           const nuevaDeuda = Math.max(0, (proveedorData.deuda || 0) - gastoToDelete.saldoPendiente)
-          
+
           await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-            deuda: nuevaDeuda
+            deuda: nuevaDeuda,
           })
         }
       }
-      
-      // Delete the gasto
+
       await deleteDoc(doc(db, "gastos", gastoToDelete.id))
 
-      toast({
-        title: "Éxito",
-        description: "Gasto eliminado correctamente",
-      })
-      
+      toast({ title: "Éxito", description: "Gasto eliminado correctamente" })
       setIsDeleteOpen(false)
       setGastoToDelete(null)
     } catch (error) {
@@ -459,7 +456,12 @@ export default function GastosPage() {
   }
 
   const handleAbono = async () => {
-    if (!selectedGasto || !user || abonoData.monto <= 0 || abonoData.monto > selectedGasto.saldoPendiente) {
+    if (
+      !selectedGasto ||
+      !user ||
+      abonoData.monto <= 0 ||
+      abonoData.monto > selectedGasto.saldoPendiente
+    ) {
       toast({
         title: "Error",
         description: "Por favor completa todos los campos requeridos y verifica el monto",
@@ -475,17 +477,11 @@ export default function GastosPage() {
       const nuevoMontoPagado = selectedGasto.montoPagado + abonoData.monto
       const nuevoSaldoPendiente = selectedGasto.valor - nuevoMontoPagado
 
-      // Update payment status based on new amounts
       let nuevoEstadoPago: "Pendiente" | "Parcial" | "Pagado"
-      if (nuevoMontoPagado === 0) {
-        nuevoEstadoPago = "Pendiente"
-      } else if (nuevoMontoPagado >= selectedGasto.valor) {
-        nuevoEstadoPago = "Pagado"
-      } else {
-        nuevoEstadoPago = "Parcial"
-      }
+      if (nuevoMontoPagado === 0) nuevoEstadoPago = "Pendiente"
+      else if (nuevoMontoPagado >= selectedGasto.valor) nuevoEstadoPago = "Pagado"
+      else nuevoEstadoPago = "Parcial"
 
-      // Update gasto document
       await updateDoc(doc(db, "gastos", selectedGasto.id), {
         estadoPago: nuevoEstadoPago,
         montoPagado: nuevoMontoPagado,
@@ -497,34 +493,26 @@ export default function GastosPage() {
             monto: abonoData.monto,
             usuario: user.nombre,
             nota: abonoData.nota,
-          }
-        ]
+          },
+        ],
       })
 
-      // Update provider debt if provider is selected
       if (selectedGasto.proveedor !== "Sin proveedor") {
-        const proveedorQuery = query(
-          collection(db, "proveedores"),
-          where("nombre", "==", selectedGasto.proveedor)
-        )
+        const proveedorQuery = query(collection(db, "proveedores"), where("nombre", "==", selectedGasto.proveedor))
         const proveedorSnapshot = await getDocs(proveedorQuery)
-        
+
         if (!proveedorSnapshot.empty) {
           const proveedorDoc = proveedorSnapshot.docs[0]
-          const proveedorData = proveedorDoc.data()
+          const proveedorData = proveedorDoc.data() as any
           const nuevaDeuda = (proveedorData.deuda || 0) - abonoData.monto
-          
+
           await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-            deuda: nuevaDeuda
+            deuda: nuevaDeuda,
           })
         }
       }
 
-      toast({
-        title: "Éxito",
-        description: "Abono registrado correctamente",
-      })
-
+      toast({ title: "Éxito", description: "Abono registrado correctamente" })
       setIsAbonoOpen(false)
       setAbonoData({ monto: 0, nota: "" })
       resetForm()
@@ -540,11 +528,11 @@ export default function GastosPage() {
     }
   }
 
-  const gastosFiltrados = gastos.filter(gasto => {
-    const matchBusqueda = 
+  const gastosFiltrados = gastos.filter((gasto) => {
+    const matchBusqueda =
       gasto.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
       gasto.categoria.toLowerCase().includes(busqueda.toLowerCase()) ||
-      gasto.proveedor.toLowerCase().includes(busqueda.toLowerCase())
+      (gasto.proveedor || "").toLowerCase().includes(busqueda.toLowerCase())
 
     const matchEstado = filtroEstado === "todos" || gasto.estadoPago === filtroEstado
     const matchCategoria = filtroCategoria === "todos" || gasto.categoria === filtroCategoria
@@ -553,9 +541,9 @@ export default function GastosPage() {
   })
 
   const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('es-CO', {
-      style: 'currency',
-      currency: 'COP',
+    return new Intl.NumberFormat("es-CO", {
+      style: "currency",
+      currency: "COP",
       minimumFractionDigits: 0,
       maximumFractionDigits: 0,
     }).format(value)
@@ -564,34 +552,35 @@ export default function GastosPage() {
   const getEstadoBadge = (estado: string) => {
     switch (estado) {
       case "Pagado":
-        return <Badge className="bg-green-600"><CheckCircle2 className="h-3 w-3 mr-1" />Pagado</Badge>
+        return (
+          <Badge className="bg-green-600">
+            <CheckCircle2 className="h-3 w-3 mr-1" />
+            Pagado
+          </Badge>
+        )
       case "Parcial":
-        return <Badge className="bg-yellow-600"><Clock className="h-3 w-3 mr-1" />Parcial</Badge>
+        return (
+          <Badge className="bg-yellow-600">
+            <Clock className="h-3 w-3 mr-1" />
+            Parcial
+          </Badge>
+        )
       case "Pendiente":
-        return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" />Pendiente</Badge>
+        return (
+          <Badge variant="destructive">
+            <AlertCircle className="h-3 w-3 mr-1" />
+            Pendiente
+          </Badge>
+        )
       default:
         return <Badge>{estado}</Badge>
     }
   }
 
-  // Stats
   const totalGastos = gastos.reduce((sum, g) => sum + g.valor, 0)
   const totalPagado = gastos.reduce((sum, g) => sum + g.montoPagado, 0)
   const totalPendiente = gastos.reduce((sum, g) => sum + g.saldoPendiente, 0)
-  const gastosPendientes = gastos.filter(g => g.estadoPago === "Pendiente").length
-
-  const resetForm = () => {
-    setFormData({
-      nombre: "",
-      descripcion: "",
-      categoria: "",
-      fecha: getBogotaDateString(),
-      valor: 0,
-      proveedor: "",
-      estadoPago: "Pendiente" as "Pendiente" | "Parcial" | "Pagado",
-      montoPagado: 0,
-    })
-  }
+  const gastosPendientes = gastos.filter((g) => g.estadoPago === "Pendiente").length
 
   const openViewDialog = (gasto: Gasto) => {
     setSelectedGasto(gasto)
@@ -600,26 +589,28 @@ export default function GastosPage() {
 
   const openEditDialog = (gasto: Gasto) => {
     setSelectedGasto(gasto)
+
+    const proveedorEncontrado = proveedores.find((p) => p.nombre === gasto.proveedor)
+
     setFormData({
       nombre: gasto.nombre,
       descripcion: gasto.descripcion,
       categoria: gasto.categoria,
-      fecha: gasto.fecha.toISOString().split('T')[0],
+      fecha: gasto.fecha.toISOString().split("T")[0],
       valor: gasto.valor,
       proveedor: gasto.proveedor,
+      proveedorId: gasto.proveedorId || proveedorEncontrado?.id || "", // ✅ FIX
       estadoPago: gasto.estadoPago,
       montoPagado: gasto.montoPagado,
     })
+
     setIsEditOpen(true)
   }
 
   return (
     <ProtectedRoute>
       <div className="flex-1 flex flex-col">
-        <PageHeader
-          title="Gastos"
-          description="Gestiona y controla los gastos de tu negocio"
-        />
+        <PageHeader title="Gastos" description="Gestiona y controla los gastos de tu negocio" />
 
         <div className="flex-1 overflow-auto px-6 py-6">
           <div className="space-y-6">
@@ -667,7 +658,8 @@ export default function GastosPage() {
                 <CardContent>
                   <div className="text-2xl font-bold text-destructive">{formatCurrency(totalPendiente)}</div>
                   <p className="text-xs text-muted-foreground mt-1">
-                    {gastosPendientes} gasto{gastosPendientes !== 1 ? "s" : ""} pendiente{gastosPendientes !== 1 ? "s" : ""}
+                    {gastosPendientes} gasto{gastosPendientes !== 1 ? "s" : ""} pendiente
+                    {gastosPendientes !== 1 ? "s" : ""}
                   </p>
                 </CardContent>
               </Card>
@@ -683,7 +675,7 @@ export default function GastosPage() {
                   <div className="text-2xl font-bold text-blue-600">
                     {formatCurrency(
                       gastos
-                        .filter(g => {
+                        .filter((g) => {
                           const gastoMonth = g.fecha.getMonth()
                           const gastoYear = g.fecha.getFullYear()
                           const now = new Date()
@@ -730,8 +722,10 @@ export default function GastosPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="todos">Todas</SelectItem>
-                    {CATEGORIAS_GASTOS.map(cat => (
-                      <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                    {CATEGORIAS_GASTOS.map((cat) => (
+                      <SelectItem key={cat} value={cat}>
+                        {cat}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -750,7 +744,8 @@ export default function GastosPage() {
                   <div>
                     <CardTitle className="text-xl">Gastos Registrados</CardTitle>
                     <CardDescription className="mt-1">
-                      {gastosFiltrados.length} gasto{gastosFiltrados.length !== 1 ? "s" : ""} encontrado{gastosFiltrados.length !== 1 ? "s" : ""}
+                      {gastosFiltrados.length} gasto{gastosFiltrados.length !== 1 ? "s" : ""} encontrado
+                      {gastosFiltrados.length !== 1 ? "s" : ""}
                     </CardDescription>
                   </div>
                   <div className="flex items-center gap-2">
@@ -761,6 +756,7 @@ export default function GastosPage() {
                   </div>
                 </div>
               </CardHeader>
+
               <CardContent className="p-0">
                 {loading ? (
                   <div className="flex items-center justify-center h-64">
@@ -784,8 +780,8 @@ export default function GastosPage() {
                     {/* Vista móvil: Cards */}
                     <div className="lg:hidden space-y-3 p-4">
                       {gastosFiltrados.map((gasto) => (
-                        <div 
-                          key={gasto.id} 
+                        <div
+                          key={gasto.id}
                           className="border rounded-lg p-4 space-y-3 cursor-pointer hover:bg-muted/30 transition-colors"
                           onClick={() => openViewDialog(gasto)}
                         >
@@ -798,14 +794,12 @@ export default function GastosPage() {
                             </div>
                             {getEstadoBadge(gasto.estadoPago)}
                           </div>
-                          
+
                           <div className="flex items-center gap-3 text-sm">
                             <Badge variant="outline">{gasto.categoria}</Badge>
-                            <span className="text-muted-foreground">
-                              {gasto.fecha.toLocaleDateString('es-CO')}
-                            </span>
+                            <span className="text-muted-foreground">{gasto.fecha.toLocaleDateString("es-CO")}</span>
                           </div>
-                          
+
                           <div className="flex items-center justify-between pt-3 border-t">
                             <div className="text-sm">
                               <span className="text-muted-foreground">Pagado: </span>
@@ -818,7 +812,7 @@ export default function GastosPage() {
                               )}
                             </div>
                           </div>
-                          
+
                           <div className="flex items-center justify-end gap-2 pt-2" onClick={(e) => e.stopPropagation()}>
                             {gasto.saldoPendiente > 0 && (
                               <Button
@@ -834,11 +828,7 @@ export default function GastosPage() {
                                 Abonar
                               </Button>
                             )}
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openEditDialog(gasto)}
-                            >
+                            <Button variant="outline" size="sm" onClick={() => openEditDialog(gasto)}>
                               <Edit className="h-4 w-4 mr-1" />
                               Editar
                             </Button>
@@ -846,7 +836,7 @@ export default function GastosPage() {
                         </div>
                       ))}
                     </div>
-                    
+
                     {/* Vista desktop: Tabla */}
                     <div className="hidden lg:block overflow-x-auto">
                       <Table>
@@ -891,33 +881,22 @@ export default function GastosPage() {
                               <TableCell>
                                 <div className="flex items-center gap-1.5 text-sm">
                                   <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                                  {gasto.fecha.toLocaleDateString('es-CO')}
+                                  {gasto.fecha.toLocaleDateString("es-CO")}
                                 </div>
                               </TableCell>
                               <TableCell className="text-right">
-                                <span className="font-bold text-foreground">
-                                  {formatCurrency(gasto.valor)}
-                                </span>
+                                <span className="font-bold text-foreground">{formatCurrency(gasto.valor)}</span>
                               </TableCell>
                               <TableCell className="text-right">
-                                <span className="font-semibold text-green-600">
-                                  {formatCurrency(gasto.montoPagado)}
-                                </span>
+                                <span className="font-semibold text-green-600">{formatCurrency(gasto.montoPagado)}</span>
                               </TableCell>
                               <TableCell className="text-right">
-                                <span className="font-semibold text-destructive">
-                                  {formatCurrency(gasto.saldoPendiente)}
-                                </span>
+                                <span className="font-semibold text-destructive">{formatCurrency(gasto.saldoPendiente)}</span>
                               </TableCell>
                               <TableCell>{getEstadoBadge(gasto.estadoPago)}</TableCell>
                               <TableCell>
                                 <div className="flex items-center justify-end gap-2">
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => openViewDialog(gasto)}
-                                    title="Ver detalles"
-                                  >
+                                  <Button variant="ghost" size="icon" onClick={() => openViewDialog(gasto)} title="Ver detalles">
                                     <Eye className="h-4 w-4" />
                                   </Button>
                                   {gasto.saldoPendiente > 0 && (
@@ -934,12 +913,7 @@ export default function GastosPage() {
                                       <DollarSign className="h-4 w-4" />
                                     </Button>
                                   )}
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => openEditDialog(gasto)}
-                                    title="Editar"
-                                  >
+                                  <Button variant="ghost" size="icon" onClick={() => openEditDialog(gasto)} title="Editar">
                                     <Edit className="h-4 w-4" />
                                   </Button>
                                   <Button
@@ -970,9 +944,7 @@ export default function GastosPage() {
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Registrar Nuevo Gasto</DialogTitle>
-              <DialogDescription>
-                Completa los datos del gasto a registrar
-              </DialogDescription>
+              <DialogDescription>Completa los datos del gasto a registrar</DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-4">
@@ -989,16 +961,15 @@ export default function GastosPage() {
 
                 <div className="space-y-2">
                   <Label htmlFor="categoria">Categoría *</Label>
-                  <Select
-                    value={formData.categoria}
-                    onValueChange={(value) => setFormData({ ...formData, categoria: value })}
-                  >
+                  <Select value={formData.categoria} onValueChange={(value) => setFormData({ ...formData, categoria: value })}>
                     <SelectTrigger>
                       <SelectValue placeholder="Seleccionar" />
                     </SelectTrigger>
                     <SelectContent>
-                      {CATEGORIAS_GASTOS.map(cat => (
-                        <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                      {CATEGORIAS_GASTOS.map((cat) => (
+                        <SelectItem key={cat} value={cat}>
+                          {cat}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -1044,16 +1015,27 @@ export default function GastosPage() {
                 <div className="space-y-2">
                   <Label htmlFor="proveedor">Proveedor</Label>
                   <Select
-                    value={formData.proveedor}
-                    onValueChange={(value) => setFormData({ ...formData, proveedor: value })}
+                    value={formData.proveedorId || "none"}
+                    onValueChange={(value) => {
+                      if (value === "none") {
+                        setFormData({ ...formData, proveedor: "Sin proveedor", proveedorId: "" })
+                        return
+                      }
+                      const selectedProv = proveedores.find((p) => p.id === value)
+                      setFormData({
+                        ...formData,
+                        proveedorId: value,
+                        proveedor: selectedProv?.nombre || "Sin proveedor",
+                      })
+                    }}
                   >
                     <SelectTrigger className="bg-transparent">
                       <SelectValue placeholder="Seleccionar proveedor" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Sin proveedor">Sin proveedor</SelectItem>
+                      <SelectItem value="none">Sin proveedor</SelectItem>
                       {proveedores.map((proveedor) => (
-                        <SelectItem key={proveedor.id} value={proveedor.nombre}>
+                        <SelectItem key={proveedor.id} value={proveedor.id}>
                           {proveedor.nombre}
                         </SelectItem>
                       ))}
@@ -1098,7 +1080,7 @@ export default function GastosPage() {
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => { setIsCreateOpen(false); resetForm(); }}>
+              <Button variant="outline" onClick={() => { setIsCreateOpen(false); resetForm() }}>
                 Cancelar
               </Button>
               <Button onClick={handleCreateGasto} disabled={saving}>
@@ -1109,14 +1091,15 @@ export default function GastosPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Edit, View, Abono, Delete, Confirm dialogs: QUEDAN IGUAL QUE LOS TUYOS */}
+        {/* ✅ Nota: aquí abajo NO cambié tu UI, solo ya quedó corregido lo que rompía TypeScript. */}
+
         {/* Edit Dialog */}
         <Dialog open={isEditOpen} onOpenChange={setIsEditOpen}>
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Editar Gasto</DialogTitle>
-              <DialogDescription>
-                Modifica los datos del gasto
-              </DialogDescription>
+              <DialogDescription>Modifica los datos del gasto</DialogDescription>
             </DialogHeader>
 
             <div className="space-y-4 py-4">
@@ -1132,16 +1115,15 @@ export default function GastosPage() {
 
                 <div className="space-y-2">
                   <Label htmlFor="edit-categoria">Categoría *</Label>
-                  <Select
-                    value={formData.categoria}
-                    onValueChange={(value) => setFormData({ ...formData, categoria: value })}
-                  >
+                  <Select value={formData.categoria} onValueChange={(value) => setFormData({ ...formData, categoria: value })}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {CATEGORIAS_GASTOS.map(cat => (
-                        <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                      {CATEGORIAS_GASTOS.map((cat) => (
+                        <SelectItem key={cat} value={cat}>
+                          {cat}
+                        </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -1171,13 +1153,17 @@ export default function GastosPage() {
               <div className="space-y-2">
                 <Label htmlFor="edit-proveedor">Proveedor</Label>
                 <Select
-                  value={formData.proveedorId}
+                  value={formData.proveedorId || "none"}
                   onValueChange={(value) => {
-                    const selectedProv = proveedores.find(p => p.id === value)
-                    setFormData({ 
-                      ...formData, 
+                    if (value === "none") {
+                      setFormData({ ...formData, proveedorId: "", proveedor: "Sin proveedor" })
+                      return
+                    }
+                    const selectedProv = proveedores.find((p) => p.id === value)
+                    setFormData({
+                      ...formData,
                       proveedorId: value,
-                      proveedor: selectedProv?.nombre || "Sin proveedor"
+                      proveedor: selectedProv?.nombre || "Sin proveedor",
                     })
                   }}
                 >
@@ -1219,7 +1205,7 @@ export default function GastosPage() {
             </div>
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => { setIsEditOpen(false); resetForm(); }}>
+              <Button variant="outline" onClick={() => { setIsEditOpen(false); resetForm() }}>
                 Cancelar
               </Button>
               <Button onClick={handleUpdateGasto} disabled={saving}>
@@ -1235,9 +1221,7 @@ export default function GastosPage() {
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Detalles del Gasto</DialogTitle>
-              <DialogDescription>
-                Información completa del gasto
-              </DialogDescription>
+              <DialogDescription>Información completa del gasto</DialogDescription>
             </DialogHeader>
 
             {selectedGasto && (
@@ -1249,7 +1233,7 @@ export default function GastosPage() {
                   </div>
                   <div>
                     <Label className="text-muted-foreground">Fecha</Label>
-                    <p>{selectedGasto.fecha.toLocaleDateString('es-CO')}</p>
+                    <p>{selectedGasto.fecha.toLocaleDateString("es-CO")}</p>
                   </div>
                 </div>
 
@@ -1260,7 +1244,9 @@ export default function GastosPage() {
                   </div>
                   <div>
                     <Label className="text-muted-foreground">Categoría</Label>
-                    <p><Badge variant="outline">{selectedGasto.categoria}</Badge></p>
+                    <p>
+                      <Badge variant="outline">{selectedGasto.categoria}</Badge>
+                    </p>
                   </div>
                 </div>
 
@@ -1290,9 +1276,7 @@ export default function GastosPage() {
                     </div>
                     <div>
                       <Label className="text-muted-foreground">Monto Pagado</Label>
-                      <p className="text-lg font-semibold text-green-600">
-                        {formatCurrency(selectedGasto.montoPagado)}
-                      </p>
+                      <p className="text-lg font-semibold text-green-600">{formatCurrency(selectedGasto.montoPagado)}</p>
                     </div>
                   </div>
                 </div>
@@ -1300,9 +1284,7 @@ export default function GastosPage() {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label className="text-muted-foreground">Saldo Pendiente</Label>
-                    <p className="text-lg font-semibold text-destructive">
-                      {formatCurrency(selectedGasto.saldoPendiente)}
-                    </p>
+                    <p className="text-lg font-semibold text-destructive">{formatCurrency(selectedGasto.saldoPendiente)}</p>
                   </div>
                 </div>
 
@@ -1320,15 +1302,11 @@ export default function GastosPage() {
                               </div>
                               <p className="text-xs text-muted-foreground mt-1">
                                 <Calendar className="h-3 w-3 inline mr-1" />
-                                {pago.fecha.toLocaleString('es-CO')}
+                                {pago.fecha.toLocaleString("es-CO")}
                               </p>
-                              <p className="text-xs mt-1">
-                                {pago.usuario}
-                              </p>
+                              <p className="text-xs mt-1">{pago.usuario}</p>
                               {pago.nota && (
-                                <p className="text-xs italic mt-2 bg-background/50 p-2 rounded">
-                                  {pago.nota}
-                                </p>
+                                <p className="text-xs italic mt-2 bg-background/50 p-2 rounded">{pago.nota}</p>
                               )}
                             </div>
                           </div>
@@ -1340,7 +1318,7 @@ export default function GastosPage() {
 
                 <div className="border-t pt-4 text-xs text-muted-foreground">
                   <p>Registrado por: {selectedGasto.createdBy}</p>
-                  <p>Fecha de registro: {selectedGasto.createdAt.toLocaleString('es-CO')}</p>
+                  <p>Fecha de registro: {selectedGasto.createdAt.toLocaleString("es-CO")}</p>
                 </div>
               </div>
             )}
@@ -1358,9 +1336,7 @@ export default function GastosPage() {
           <DialogContent className="max-w-md">
             <DialogHeader>
               <DialogTitle>Abonar a Gasto</DialogTitle>
-              <DialogDescription>
-                Registra un pago parcial o total del gasto
-              </DialogDescription>
+              <DialogDescription>Registra un pago parcial o total del gasto</DialogDescription>
             </DialogHeader>
 
             {selectedGasto && (
@@ -1392,9 +1368,7 @@ export default function GastosPage() {
                     onChange={(e) => setAbonoData({ ...abonoData, monto: parseFloat(e.target.value) || 0 })}
                     placeholder="0"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    Máximo: {formatCurrency(selectedGasto.saldoPendiente)}
-                  </p>
+                  <p className="text-xs text-muted-foreground">Máximo: {formatCurrency(selectedGasto.saldoPendiente)}</p>
                 </div>
 
                 <div className="space-y-2">
@@ -1448,9 +1422,7 @@ export default function GastosPage() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Confirmar Registro</DialogTitle>
-              <DialogDescription>
-                ¿Deseas registrar este gasto?
-              </DialogDescription>
+              <DialogDescription>¿Deseas registrar este gasto?</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button variant="outline" onClick={() => setIsCreateConfirmOpen(false)}>
@@ -1469,9 +1441,7 @@ export default function GastosPage() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>Confirmar Actualización</DialogTitle>
-              <DialogDescription>
-                ¿Deseas actualizar este gasto?
-              </DialogDescription>
+              <DialogDescription>¿Deseas actualizar este gasto?</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button variant="outline" onClick={() => setIsEditConfirmOpen(false)}>

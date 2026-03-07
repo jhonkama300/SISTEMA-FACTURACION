@@ -481,7 +481,6 @@ export default function ComprasPage() {
         const productoRef = doc(getDb(), "productos", item.productoId)
         await updateDoc(productoRef, {
           stock: increment(item.cantidad),
-          precioCompra: item.precioUnitario // Update purchase price
         })
       }
 
