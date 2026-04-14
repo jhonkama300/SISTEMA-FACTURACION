@@ -2,8 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
-import { db, getDb } from "@/lib/firebase"
-import { collection, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp, getDocs, onSnapshot } from "firebase/firestore"
+import { getInsforge } from "@/lib/insforge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -66,6 +65,7 @@ import {
   ChevronRight
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
+import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 // Types
 interface Cliente {
@@ -78,9 +78,9 @@ interface Cliente {
   telefono: string
   nit: string
   vendedor: string
-  vendedorId: string
+  vendedor_id: string
   estado: "activo" | "inactivo"
-  createdAt: any
+  created_at: any
 }
 
 interface Vendedor {
@@ -94,7 +94,6 @@ export default function ClientesPage() {
   
   const [clientes, setClientes] = useState<Cliente[]>([])
   const [vendedores, setVendedores] = useState<Vendedor[]>([])
-  const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   const [filterVendedor, setFilterVendedor] = useState<string>("todos")
   const [currentPage, setCurrentPage] = useState(1)
@@ -106,6 +105,10 @@ export default function ClientesPage() {
   const [deleteClienteOpen, setDeleteClienteOpen] = useState(false)
   const [selectedCliente, setSelectedCliente] = useState<Cliente | null>(null)
   
+  // Confirmation dialogs
+  const [showCreateConfirm, setShowCreateConfirm] = useState(false)
+  const [showEditConfirm, setShowEditConfirm] = useState(false)
+
   // Form state for Cliente
   const [cliCodigo, setCliCodigo] = useState("")
   const [cliPoblacion, setCliPoblacion] = useState("")
@@ -121,52 +124,39 @@ export default function ClientesPage() {
   const isVendedor = user?.rol === "Vendedor"
   const canRegisterClients = isAdmin || isVendedor
 
-  // Real-time data listeners
-  useEffect(() => {
-    if (typeof window === "undefined" || !db) return
+  // Realtime data loading
+  const loadClientesData = useCallback(async () => {
+    const insforge = getInsforge()
 
-    setLoading(true)
+    const [{ data: clientesData }, { data: usuariosData }] = await Promise.all([
+      insforge.database.from("clientes").select().order("created_at", { ascending: false }),
+      insforge.database.from("usuarios").select(),
+    ])
 
-    // Real-time listener for clientes
-    const clientesRef = collection(db, "clientes")
-    const clientesQuery = query(clientesRef, orderBy("createdAt", "desc"))
-    const unsubscribeClientes = onSnapshot(clientesQuery, (snapshot) => {
-      const clientesData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      } as Cliente))
-      setClientes(clientesData)
-      setLoading(false)
-    }, (error) => {
-      console.error("Error loading clientes:", error)
-      toast({
-        title: "Error",
-        description: "No se pudieron cargar los clientes",
-        variant: "destructive"
-      })
-      setLoading(false)
-    })
+    const vendedoresData = (usuariosData as any[] || [])
+      .filter(u => u.rol === "Vendedor")
+      .map(u => ({ id: u.id, nombre: u.nombre } as Vendedor))
 
-    // Real-time listener for vendedores (usuarios)
-    const usuariosRef = collection(db, "usuarios")
-    const unsubscribeUsuarios = onSnapshot(usuariosRef, (snapshot) => {
-      const vendedoresData = snapshot.docs
-        .filter(doc => doc.data().rol === "Vendedor")
-        .map(doc => ({
-          id: doc.id,
-          nombre: doc.data().nombre
-        } as Vendedor))
-      setVendedores(vendedoresData)
-    }, (error) => {
-      console.error("Error loading vendedores:", error)
-    })
-
-    // Cleanup subscriptions on unmount
-    return () => {
-      unsubscribeClientes()
-      unsubscribeUsuarios()
+    return {
+      clientes: (clientesData as Cliente[]) || [],
+      vendedores: vendedoresData,
     }
-  }, [toast])
+  }, [])
+
+  const { data: realtimeData, loading: realtimeLoading, refetch } = useRealtimeData(
+    loadClientesData,
+    ["clientes", "usuarios"]
+  )
+
+  // Sync realtime data to local state
+  useEffect(() => {
+    if (realtimeData) {
+      setClientes(realtimeData.clientes)
+      setVendedores(realtimeData.vendedores)
+    }
+  }, [realtimeData])
+
+  const loading = realtimeLoading
 
   // Stats
   const totalClientes = clientes.length
@@ -179,11 +169,11 @@ export default function ClientesPage() {
       c.codigo.toLowerCase().includes(searchTerm.toLowerCase()) ||
       c.poblacion.toLowerCase().includes(searchTerm.toLowerCase()) ||
       c.nit.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesVendedor = filterVendedor === "todos" || c.vendedorId === filterVendedor
-    
+    const matchesVendedor = filterVendedor === "todos" || c.vendedor_id === filterVendedor
+
     // Si el usuario es vendedor, solo mostrar sus clientes
     if (isVendedor && !isAdmin) {
-      return matchesSearch && matchesVendedor && c.vendedorId === user?.id
+      return matchesSearch && matchesVendedor && c.vendedor_id === user?.id
     }
     
     return matchesSearch && matchesVendedor
@@ -212,9 +202,9 @@ export default function ClientesPage() {
     setCliVendedor(isVendedor ? user?.id || "" : "")
   }, [isVendedor, user?.id])
 
-  const handleAddCliente = useCallback(async (e: React.FormEvent) => {
+  const handleAddCliente = (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!canRegisterClients) {
       toast({
         title: "Acceso denegado",
@@ -223,7 +213,7 @@ export default function ClientesPage() {
       })
       return
     }
-    
+
     if (!cliNombre || !cliNegocio) {
       toast({
         title: "Error",
@@ -232,7 +222,7 @@ export default function ClientesPage() {
       })
       return
     }
-    
+
     // Validate duplicate NIT if provided
     if (cliNit && cliNit.trim()) {
       const existingClient = clientes.find(c => c.nit === cliNit.trim())
@@ -245,13 +235,18 @@ export default function ClientesPage() {
         return
       }
     }
-    
+
+    setShowCreateConfirm(true)
+  }
+
+  const confirmAddCliente = useCallback(async () => {
     try {
       const codigo = cliCodigo || `CLI-${String(clientes.length + 1).padStart(3, "0")}`
       const vendedorId = isVendedor ? user?.id : cliVendedor || ""
       const vendedorNombre = isVendedor ? user?.nombre : vendedores.find(v => v.id === vendedorId)?.nombre || "Sin asignar"
-      
-      await addDoc(collection(db, "clientes"), {
+
+      const insforge = getInsforge()
+      const { error } = await insforge.database.from("clientes").insert({
         codigo,
         poblacion: cliPoblacion,
         nombre: cliNombre,
@@ -260,19 +255,23 @@ export default function ClientesPage() {
         telefono: cliTelefono,
         nit: cliNit,
         vendedor: vendedorNombre,
-        vendedorId: vendedorId,
+        vendedor_id: vendedorId,
         estado: "activo",
-        createdAt: Timestamp.now(),
-        createdBy: user?.id
+        created_at: new Date().toISOString(),
+        created_by: user?.id
       })
-      
+
+      if (error) throw error
+
       toast({
         title: "Éxito",
         description: "Cliente registrado correctamente"
       })
-      
+
+      setShowCreateConfirm(false)
       setAddClienteOpen(false)
       resetClienteForm()
+      refetch()
     } catch (error) {
       console.error("Error adding cliente:", error)
       toast({
@@ -281,11 +280,11 @@ export default function ClientesPage() {
         variant: "destructive"
       })
     }
-  }, [canRegisterClients, cliNombre, cliNegocio, cliCodigo, cliPoblacion, cliDireccion, cliTelefono, cliNit, cliVendedor, isVendedor, user, clientes.length, vendedores, resetClienteForm, toast])
+  }, [cliNombre, cliNegocio, cliCodigo, cliPoblacion, cliDireccion, cliTelefono, cliNit, cliVendedor, isVendedor, user, clientes.length, vendedores, resetClienteForm, toast])
 
-  const handleEditCliente = useCallback(async (e: React.FormEvent) => {
+  const handleEditCliente = (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!selectedCliente || !cliNombre) {
       toast({
         title: "Error",
@@ -294,7 +293,7 @@ export default function ClientesPage() {
       })
       return
     }
-    
+
     // Validate duplicate NIT if provided and changed
     if (cliNit && cliNit.trim() && cliNit.trim() !== selectedCliente.nit) {
       const existingClient = clientes.find(c => c.id !== selectedCliente.id && c.nit === cliNit.trim())
@@ -307,11 +306,16 @@ export default function ClientesPage() {
         return
       }
     }
-    
+
+    setShowEditConfirm(true)
+  }
+
+  const confirmEditCliente = useCallback(async () => {
     try {
-      const vendedorNombre = vendedores.find(v => v.id === cliVendedor)?.nombre || selectedCliente.vendedor
-      
-      await updateDoc(doc(getDb(), "clientes", selectedCliente.id), {
+      const vendedorNombre = vendedores.find(v => v.id === cliVendedor)?.nombre || selectedCliente!.vendedor
+
+      const insforge = getInsforge()
+      await insforge.database.from("clientes").update({
         codigo: cliCodigo,
         poblacion: cliPoblacion,
         nombre: cliNombre,
@@ -320,19 +324,21 @@ export default function ClientesPage() {
         telefono: cliTelefono,
         nit: cliNit,
         vendedor: vendedorNombre,
-        vendedorId: cliVendedor || selectedCliente.vendedorId,
-        updatedAt: Timestamp.now(),
-        updatedBy: user?.id
-      })
-      
+        vendedor_id: cliVendedor || selectedCliente!.vendedor_id,
+        updated_at: new Date().toISOString(),
+        updated_by: user?.id
+      }).eq("id", selectedCliente!.id)
+
       toast({
         title: "Éxito",
         description: "Cliente actualizado correctamente"
       })
-      
+
+      setShowEditConfirm(false)
       setEditClienteOpen(false)
       setSelectedCliente(null)
       resetClienteForm()
+      refetch()
     } catch (error) {
       console.error("Error updating cliente:", error)
       toast({
@@ -341,7 +347,7 @@ export default function ClientesPage() {
         variant: "destructive"
       })
     }
-  }, [selectedCliente, cliNombre, cliCodigo, cliPoblacion, cliNegocio, cliDireccion, cliTelefono, cliNit, cliVendedor, clientes, vendedores, user, resetClienteForm, toast])
+  }, [selectedCliente, cliNombre, cliCodigo, cliPoblacion, cliNegocio, cliDireccion, cliTelefono, cliNit, cliVendedor, vendedores, user, resetClienteForm, toast])
 
   const handleDeleteCliente = useCallback(async () => {
     if (!selectedCliente) return
@@ -356,15 +362,17 @@ export default function ClientesPage() {
     }
     
     try {
-      await deleteDoc(doc(getDb(), "clientes", selectedCliente.id))
-      
+      const insforge = getInsforge()
+      await insforge.database.from("clientes").delete().eq("id", selectedCliente.id)
+
       toast({
         title: "Éxito",
         description: "Cliente eliminado correctamente"
       })
-      
+
       setDeleteClienteOpen(false)
       setSelectedCliente(null)
+      refetch()
     } catch (error) {
       console.error("Error deleting cliente:", error)
       toast({
@@ -384,7 +392,7 @@ export default function ClientesPage() {
     setCliDireccion(cliente.direccion)
     setCliTelefono(cliente.telefono)
     setCliNit(cliente.nit)
-    setCliVendedor(cliente.vendedorId)
+    setCliVendedor(cliente.vendedor_id)
     setEditClienteOpen(true)
   }, [])
 
@@ -393,9 +401,6 @@ export default function ClientesPage() {
     setDeleteClienteOpen(true)
   }, [])
 
-  const loadData = useCallback(() => {
-    // Function to load data if needed in the future
-  }, [])
 
   return (
     <div className="space-y-6">
@@ -902,6 +907,61 @@ export default function ClientesPage() {
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={handleDeleteCliente} className="bg-destructive text-destructive-foreground">
               Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* AlertDialog - Confirmar Creación de Cliente */}
+      <AlertDialog open={showCreateConfirm} onOpenChange={setShowCreateConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Confirmar registro?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Estás por registrar un nuevo cliente con los siguientes datos:
+              <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
+                  <span className="font-semibold">{cliNombre}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600 dark:text-slate-400">Negocio:</span>
+                  <span className="font-semibold">{cliNegocio}</span>
+                </div>
+                {cliNit && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600 dark:text-slate-400">NIT:</span>
+                    <span className="font-semibold">{cliNit}</span>
+                  </div>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmAddCliente} className="bg-emerald-600 hover:bg-emerald-700">
+              <CheckCircle2 className="h-4 w-4 mr-2" />
+              Confirmar Registro
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* AlertDialog - Confirmar Edición de Cliente */}
+      <AlertDialog open={showEditConfirm} onOpenChange={setShowEditConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Estás por actualizar la información del cliente{" "}
+              <span className="font-semibold text-slate-900">{selectedCliente?.nombre}</span>.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmEditCliente} className="bg-blue-600 hover:bg-blue-700">
+              <CheckCircle2 className="h-4 w-4 mr-2" />
+              Confirmar Cambios
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -1,0 +1,134 @@
+// Real-time synchronization hook for InsForge
+// Subscribes to table-level broadcast channels and auto-refetches on changes
+
+import { useEffect, useState, useCallback, useRef } from "react"
+import { getInsforge } from "@/lib/insforge"
+
+/**
+ * useRealtimeData - Fetches data and subscribes to realtime updates for specified tables.
+ * When any row in a subscribed table is inserted/updated/deleted, it auto-refetches.
+ *
+ * @param loadFn - Async function that returns the data
+ * @param tables - List of table names to subscribe to for realtime updates
+ * @param enabled - Whether to enable realtime (default: true)
+ *
+ * @example
+ * const loadClientes = useCallback(async () => {
+ *   const { data } = await getInsforge().database.from("clientes").select()
+ *   return data as Cliente[]
+ * }, [])
+ *
+ * const { data, loading, refetch } = useRealtimeData(loadClientes, ["clientes", "usuarios"])
+ */
+export function useRealtimeData<T>(
+  loadFn: () => Promise<T>,
+  tables: string[],
+  enabled = true
+) {
+  const [data, setData] = useState<T | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
+  const loadingRef = useRef(false)
+
+  // Load data function with loading guard
+  const loadData = useCallback(async () => {
+    if (loadingRef.current) return
+    loadingRef.current = true
+    setLoading(true)
+    try {
+      const result = await loadFn()
+      setData(result)
+      setLastUpdate(new Date())
+    } catch (error) {
+      console.error("[Realtime] Error loading data:", error)
+    } finally {
+      setLoading(false)
+      loadingRef.current = false
+    }
+  }, [loadFn])
+
+  // Initial load
+  useEffect(() => {
+    if (!enabled) return
+    loadData()
+  }, [enabled, loadData])
+
+  // Realtime subscriptions - listen for ALL events on subscribed channels
+  useEffect(() => {
+    if (!enabled || tables.length === 0) return
+
+    const client = getInsforge()
+    let mounted = true
+    let unsubscribeFns: (() => void)[] = []
+
+    const setup = async () => {
+      try {
+        // Connection is handled by RealtimeProvider, just subscribe to channels
+        for (const table of tables) {
+          try {
+            await client.realtime.subscribe(table)
+            console.log(`[Realtime] Subscribed to "${table}"`)
+          } catch (err) {
+            console.warn(`[Realtime] Failed to subscribe to "${table}":`, err)
+          }
+        }
+
+        // Listen for ALL events on each table channel
+        // Triggers publish events like: INSERT_tablename, UPDATE_tablename, DELETE_tablename
+        const handleUpdate = async (payload: unknown) => {
+          console.log(`[Realtime] Received event on tables ${tables.join(",")}:`, payload)
+          if (mounted) {
+            await loadData()
+          }
+        }
+
+        for (const table of tables) {
+          // Listen for all events on this channel using wildcard
+          client.realtime.on(`${table}:*`, handleUpdate)
+          // Also listen for specific event patterns that triggers publish
+          client.realtime.on(`INSERT_${table}`, handleUpdate)
+          client.realtime.on(`UPDATE_${table}`, handleUpdate)
+          client.realtime.on(`DELETE_${table}`, handleUpdate)
+        }
+
+        unsubscribeFns = tables.flatMap((table) => [
+          () => client.realtime.off(`${table}:*`, handleUpdate),
+          () => client.realtime.off(`INSERT_${table}`, handleUpdate),
+          () => client.realtime.off(`UPDATE_${table}`, handleUpdate),
+          () => client.realtime.off(`DELETE_${table}`, handleUpdate),
+        ])
+      } catch (err) {
+        console.error("[Realtime] Setup error:", err)
+      }
+    }
+
+    setup()
+
+    // Cleanup
+    return () => {
+      mounted = false
+      unsubscribeFns.forEach((fn) => fn())
+      for (const table of tables) {
+        try {
+          client.realtime.unsubscribe(table)
+        } catch {
+          // Ignore unsubscribe errors
+        }
+      }
+    }
+  }, [tables.join(","), enabled, loadData])
+
+  return { data, loading, lastUpdate, refetch: loadData }
+}
+
+/**
+ * useRealtimeSingle - Subscribes to a single table and returns the data.
+ * Simpler version of useRealtimeData for pages that only read one table.
+ */
+export function useRealtimeSingle<T>(
+  table: string,
+  loadFn: () => Promise<T[]>,
+  enabled = true
+) {
+  return useRealtimeData(loadFn, [table], enabled)
+}

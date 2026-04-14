@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
@@ -50,20 +50,12 @@ import {
   Ban,
   Download,
 } from "lucide-react"
-import {
-  collection,
-  getDocs,
-  updateDoc,
-  doc,
-  Timestamp,
-  query,
-  where,
-} from "firebase/firestore"
-import { getDb } from "@/lib/firebase"
+import { getInsforge, nowISO } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
 import { useCompanyConfig } from "@/contexts/company-config-context"
+import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 interface Entrega {
   id: string
@@ -484,6 +476,14 @@ export default function EntregasPage() {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [cancelingEntrega, setCancelingEntrega] = useState(false)
   const [cancelationReason, setCancelationReason] = useState("")
+  
+  // Confirmation dialogs
+  const [showDeliveredConfirm, setShowDeliveredConfirm] = useState(false)
+  const [showSaveDescConfirm, setShowSaveDescConfirm] = useState(false)
+  const [entregaToDeliver, setEntregaToDeliver] = useState<Entrega | null>(null)
+  const [entregaToSaveDesc, setEntregaToSaveDesc] = useState<Entrega | null>(null)
+  const [descToSave, setDescToSave] = useState("")
+  
   const [showAssignDialog, setShowAssignDialog] = useState(false)
   const [selectedDistribuidor, setSelectedDistribuidor] = useState("")
   const [assigningDistribuidor, setAssigningDistribuidor] = useState(false)
@@ -500,58 +500,99 @@ export default function EntregasPage() {
     return matchesBusqueda && matchesEstado && matchesDistribuidor
   })
 
+  // Load entregas with realtime sync
+  const loadEntregasData = useCallback(async (): Promise<Entrega[]> => {
+    if (!user?.id) return []
+    const insforge = getInsforge()
+    const { data: entregasData } = await insforge.database.from("entregas").select()
+    let entregasList: Entrega[] = (entregasData || []).map((d: Record<string, unknown>) => ({
+      id: d.id as string,
+      consecutivo: (d.consecutivo as string) || "",
+      ventaId: (d.venta_id as string) || "",
+      clienteId: (d.cliente_id as string) || "",
+      clienteNombre: (d.cliente_nombre as string) || "",
+      clientePoblacion: (d.cliente_poblacion as string) || "",
+      clienteDireccion: (d.cliente_direccion as string) || "",
+      clienteTelefono: (d.cliente_telefono as string) || "",
+      clienteNegocio: (d.cliente_negocio as string) || "",
+      productos: (d.productos as Entrega["productos"]) || [],
+      total: Number(d.total || 0),
+      estado: (d.estado as Entrega["estado"]) || "Pendiente",
+      fechaCreacion: d.fecha_creacion || null,
+      fechaEntrega: d.fecha_entrega || null,
+      horaEntrega: (d.hora_entrega as string) || undefined,
+      fechaCancelacion: d.fecha_cancelacion || null,
+      distribuidorId: (d.distribuidor_id as string) || "",
+      distribuidorNombre: (d.distribuidor_nombre as string) || "",
+      descripcion: (d.descripcion as string) || undefined,
+      motivoCancelacion: (d.motivo_cancelacion as string) || undefined,
+    }))
+
+    if (user?.rol === "Distribuidor") {
+      entregasList = entregasList.filter((e) => e.distribuidorId === user.id)
+    } else if (user?.rol !== "Administrador") {
+      entregasList = []
+    }
+    return entregasList
+  }, [user?.id, user?.rol])
+
+  const { data: entregasRealtime, loading: entregasLoading } = useRealtimeData(
+    loadEntregasData,
+    ["entregas"],
+    !!user?.id
+  )
+
+  // Load distributors
   useEffect(() => {
-    const loadData = async () => {
-      if (!user?.id) return
+    if (user?.rol !== "Administrador" || !user?.id) return
+    const loadDistribuidores = async () => {
       try {
-        setLoading(true)
-        const db = getDb()
-        const entregasRef = collection(db, "entregas")
-        const snapshot = await getDocs(entregasRef)
-        let entregasData = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as Entrega[]
-
-        if (user?.rol === "Distribuidor") {
-          entregasData = entregasData.filter((e) => e.distribuidorId === user.id)
-        } else if (user?.rol !== "Administrador") {
-          entregasData = []
-        }
-
-        setEntregas(entregasData)
-
-        if (user?.rol === "Administrador") {
-          const usuariosRef = collection(db, "usuarios")
-          const distQuery = query(usuariosRef, where("rol", "==", "Distribuidor"))
-          const distSnap = await getDocs(distQuery)
-          setDistribuidores(distSnap.docs.map((d) => ({ id: d.id, ...d.data() })))
-        }
+        const insforge = getInsforge()
+        const { data: distData } = await insforge.database.from("usuarios").select("id,nombre,rol").eq("rol", "Distribuidor")
+        setDistribuidores((distData || []).map((d: Record<string, unknown>) => ({ id: d.id, ...d })))
       } catch (error) {
-        console.error("Error loading data:", error)
-        toast({ title: "Error", description: "No se pudieron cargar los datos", variant: "destructive" })
-      } finally {
-        setLoading(false)
+        console.error("Error loading distribuidores:", error)
       }
     }
-    loadData()
-  }, [user?.id, user?.rol, toast])
+    loadDistribuidores()
+  }, [user?.id, user?.rol])
+
+  // Sync realtime data to local state
+  useEffect(() => {
+    if (entregasRealtime) setEntregas(entregasRealtime)
+  }, [entregasRealtime])
+
+  useEffect(() => {
+    setLoading(entregasLoading)
+  }, [entregasLoading])
 
   useEffect(() => {
     if (selectedEntrega) setEditingDescription(selectedEntrega.descripcion || "")
   }, [selectedEntrega])
 
-  const handleMarcarEntregada = async (entrega: Entrega) => {
+  const handleMarcarEntregada = (entrega: Entrega) => {
+    setEntregaToDeliver(entrega)
+    setShowDeliveredConfirm(true)
+  }
+
+  const confirmMarcarEntregada = async () => {
+    if (!entregaToDeliver) return
     try {
-      const db = getDb()
+      const insforge = getInsforge()
       const now = new Date()
       const horaFormato = now.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false })
-      await updateDoc(doc(db, "entregas", entrega.id), {
+      await insforge.database.from("entregas").update({
         estado: "Entregada",
-        fechaEntrega: Timestamp.now(),
-        horaEntrega: horaFormato,
-      })
+        fecha_entrega: nowISO(),
+        hora_entrega: horaFormato,
+        updated_at: nowISO(),
+      }).eq("id", entregaToDeliver.id)
       const update = { estado: "Entregada" as const, fechaEntrega: new Date(), horaEntrega: horaFormato }
-      setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, ...update } : e)))
-      setSelectedEntrega((prev) => (prev?.id === entrega.id ? { ...prev, ...update } : prev))
+      setEntregas((prev) => prev.map((e) => (e.id === entregaToDeliver.id ? { ...e, ...update } : e)))
+      setSelectedEntrega((prev) => (prev?.id === entregaToDeliver.id ? { ...prev, ...update } : prev))
       toast({ title: "Entrega completada", description: `Marcada como entregada a las ${horaFormato}` })
+      setShowDeliveredConfirm(false)
+      setEntregaToDeliver(null)
       setShowDetailModal(false)
     } catch (error) {
       toast({ title: "Error", description: "No se pudo actualizar la entrega", variant: "destructive" })
@@ -562,12 +603,13 @@ export default function EntregasPage() {
     if (!selectedEntrega || !selectedDistribuidor) return
     try {
       setAssigningDistribuidor(true)
-      const db = getDb()
+      const insforge = getInsforge()
       const selectedDist = distribuidores.find((d) => d.id === selectedDistribuidor)
-      await updateDoc(doc(db, "entregas", selectedEntrega.id), {
-        distribuidorId: selectedDistribuidor,
-        distribuidorNombre: selectedDist?.nombre || "No asignado",
-      })
+      await insforge.database.from("entregas").update({
+        distribuidor_id: selectedDistribuidor,
+        distribuidor_nombre: selectedDist?.nombre || "No asignado",
+        updated_at: nowISO(),
+      }).eq("id", selectedEntrega.id)
       const update = { distribuidorId: selectedDistribuidor, distribuidorNombre: selectedDist?.nombre || "No asignado" }
       setEntregas((prev) => prev.map((e) => (e.id === selectedEntrega.id ? { ...e, ...update } : e)))
       setSelectedEntrega((prev) => (prev ? { ...prev, ...update } : prev))
@@ -581,14 +623,24 @@ export default function EntregasPage() {
     }
   }
 
-  const handleSaveDescription = async (entrega: Entrega, description: string) => {
+  const handleSaveDescription = (entrega: Entrega, description: string) => {
+    setEntregaToSaveDesc(entrega)
+    setDescToSave(description)
+    setShowSaveDescConfirm(true)
+  }
+
+  const confirmSaveDescription = async () => {
+    if (!entregaToSaveDesc) return
     try {
       setSavingDescription(true)
-      const db = getDb()
-      await updateDoc(doc(db, "entregas", entrega.id), { descripcion: description })
-      setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, descripcion: description } : e)))
-      if (selectedEntrega?.id === entrega.id) setSelectedEntrega({ ...selectedEntrega, descripcion: description })
+      const insforge = getInsforge()
+      await insforge.database.from("entregas").update({ descripcion: descToSave, updated_at: nowISO() }).eq("id", entregaToSaveDesc.id)
+      setEntregas((prev) => prev.map((e) => (e.id === entregaToSaveDesc.id ? { ...e, descripcion: descToSave } : e)))
+      if (selectedEntrega?.id === entregaToSaveDesc.id) setSelectedEntrega({ ...selectedEntrega, descripcion: descToSave })
       toast({ title: "Guardado", description: "Descripción actualizada correctamente" })
+      setShowSaveDescConfirm(false)
+      setEntregaToSaveDesc(null)
+      setDescToSave("")
     } catch (error) {
       toast({ title: "Error", description: "No se pudo guardar la descripción", variant: "destructive" })
     } finally {
@@ -613,10 +665,9 @@ export default function EntregasPage() {
       const nit = companyConfig?.nit || ''
       const tel = companyConfig?.telefono || ''
 
-      const fecha = entrega.fechaCreacion?.toDate?.()?.toLocaleDateString?.('es-CO') ||
-        (entrega.fechaCreacion?.seconds
-          ? new Date(entrega.fechaCreacion.seconds * 1000).toLocaleDateString('es-CO')
-          : new Date().toLocaleDateString('es-CO'))
+      const fecha = entrega.fechaCreacion
+        ? new Date(entrega.fechaCreacion).toLocaleDateString('es-CO')
+        : new Date().toLocaleDateString('es-CO')
 
       const formatM = (v: number) => '$' + v.toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
 
@@ -766,12 +817,13 @@ export default function EntregasPage() {
     }
     try {
       setCancelingEntrega(true)
-      const db = getDb()
-      await updateDoc(doc(db, "entregas", entrega.id), {
+      const insforge = getInsforge()
+      await insforge.database.from("entregas").update({
         estado: "Cancelada",
-        fechaCancelacion: Timestamp.now(),
-        motivoCancelacion: cancelationReason,
-      })
+        fecha_cancelacion: nowISO(),
+        motivo_cancelacion: cancelationReason,
+        updated_at: nowISO(),
+      }).eq("id", entrega.id)
       const update = { estado: "Cancelada" as const, fechaCancelacion: new Date(), motivoCancelacion: cancelationReason }
       setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, ...update } : e)))
       if (selectedEntrega?.id === entrega.id) setSelectedEntrega({ ...selectedEntrega, ...update })
@@ -1329,6 +1381,96 @@ export default function EntregasPage() {
                 {cancelingEntrega ? "Cancelando..." : "Sí, cancelar"}
               </AlertDialogAction>
             </div>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* AlertDialog - Marcar como Entregada */}
+        <AlertDialog open={showDeliveredConfirm} onOpenChange={setShowDeliveredConfirm}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                ¿Marcar como Entregada?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {entregaToDeliver && (
+                  <div className="space-y-3 mt-3">
+                    <p>Confirmas que la entrega <span className="font-semibold text-slate-900">{entregaToDeliver.consecutivo}</span> ha sido entregada exitosamente.</p>
+                    <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Cliente:</span>
+                        <span className="font-semibold">{entregaToDeliver.clienteNombre}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Dirección:</span>
+                        <span className="font-semibold">{entregaToDeliver.clienteDireccion}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Total:</span>
+                        <span className="font-bold text-emerald-600">${entregaToDeliver.total.toLocaleString()}</span>
+                      </div>
+                    </div>
+                    <p className="text-sm text-emerald-700 dark:text-emerald-400">
+                      Se registrará la fecha y hora de entrega automáticamente.
+                    </p>
+                  </div>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={confirmMarcarEntregada}
+                className="bg-emerald-600 hover:bg-emerald-700"
+              >
+                <CheckCircle2 className="h-4 w-4 mr-2" />
+                Confirmar Entrega
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* AlertDialog - Guardar Novedades */}
+        <AlertDialog open={showSaveDescConfirm} onOpenChange={setShowSaveDescConfirm}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <MessageSquareText className="h-5 w-5 text-blue-600" />
+                ¿Guardar Novedades?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {entregaToSaveDesc && (
+                  <div className="space-y-3 mt-3">
+                    <p>Estás por guardar las novedades para la entrega <span className="font-semibold text-slate-900">{entregaToSaveDesc.consecutivo}</span></p>
+                    {descToSave && (
+                      <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg">
+                        <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">{descToSave}</p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={confirmSaveDescription}
+                disabled={savingDescription}
+                className="bg-blue-600 hover:bg-blue-700"
+              >
+                {savingDescription ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Guardando...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Guardar Novedades
+                  </>
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
       </div>

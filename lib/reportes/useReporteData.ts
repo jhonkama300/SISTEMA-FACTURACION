@@ -1,8 +1,6 @@
-// Hook para cargar datos de reportes desde Firestore
+// Hook para cargar datos de reportes desde InsForge
 
-import { useState, useEffect } from "react"
-import { collection, query, where, getDocs, Timestamp } from "firebase/firestore"
-import { getDb } from "@/lib/firebase"
+import { getInsforge } from "@/lib/insforge"
 import { formatDate, isDateInRange } from "./formatData"
 
 export interface ReportData {
@@ -36,27 +34,22 @@ export interface ProductoInventario {
 }
 
 export const useReporteData = () => {
-  const [loading, setLoading] = useState(false)
-
   // Get ventas del mes
   const getVentasMes = async (): Promise<number> => {
     try {
-      const db = getDb()
+      const insforge = getInsforge()
       const now = new Date()
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-      const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
+      const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString()
 
-      const q = query(
-        collection(db, "facturas"),
-        where("fecha", ">=", Timestamp.fromDate(startOfMonth)),
-        where("fecha", "<=", Timestamp.fromDate(endOfMonth)),
-        where("anulada", "==", false)
-      )
-
-      const snap = await getDocs(q)
+      const { data } = await insforge.database.from("facturas").select()
       let total = 0
-      snap.docs.forEach((d) => {
-        total += d.data().vrFactura || d.data().total || 0
+      ;(data || []).forEach((d: Record<string, unknown>) => {
+        const fecha = d.fecha as string
+        const anulada = Boolean(d.anulada)
+        if (!anulada && fecha && fecha >= startOfMonth && fecha <= endOfMonth) {
+          total += Number(d.vr_factura || d.total || 0)
+        }
       })
       return total
     } catch (error) {
@@ -68,22 +61,19 @@ export const useReporteData = () => {
   // Get compras del mes
   const getComprasMes = async (): Promise<number> => {
     try {
-      const db = getDb()
+      const insforge = getInsforge()
       const now = new Date()
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-      const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
+      const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString()
 
-      const q = query(
-        collection(db, "compras"),
-        where("fecha", ">=", Timestamp.fromDate(startOfMonth)),
-        where("fecha", "<=", Timestamp.fromDate(endOfMonth)),
-        where("estado", "==", "Recibida")
-      )
-
-      const snap = await getDocs(q)
+      const { data } = await insforge.database.from("compras").select()
       let total = 0
-      snap.docs.forEach((d) => {
-        total += d.data().totalCompra || 0
+      ;(data || []).forEach((d: Record<string, unknown>) => {
+        const fecha = d.fecha as string
+        const estado = d.estado as string
+        if (estado === "Recibida" && fecha && fecha >= startOfMonth && fecha <= endOfMonth) {
+          total += Number(d.total_compra || d.total || 0)
+        }
       })
       return total
     } catch (error) {
@@ -95,11 +85,11 @@ export const useReporteData = () => {
   // Get inventory total
   const getInventarioTotal = async (): Promise<number> => {
     try {
-      const db = getDb()
-      const snap = await getDocs(collection(db, "productos"))
+      const insforge = getInsforge()
+      const { data } = await insforge.database.from("productos").select()
       let total = 0
-      snap.docs.forEach((d) => {
-        total += d.data().stock || 0
+      ;(data || []).forEach((d: Record<string, unknown>) => {
+        total += Number(d.stock || 0)
       })
       return total
     } catch (error) {
@@ -111,10 +101,9 @@ export const useReporteData = () => {
   // Get pending entregas
   const getEntregasPendientes = async (): Promise<number> => {
     try {
-      const db = getDb()
-      const q = query(collection(db, "entregas"), where("estado", "==", "Pendiente"))
-      const snap = await getDocs(q)
-      return snap.size
+      const insforge = getInsforge()
+      const { data } = await insforge.database.from("entregas").select().eq("estado", "Pendiente")
+      return (data || []).length
     } catch (error) {
       console.error("Error getEntregasPendientes:", error)
       return 0
@@ -124,31 +113,28 @@ export const useReporteData = () => {
   // Get top 10 productos vendidos
   const getProductosMasVendidos = async (startDate: Date, endDate: Date): Promise<ProductoVendido[]> => {
     try {
-      const db = getDb()
-      const q = query(
-        collection(db, "facturas"),
-        where("anulada", "==", false)
-      )
-
-      const snap = await getDocs(q)
+      const insforge = getInsforge()
+      const { data } = await insforge.database.from("facturas").select()
       const productos: Record<string, ProductoVendido> = {}
 
-      snap.docs.forEach((d) => {
-        const factura = d.data()
-        if (isDateInRange(factura.fecha, startDate, endDate) && factura.productos) {
-          factura.productos.forEach((p: any) => {
-            const key = p.codigo || p.referencia
+      ;(data || []).forEach((factura: Record<string, unknown>) => {
+        const fecha = factura.fecha as string
+        const anulada = Boolean(factura.anulada)
+        if (!anulada && fecha && isDateInRange(fecha, startDate, endDate) && factura.productos) {
+          const productosArr = factura.productos as Record<string, unknown>[]
+          productosArr.forEach((p: Record<string, unknown>) => {
+            const key = (p.codigo || p.referencia) as string
             if (key) {
               if (!productos[key]) {
                 productos[key] = {
-                  nombre: p.descripcion || p.nombre || "",
+                  nombre: (p.descripcion || p.nombre || "") as string,
                   codigo: key,
                   cantidad: 0,
                   total: 0,
                 }
               }
-              productos[key].cantidad += p.cantidad || 0
-              productos[key].total += p.total || 0
+              productos[key].cantidad += Number(p.cantidad || 0)
+              productos[key].total += Number(p.total || 0)
             }
           })
         }
@@ -166,23 +152,19 @@ export const useReporteData = () => {
   // Get ventas por vendedor
   const getVentasPorVendedor = async (startDate: Date, endDate: Date): Promise<VentaPorVendedor[]> => {
     try {
-      const db = getDb()
-      const q = query(
-        collection(db, "facturas"),
-        where("anulada", "==", false)
-      )
-
-      const snap = await getDocs(q)
+      const insforge = getInsforge()
+      const { data } = await insforge.database.from("facturas").select()
       const vendedores: Record<string, VentaPorVendedor> = {}
 
-      snap.docs.forEach((d) => {
-        const factura = d.data()
-        if (isDateInRange(factura.fecha, startDate, endDate)) {
-          const vendedor = factura.vendedor || "Sin vendedor"
+      ;(data || []).forEach((factura: Record<string, unknown>) => {
+        const fecha = factura.fecha as string
+        const anulada = Boolean(factura.anulada)
+        if (!anulada && fecha && isDateInRange(fecha, startDate, endDate)) {
+          const vendedor = (factura.vendedor as string) || "Sin vendedor"
           if (!vendedores[vendedor]) {
             vendedores[vendedor] = { vendedor, total: 0, cantidad: 0 }
           }
-          vendedores[vendedor].total += factura.vrFactura || factura.total || 0
+          vendedores[vendedor].total += Number(factura.vr_factura || factura.total || 0)
           vendedores[vendedor].cantidad += 1
         }
       })
@@ -197,21 +179,22 @@ export const useReporteData = () => {
   // Get bajo stock productos
   const getProductosBajoStock = async (): Promise<ProductoInventario[]> => {
     try {
-      const db = getDb()
-      const snap = await getDocs(collection(db, "productos"))
+      const insforge = getInsforge()
+      const { data } = await insforge.database.from("productos").select()
       const productos: ProductoInventario[] = []
 
-      snap.docs.forEach((d) => {
-        const p = d.data()
-        if ((p.stock || 0) < (p.stockMinimo || 10)) {
+      ;(data || []).forEach((d: Record<string, unknown>) => {
+        const stock = Number(d.stock || 0)
+        const stockMinimo = Number(d.stock_minimo || 10)
+        if (stock < stockMinimo) {
           productos.push({
-            nombre: p.nombre || "",
-            codigo: p.codigo || "",
-            stock: p.stock || 0,
-            precioUnitario: p.precioVenta || 0,
-            stockMinimo: p.stockMinimo || 10,
-            valor: (p.stock || 0) * (p.precioVenta || 0),
-            categoria: p.categoria || "Sin categoría",
+            nombre: (d.nombre as string) || "",
+            codigo: (d.codigo as string) || "",
+            stock,
+            precioUnitario: Number(d.precio_venta || 0),
+            stockMinimo,
+            valor: stock * Number(d.precio_venta || 0),
+            categoria: (d.categoria as string) || "Sin categoría",
           })
         }
       })
@@ -226,13 +209,14 @@ export const useReporteData = () => {
   // Get valor total inventario
   const getValorInventario = async (): Promise<number> => {
     try {
-      const db = getDb()
-      const snap = await getDocs(collection(db, "productos"))
+      const insforge = getInsforge()
+      const { data } = await insforge.database.from("productos").select()
       let total = 0
 
-      snap.docs.forEach((d) => {
-        const p = d.data()
-        total += (p.stock || 0) * (p.precioVenta || 0)
+      ;(data || []).forEach((d: Record<string, unknown>) => {
+        const stock = Number(d.stock || 0)
+        const precioVenta = Number(d.precio_venta || 0)
+        total += stock * precioVenta
       })
 
       return total

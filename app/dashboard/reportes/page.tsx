@@ -31,14 +31,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts"
-import {
-  collection,
-  query,
-  where,
-  getDocs,
-  DocumentData,
-} from "firebase/firestore"
-import { getDb } from "@/lib/firebase"
+import { getInsforge, nowISO } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import {
@@ -237,6 +230,25 @@ export default function ReportesPage() {
     end: new Date(),
   })
   const [loading, setLoading] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  // Realtime subscription for ALL tables
+  useEffect(() => {
+    const client = getInsforge()
+    client.realtime.connect()
+    const tables = ["facturas", "compras", "productos", "entregas", "clientes", "gastos"]
+    for (const table of tables) {
+      client.realtime.subscribe(table)
+      client.realtime.on(`${table}:insert`, () => setRefreshKey(k => k + 1))
+      client.realtime.on(`${table}:update`, () => setRefreshKey(k => k + 1))
+      client.realtime.on(`${table}:delete`, () => setRefreshKey(k => k + 1))
+    }
+    return () => {
+      for (const table of tables) {
+        client.realtime.unsubscribe(table)
+      }
+    }
+  }, [])
 
   const [ventasMes, setVentasMes] = useState(0)
   const [comprasMes, setComprasMes] = useState(0)
@@ -303,27 +315,31 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
+        const insforge = getInsforge()
         const start = toISO(dateRange.start)
         const end = toISO(dateRange.end)
 
-        const [facturasSnap, comprasSnap, productosSnap, entregasSnap, clientesSnap] =
+        const [facturasRes, comprasRes, productosRes, entregasRes, clientesRes] =
           await Promise.all([
-            getDocs(query(collection(db, "facturas"), where("fecha", ">=", start), where("fecha", "<=", end))),
-            getDocs(collection(db, "compras")),
-            getDocs(collection(db, "productos")),
-            getDocs(query(collection(db, "entregas"), where("estado", "==", "Pendiente"))),
-            getDocs(collection(db, "clientes")),
+            insforge.database.from("facturas").select(),
+            insforge.database.from("compras").select(),
+            insforge.database.from("productos").select(),
+            insforge.database.from("entregas").select(),
+            insforge.database.from("clientes").select(),
           ])
 
-        const tv = facturasSnap.docs.reduce(
-          (s, d) => s + safeNumber(d.data().vrFactura || d.data().total), 0
-        )
+        const facturasRows = (facturasRes.data || []).filter((r: any) => r.fecha >= start && r.fecha <= end)
+        const comprasRows: Compra[] = (comprasRes.data || []).map((row: any) => ({
+          id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
+          totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
+        }))
+        const productosRows = productosRes.data || []
+        const entregasRows = (entregasRes.data || []).filter((r: any) => r.estado === "Pendiente")
+        const clientesRows = clientesRes.data || []
 
-        const comprasRows: Compra[] = comprasSnap.docs.map((doc) => {
-          const d = doc.data() as DocumentData
-          return { id: doc.id, noCompra: d.noCompra, proveedor: d.proveedor, totalCompra: safeNumber(d.totalCompra || d.total), fecha: d.fecha, estado: d.estado }
-        })
+        const tv = facturasRows.reduce(
+          (s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0
+        )
 
         const tc = comprasRows
           .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
@@ -332,9 +348,9 @@ export default function ReportesPage() {
         setVentasMes(tv)
         setComprasMes(tc)
         setGananciasMes(tv - tc)
-        setInventarioTotal(productosSnap.size)
-        setEntregasPendientes(entregasSnap.size)
-        setClientesTotales(clientesSnap.size)
+        setInventarioTotal(productosRows.length)
+        setEntregasPendientes(entregasRows.length)
+        setClientesTotales(clientesRows.length)
       } catch (err) {
         console.error("[Reportes] Dashboard KPIs error:", err)
         toast({ title: "Error", description: "No se pudieron cargar los KPIs.", variant: "destructive" })
@@ -343,7 +359,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [dateRange, user, toast])
+  }, [dateRange, user, toast, refreshKey])
 
   // ─── Ventas ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -351,14 +367,15 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const snap = await getDocs(
-          query(collection(db, "facturas"), where("fecha", ">=", toISO(dateRange.start)), where("fecha", "<=", toISO(dateRange.end)))
-        )
-        const ventas: Venta[] = snap.docs.map((doc) => {
-          const d = doc.data() as DocumentData
-          return { id: doc.id, noFactura: d.noFactura, nombreCliente: d.nombreCliente, vendedor: d.vendedor, vrFactura: safeNumber(d.vrFactura), total: safeNumber(d.total), fecha: getFieldDateString(d.fecha) }
-        })
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("facturas").select()
+        const ventas: Venta[] = (data || [])
+          .filter((row: any) => row.fecha >= toISO(dateRange.start) && row.fecha <= toISO(dateRange.end))
+          .map((row: any) => ({
+            id: row.id, noFactura: row.no_factura, nombreCliente: row.nombre_cliente,
+            vendedor: row.vendedor, vrFactura: safeNumber(row.vr_factura),
+            total: safeNumber(row.total), fecha: getFieldDateString(row.fecha)
+          }))
         setVentasData(ventas)
 
         const vendedorMap: Record<string, { monto: number; cantidad: number }> = {}
@@ -383,7 +400,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user])
+  }, [activeTab, dateRange, user, refreshKey])
 
   // ─── Compras ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -391,13 +408,13 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const snap = await getDocs(collection(db, "compras"))
-        const compras: Compra[] = snap.docs
-          .map((doc) => {
-            const d = doc.data() as DocumentData
-            return { id: doc.id, noCompra: d.noCompra, proveedor: d.proveedor, totalCompra: safeNumber(d.totalCompra || d.total), fecha: d.fecha, estado: d.estado }
-          })
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("compras").select()
+        const compras: Compra[] = (data || [])
+          .map((row: any) => ({
+            id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
+            totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
+          }))
           .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
 
         setComprasData(compras)
@@ -422,7 +439,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user])
+  }, [activeTab, dateRange, user, refreshKey])
 
   // ─── Ganancias ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -430,15 +447,16 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const [facSnap, compSnap] = await Promise.all([
-          getDocs(query(collection(db, "facturas"), where("fecha", ">=", toISO(dateRange.start)), where("fecha", "<=", toISO(dateRange.end)))),
-          getDocs(collection(db, "compras")),
+        const insforge = getInsforge()
+        const [facRes, compRes] = await Promise.all([
+          insforge.database.from("facturas").select(),
+          insforge.database.from("compras").select(),
         ])
 
-        const tv = facSnap.docs.reduce((s, d) => s + safeNumber(d.data().vrFactura || d.data().total), 0)
-        const tc = compSnap.docs
-          .map((doc) => { const d = doc.data(); return { total: safeNumber(d.totalCompra || d.total), fecha: d.fecha } })
+        const facturasRows = (facRes.data || []).filter((r: any) => r.fecha >= toISO(dateRange.start) && r.fecha <= toISO(dateRange.end))
+        const tv = facturasRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
+        const tc = (compRes.data || [])
+          .map((row: any) => ({ total: safeNumber(row.total), fecha: row.fecha }))
           .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
           .reduce((s, d) => s + safeNumber(d.total), 0)
 
@@ -457,7 +475,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user])
+  }, [activeTab, dateRange, user, refreshKey])
 
   // ─── Gastos ───────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -465,18 +483,17 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const gastosSnap = await getDocs(collection(db, "gastos"))
-        const gastosRows: Gasto[] = gastosSnap.docs
-          .map((doc) => {
-            const d = doc.data() as DocumentData
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("gastos").select()
+        const gastosRows: Gasto[] = (data || [])
+          .map((row: any) => {
             return {
-              id: doc.id, nombre: d.nombre, descripcion: d.descripcion, categoria: d.categoria,
-              fecha: d.fecha, valor: safeNumber(d.valor), proveedor: d.proveedor,
-              proveedorId: d.proveedorId ?? null, numeroComprobante: d.numeroComprobante,
-              estadoPago: d.estadoPago, montoPagado: safeNumber(d.montoPagado),
-              saldoPendiente: safeNumber(d.saldoPendiente), historialPagos: d.historialPagos || [],
-              createdBy: d.createdBy, createdAt: d.createdAt,
+              id: row.id, nombre: row.nombre, descripcion: row.descripcion, categoria: row.categoria,
+              fecha: row.fecha, valor: safeNumber(row.valor), proveedor: row.proveedor,
+              proveedorId: row.proveedor_id ?? null, numeroComprobante: row.numero_comprobante,
+              estadoPago: row.estado_pago, montoPagado: safeNumber(row.monto_pagado),
+              saldoPendiente: safeNumber(row.saldo_pendiente), historialPagos: row.historial_pagos || [],
+              createdBy: row.created_by, createdAt: row.created_at,
             }
           })
           .filter((g) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
@@ -503,7 +520,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user])
+  }, [activeTab, dateRange, user, refreshKey])
 
   // ─── Clientes ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -511,12 +528,11 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const snap = await getDocs(collection(db, "clientes"))
-        const clientes: Cliente[] = snap.docs.map((doc) => {
-          const d = doc.data() as DocumentData
-          return { id: doc.id, nombre: d.nombre, email: d.email, telefono: d.telefono, poblacion: d.poblacion }
-        })
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("clientes").select()
+        const clientes: Cliente[] = (data || []).map((row: any) => ({
+          id: row.id, nombre: row.nombre, email: row.email, telefono: row.telefono, poblacion: row.poblacion
+        }))
         setClientesData(clientes)
 
         const pobMap: Record<string, number> = {}
@@ -534,7 +550,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, user])
+  }, [activeTab, user, refreshKey])
 
   // ─── Productos ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -542,14 +558,12 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const snap = await getDocs(
-          query(collection(db, "facturas"), where("fecha", ">=", toISO(dateRange.start)), where("fecha", "<=", toISO(dateRange.end)))
-        )
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("facturas").select()
         const prodMap: Record<string, ProductoBestSeller> = {}
-        snap.docs.forEach((doc) => {
-          const factura = doc.data() as DocumentData
-          ;(factura.productos || factura.items || []).forEach((p: any) => {
+        ;(data || []).forEach((row: any) => {
+          if (!(row.fecha >= toISO(dateRange.start) && row.fecha <= toISO(dateRange.end))) return
+          ;(row.productos || row.items || []).forEach((p: any) => {
             const key = p.codigo || p.referencia || p.nombre
             if (!key) return
             if (!prodMap[key]) prodMap[key] = { nombre: p.descripcion || p.nombre || key, codigo: key, cantidad: 0, total: 0 }
@@ -567,7 +581,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user])
+  }, [activeTab, dateRange, user, refreshKey])
 
   // ─── Categorías ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -575,13 +589,12 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const snap = await getDocs(collection(db, "productos"))
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("productos").select()
         const catMap: Record<string, number> = {}
-        snap.docs.forEach((doc) => {
-          const d = doc.data() as DocumentData
-          const cat = d.categoria || "Sin categoría"
-          catMap[cat] = (catMap[cat] || 0) + safeNumber(d.stock)
+        ;(data || []).forEach((row: any) => {
+          const cat = row.categoria || "Sin categoría"
+          catMap[cat] = (catMap[cat] || 0) + safeNumber(row.stock)
         })
         setCategoriasData(
           Object.entries(catMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
@@ -593,7 +606,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, user])
+  }, [activeTab, user, refreshKey])
 
   // ─── Inventario ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -601,15 +614,14 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const snap = await getDocs(collection(db, "productos"))
-        const productos: Producto[] = snap.docs.map((doc) => {
-          const d = doc.data() as DocumentData
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("productos").select()
+        const productos: Producto[] = (data || []).map((row: any) => {
           return {
-            id: doc.id, codigo: d.codigo, nombre: d.nombre, categoria: d.categoria,
-            stock: safeNumber(d.stock), stockMinimo: safeNumber(d.stockMinimo || 5),
-            precioVenta: safeNumber(d.precioVenta || d.precio || 0),
-            costoCompra: safeNumber(d.costoCompra || d.costo || 0),
+            id: row.id, codigo: row.codigo, nombre: row.nombre, categoria: row.categoria,
+            stock: safeNumber(row.stock), stockMinimo: safeNumber(row.stock_minimo || 5),
+            precioVenta: safeNumber(row.precio_venta || row.precio || 0),
+            costoCompra: safeNumber(row.costo_compra || row.costo || 0),
           }
         })
         setInventarioLista(productos)
@@ -621,7 +633,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, user])
+  }, [activeTab, user, refreshKey])
 
   // ─── Entregas ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -629,24 +641,23 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
-        const snap = await getDocs(collection(db, "entregas"))
-        const data: Entrega[] = snap.docs.map((doc) => {
-          const d = doc.data() as DocumentData
-          const fechaFuente = d.fechaEntrega || d.fechaActualizacion || d.fecha || d.fechaCreacion
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("entregas").select()
+        const entregasData: Entrega[] = (data || []).map((row: any) => {
+          const fechaFuente = row.fecha_entrega || row.fecha_actualizacion || row.fecha || row.fecha_creacion
           return {
-            id: doc.id, consecutivo: d.consecutivo, clienteNombre: d.clienteNombre,
-            distribuidorNombre: d.distribuidorNombre, total: safeNumber(d.total),
-            estado: d.estado || "Pendiente",
-            fechaEntrega: d.estado === "Entregada" ? formatDate(fechaFuente) : "",
-            horaEntrega: d.estado === "Entregada" ? formatTime(fechaFuente) : "",
-            fechaCreacion: d.fechaCreacion,
+            id: row.id, consecutivo: row.consecutivo, clienteNombre: row.cliente_nombre,
+            distribuidorNombre: row.distribuidor_nombre, total: safeNumber(row.total),
+            estado: row.estado || "Pendiente",
+            fechaEntrega: row.estado === "Entregada" ? formatDate(fechaFuente) : "",
+            horaEntrega: row.estado === "Entregada" ? formatTime(fechaFuente) : "",
+            fechaCreacion: row.fecha_creacion,
           }
         })
-        setEntregas(data)
+        setEntregas(entregasData)
 
         const porEstado: EntregasPorEstado = { Pendiente: 0, Entregada: 0, Cancelada: 0 }
-        data.forEach((e) => {
+        entregasData.forEach((e) => {
           const est = e.estado || "Pendiente"
           if (est === "Pendiente") porEstado.Pendiente++
           else if (est === "Entregada") porEstado.Entregada++
@@ -660,7 +671,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, user])
+  }, [activeTab, user, refreshKey])
 
   // ─── Comparativa ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -668,19 +679,22 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const db = getDb()
+        const insforge = getInsforge()
         const anteriorStart = new Date(dateRange.start)
         anteriorStart.setMonth(anteriorStart.getMonth() - 1)
         const anteriorEnd = new Date(dateRange.end)
         anteriorEnd.setMonth(anteriorEnd.getMonth() - 1)
 
-        const [snapActual, snapAnterior] = await Promise.all([
-          getDocs(query(collection(db, "facturas"), where("fecha", ">=", toISO(dateRange.start)), where("fecha", "<=", toISO(dateRange.end)))),
-          getDocs(query(collection(db, "facturas"), where("fecha", ">=", toISO(anteriorStart)), where("fecha", "<=", toISO(anteriorEnd)))),
+        const [resActual, resAnterior] = await Promise.all([
+          insforge.database.from("facturas").select(),
+          insforge.database.from("facturas").select(),
         ])
 
-        const actual   = snapActual.docs.reduce((s, d) => s + safeNumber(d.data().vrFactura || d.data().total), 0)
-        const anterior = snapAnterior.docs.reduce((s, d) => s + safeNumber(d.data().vrFactura || d.data().total), 0)
+        const actualRows = (resActual.data || []).filter((r: any) => r.fecha >= toISO(dateRange.start) && r.fecha <= toISO(dateRange.end))
+        const anteriorRows = (resAnterior.data || []).filter((r: any) => r.fecha >= toISO(anteriorStart) && r.fecha <= toISO(anteriorEnd))
+
+        const actual = actualRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
+        const anterior = anteriorRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
 
         setComparativaVentas(actual)
         setComparativaAnterior(anterior)
@@ -695,7 +709,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user])
+  }, [activeTab, dateRange, user, refreshKey])
 
   // ═══════════════════════════════════════════════════════════════════════════
   // EXPORT PDF — MEJORADO

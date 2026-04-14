@@ -1,8 +1,7 @@
 "use client"
 
 import React, { createContext, useContext, useState, useEffect } from "react"
-import { doc, getDoc, onSnapshot } from "firebase/firestore"
-import { db, getDb } from "@/lib/firebase"
+import { getInsforge } from "@/lib/insforge"
 
 interface CompanyConfig {
   nombre: string
@@ -10,6 +9,7 @@ interface CompanyConfig {
   nit: string
   email: string
   telefono: string
+  direccion?: string
 }
 
 interface CompanyConfigContextType {
@@ -17,61 +17,60 @@ interface CompanyConfigContextType {
   loading: boolean
 }
 
+const DEFAULTS: CompanyConfig = {
+  nombre: "Aseo Colombia",
+  logo: "/images/logo.jpeg",
+  nit: "",
+  email: "",
+  telefono: "",
+}
+
 const CompanyConfigContext = createContext<CompanyConfigContextType>({
   config: null,
-  loading: true
+  loading: true,
 })
 
-export function CompanyConfigProvider({ children }: { children: React.Node }) {
+export function CompanyConfigProvider({ children }: { children: React.ReactNode }) {
   const [config, setConfig] = useState<CompanyConfig | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (!db) {
-      setLoading(false)
-      return
+    let cancelled = false
+
+    async function loadConfig() {
+      try {
+        const insforge = getInsforge()
+        const { data, error } = await insforge.database
+          .from("configuracion")
+          .select()
+          .limit(1)
+
+        if (!cancelled) {
+          if (!error && data && data.length > 0) {
+            const row = data[0] as Record<string, unknown>
+            setConfig({
+              nombre: (row.nombre as string) || DEFAULTS.nombre,
+              logo: (row.logo as string) || DEFAULTS.logo,
+              nit: (row.nit as string) || "",
+              email: (row.email as string) || "",
+              telefono: (row.telefono as string) || "",
+            })
+          } else {
+            setConfig(DEFAULTS)
+          }
+          setLoading(false)
+        }
+      } catch (err) {
+        console.error("Error loading company config:", err)
+        if (!cancelled) {
+          setConfig(DEFAULTS)
+          setLoading(false)
+        }
+      }
     }
 
-    // Real-time listener for company configuration
-    const unsubscribe = onSnapshot(
-      doc(getDb(), "configuracion", "empresa"),
-      (docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data()
-          setConfig({
-            nombre: data.nombre || "Aseo Colombia",
-            logo: data.logo || "/images/logo.jpeg",
-            nit: data.nit || "",
-            email: data.email || "",
-            telefono: data.telefono || ""
-          })
-        } else {
-          // Default values
-          setConfig({
-            nombre: "Aseo Colombia",
-            logo: "/images/logo.jpeg",
-            nit: "",
-            email: "",
-            telefono: ""
-          })
-        }
-        setLoading(false)
-      },
-      (error) => {
-        console.error("Error loading company config:", error)
-        // Set defaults on error
-        setConfig({
-          nombre: "Aseo Colombia",
-          logo: "/images/logo.jpeg",
-          nit: "",
-          email: "",
-          telefono: ""
-        })
-        setLoading(false)
-      }
-    )
-
-    return () => unsubscribe()
+    loadConfig()
+    return () => { cancelled = true }
   }, [])
 
   return (

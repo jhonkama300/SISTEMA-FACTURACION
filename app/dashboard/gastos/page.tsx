@@ -1,6 +1,7 @@
 "use client"
 
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useCallback } from "react"
+import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -24,6 +25,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -44,27 +55,28 @@ import {
   CheckCircle2,
   Clock,
   AlertCircle,
+  ShoppingBag,
+  Upload,
+  FileCheck,
 } from "lucide-react"
-import {
-  collection,
-  addDoc,
-  query,
-  orderBy,
-  Timestamp,
-  onSnapshot,
-  deleteDoc,
-  doc,
-  updateDoc,
-  getDocs,
-  where,
-} from "firebase/firestore"
-import { getDb } from "@/lib/firebase"
+import { getInsforge, generateId, nowISO } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { ProtectedRoute } from "@/components/protected-route"
 
 interface HistorialPago {
   fecha: Date
+  monto: number
+  usuario: string
+  nota?: string
+  comprobanteUrl?: string
+}
+
+interface ComprobantePago {
+  id: string
+  url: string
+  nombreArchivo: string
+  fechaSubida: string
   monto: number
   usuario: string
   nota?: string
@@ -84,8 +96,12 @@ interface Gasto {
   montoPagado: number
   saldoPendiente: number
   historialPagos: HistorialPago[]
+  comprobantesPago?: ComprobantePago[]
   createdBy: string
   createdAt: Date
+  esCompra?: boolean
+  compraId?: string | null
+  numeroCompra?: string | null
 }
 
 const CATEGORIAS_GASTOS = [
@@ -97,6 +113,7 @@ const CATEGORIAS_GASTOS = [
   "Mantenimiento",
   "Publicidad",
   "Impuestos",
+  "Deuda",
   "Otros",
 ]
 
@@ -134,6 +151,7 @@ type FormDataState = {
 export default function GastosPage() {
   const { user } = useAuth()
   const { toast } = useToast()
+  const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   const [gastos, setGastos] = useState<Gasto[]>([])
   const [proveedores, setProveedores] = useState<{ id: string; nombre: string }[]>([])
@@ -144,6 +162,7 @@ export default function GastosPage() {
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isViewOpen, setIsViewOpen] = useState(false)
   const [isAbonoOpen, setIsAbonoOpen] = useState(false)
+  const [showAbonoConfirm, setShowAbonoConfirm] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [isCreateConfirmOpen, setIsCreateConfirmOpen] = useState(false)
   const [isEditConfirmOpen, setIsEditConfirmOpen] = useState(false)
@@ -155,6 +174,7 @@ export default function GastosPage() {
   const [abonoData, setAbonoData] = useState({
     monto: 0,
     nota: "",
+    comprobante: null as File | null,
   })
 
   const [formData, setFormData] = useState<FormDataState>({
@@ -169,60 +189,66 @@ export default function GastosPage() {
     montoPagado: 0,
   })
 
-  // Load gastos + proveedores
+  // Load gastos + proveedores with real-time synchronization
+  const loadGastosData = useCallback(async () => {
+    const insforge = getInsforge()
+
+    // Load proveedores
+    const { data: proveedoresData } = await insforge.database.from("proveedores").select("id,nombre")
+    const proveedoresList = (proveedoresData || []).map((p: Record<string, unknown>) => ({ id: p.id as string, nombre: p.nombre as string }))
+
+    // Load gastos
+    const { data: gastosData } = await insforge.database.from("gastos").select()
+    const gastosList = (gastosData || []).map((row: Record<string, unknown>) => {
+      const historialPagos = (row.historial_pagos as Record<string, unknown>[]) || []
+      const parsedHistorial = historialPagos.map((pago: Record<string, unknown>) => ({
+        fecha: pago.fecha ? new Date(pago.fecha as string) : new Date(),
+        monto: Number(pago.monto || 0),
+        usuario: (pago.usuario as string) || "",
+        nota: (pago.nota as string) || "",
+      }))
+
+      return {
+        id: row.id as string,
+        nombre: (row.nombre as string) || "",
+        descripcion: (row.descripcion as string) || "",
+        categoria: (row.categoria as string) || "",
+        fecha: row.fecha ? new Date(row.fecha as string) : new Date(),
+        valor: Number(row.valor || 0),
+        proveedor: (row.proveedor as string) || "",
+        proveedorId: (row.proveedor_id as string) || null,
+        numeroComprobante: (row.numero_comprobante as string) || "",
+        estadoPago: (row.estado_pago as "Pendiente" | "Parcial" | "Pagado") || "Pendiente",
+        montoPagado: Number(row.monto_pagado || 0),
+        saldoPendiente: Number(row.saldo_pendiente || 0),
+        historialPagos: parsedHistorial,
+        comprobantesPago: (row.comprobantes_pago as ComprobantePago[]) || [],
+        createdBy: (row.created_by as string) || "",
+        createdAt: row.created_at ? new Date(row.created_at as string) : new Date(),
+        esCompra: Boolean(row.es_compra || false),
+        compraId: (row.compra_id as string) || null,
+        numeroCompra: (row.numero_compra as string) || null,
+      } as Gasto
+    })
+
+    return { gastos: gastosList, proveedores: proveedoresList }
+  }, [])
+
+  const { data, loading: realtimeLoading } = useRealtimeData(
+    loadGastosData,
+    ["gastos", "proveedores"],
+    !!user
+  )
+
   useEffect(() => {
-    if (!user) return
-
-    const db = getDb()
-
-    const loadProveedores = async () => {
-      try {
-        const proveedoresSnapshot = await getDocs(collection(db, "proveedores"))
-        const proveedoresData = proveedoresSnapshot.docs.map((d) => ({
-          id: d.id,
-          nombre: d.data().nombre,
-        }))
-        setProveedores(proveedoresData)
-      } catch (error) {
-        console.error("Error loading proveedores:", error)
-      }
+    if (data) {
+      setGastos(data.gastos)
+      setProveedores(data.proveedores)
     }
-
-    loadProveedores()
-
-    const unsubscribe = onSnapshot(
-      query(collection(db, "gastos"), orderBy("createdAt", "desc")),
-      (snapshot) => {
-        const gastosData = snapshot.docs.map((d) => {
-          const data = d.data() as any
-          return {
-            id: d.id,
-            ...data,
-            fecha: data.fecha?.toDate() || new Date(),
-            createdAt: data.createdAt?.toDate() || new Date(),
-            historialPagos:
-              data.historialPagos?.map((pago: any) => ({
-                ...pago,
-                fecha: pago.fecha?.toDate() || new Date(),
-              })) || [],
-          } as Gasto
-        })
-        setGastos(gastosData)
-        setLoading(false)
-      },
-      (error) => {
-        console.error("Error loading gastos:", error)
-        toast({
-          title: "Error",
-          description: "No se pudieron cargar los gastos",
-          variant: "destructive",
-        })
-        setLoading(false)
-      }
-    )
-
-    return () => unsubscribe()
-  }, [user, toast])
+    if (!realtimeLoading) {
+      setLoading(false)
+    }
+  }, [data, realtimeLoading])
 
   const resetForm = () => {
     setFormData({
@@ -264,7 +290,7 @@ export default function GastosPage() {
 
     try {
       setSaving(true)
-      const db = getDb()
+      const insforge = getInsforge()
 
       const saldoPendiente = formData.valor - formData.montoPagado
 
@@ -277,7 +303,7 @@ export default function GastosPage() {
         formData.montoPagado > 0
           ? [
             {
-              fecha: Timestamp.fromDate(getBogotaDate()),
+              fecha: getBogotaDate().toISOString(),
               monto: formData.montoPagado,
               usuario: user.nombre,
               nota: "Pago inicial",
@@ -290,36 +316,32 @@ export default function GastosPage() {
 
       const numeroComprobante = `Gas-${Date.now().toString().slice(-8)}`
 
-      await addDoc(collection(db, "gastos"), {
+      await insforge.database.from("gastos").insert({
         nombre: formData.nombre,
         descripcion: formData.descripcion,
         categoria: formData.categoria,
-        fecha: Timestamp.fromDate(parseDateAsBogota(formData.fecha)),
+        fecha: parseDateAsBogota(formData.fecha).toISOString(),
         valor: formData.valor,
         proveedor: proveedorNombre,
-        proveedorId: formData.proveedorId ? formData.proveedorId : null, // ✅ FIX
-        numeroComprobante,
-        estadoPago,
-        montoPagado: formData.montoPagado,
-        saldoPendiente,
-        historialPagos,
-        createdBy: user.nombre,
-        createdAt: Timestamp.fromDate(getBogotaDate()),
+        proveedor_id: formData.proveedorId ? formData.proveedorId : null,
+        numero_comprobante: numeroComprobante,
+        estado_pago: estadoPago,
+        monto_pagado: formData.montoPagado,
+        saldo_pendiente: saldoPendiente,
+        historial_pagos: historialPagos,
+        created_by: user.nombre,
+        created_at: nowISO(),
       })
 
       // Update provider debt if provider is selected
       if (proveedorNombre !== "Sin proveedor") {
-        const proveedorQuery = query(collection(db, "proveedores"), where("nombre", "==", proveedorNombre))
-        const proveedorSnapshot = await getDocs(proveedorQuery)
+        const { data: proveedorData } = await insforge.database.from("proveedores").select().eq("nombre", proveedorNombre).limit(1)
 
-        if (!proveedorSnapshot.empty) {
-          const proveedorDoc = proveedorSnapshot.docs[0]
-          const proveedorData = proveedorDoc.data() as any
-          const nuevaDeuda = (proveedorData.deuda || 0) + saldoPendiente
+        if (proveedorData && proveedorData.length > 0) {
+          const proveedor = proveedorData[0] as Record<string, unknown>
+          const nuevaDeuda = (Number(proveedor.deuda) || 0) + saldoPendiente
 
-          await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-            deuda: nuevaDeuda,
-          })
+          await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
         }
       }
 
@@ -349,48 +371,41 @@ export default function GastosPage() {
 
     try {
       setSaving(true)
-      const db = getDb()
+      const insforge = getInsforge()
 
       const nuevoProveedor = formData.proveedor || "Sin proveedor"
       const proveedorAnterior = selectedGasto.proveedor
 
-      await updateDoc(doc(db, "gastos", selectedGasto.id), {
+      await insforge.database.from("gastos").update({
         nombre: formData.nombre,
         descripcion: formData.descripcion,
         categoria: formData.categoria,
-        fecha: Timestamp.fromDate(parseDateAsBogota(formData.fecha)),
+        fecha: parseDateAsBogota(formData.fecha).toISOString(),
         proveedor: nuevoProveedor,
-        proveedorId: formData.proveedorId ? formData.proveedorId : null,
-      })
+        proveedor_id: formData.proveedorId ? formData.proveedorId : null,
+        updated_at: nowISO(),
+      }).eq("id", selectedGasto.id)
 
       if (proveedorAnterior !== nuevoProveedor) {
         if (proveedorAnterior !== "Sin proveedor") {
-          const proveedorAnteriorQuery = query(collection(db, "proveedores"), where("nombre", "==", proveedorAnterior))
-          const proveedorAnteriorSnapshot = await getDocs(proveedorAnteriorQuery)
+          const { data: proveedorAnteriorData } = await insforge.database.from("proveedores").select().eq("nombre", proveedorAnterior).limit(1)
 
-          if (!proveedorAnteriorSnapshot.empty) {
-            const proveedorDoc = proveedorAnteriorSnapshot.docs[0]
-            const proveedorData = proveedorDoc.data() as any
-            const nuevaDeuda = Math.max(0, (proveedorData.deuda || 0) - selectedGasto.saldoPendiente)
+          if (proveedorAnteriorData && proveedorAnteriorData.length > 0) {
+            const proveedor = proveedorAnteriorData[0] as Record<string, unknown>
+            const nuevaDeuda = Math.max(0, (Number(proveedor.deuda) || 0) - selectedGasto.saldoPendiente)
 
-            await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-              deuda: nuevaDeuda,
-            })
+            await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
           }
         }
 
         if (nuevoProveedor !== "Sin proveedor") {
-          const proveedorNuevoQuery = query(collection(db, "proveedores"), where("nombre", "==", nuevoProveedor))
-          const proveedorNuevoSnapshot = await getDocs(proveedorNuevoQuery)
+          const { data: proveedorNuevoData } = await insforge.database.from("proveedores").select().eq("nombre", nuevoProveedor).limit(1)
 
-          if (!proveedorNuevoSnapshot.empty) {
-            const proveedorDoc = proveedorNuevoSnapshot.docs[0]
-            const proveedorData = proveedorDoc.data() as any
-            const nuevaDeuda = (proveedorData.deuda || 0) + selectedGasto.saldoPendiente
+          if (proveedorNuevoData && proveedorNuevoData.length > 0) {
+            const proveedor = proveedorNuevoData[0] as Record<string, unknown>
+            const nuevaDeuda = (Number(proveedor.deuda) || 0) + selectedGasto.saldoPendiente
 
-            await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-              deuda: nuevaDeuda,
-            })
+            await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
           }
         }
       }
@@ -421,24 +436,20 @@ export default function GastosPage() {
 
     try {
       setSaving(true)
-      const db = getDb()
+      const insforge = getInsforge()
 
       if (gastoToDelete.proveedor && gastoToDelete.proveedor !== "Sin proveedor") {
-        const proveedorQuery = query(collection(db, "proveedores"), where("nombre", "==", gastoToDelete.proveedor))
-        const proveedorSnapshot = await getDocs(proveedorQuery)
+        const { data: proveedorData } = await insforge.database.from("proveedores").select().eq("nombre", gastoToDelete.proveedor).limit(1)
 
-        if (!proveedorSnapshot.empty) {
-          const proveedorDoc = proveedorSnapshot.docs[0]
-          const proveedorData = proveedorDoc.data() as any
-          const nuevaDeuda = Math.max(0, (proveedorData.deuda || 0) - gastoToDelete.saldoPendiente)
+        if (proveedorData && proveedorData.length > 0) {
+          const proveedor = proveedorData[0] as Record<string, unknown>
+          const nuevaDeuda = Math.max(0, (Number(proveedor.deuda) || 0) - gastoToDelete.saldoPendiente)
 
-          await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-            deuda: nuevaDeuda,
-          })
+          await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
         }
       }
 
-      await deleteDoc(doc(db, "gastos", gastoToDelete.id))
+      await insforge.database.from("gastos").delete().eq("id", gastoToDelete.id)
 
       toast({ title: "Éxito", description: "Gasto eliminado correctamente" })
       setIsDeleteOpen(false)
@@ -455,7 +466,7 @@ export default function GastosPage() {
     }
   }
 
-  const handleAbono = async () => {
+  const handleAbono = () => {
     if (
       !selectedGasto ||
       !user ||
@@ -469,10 +480,42 @@ export default function GastosPage() {
       })
       return
     }
+    setShowAbonoConfirm(true)
+  }
 
+  const confirmAbono = async () => {
+    if (!selectedGasto || !user) return
+    
     try {
       setSaving(true)
-      const db = getDb()
+      const insforge = getInsforge()
+
+      // Upload receipt if provided
+      let comprobanteUrl = ""
+      let comprobanteNombre = ""
+
+      if (abonoData.comprobante) {
+        try {
+          const { uploadToStorage } = await import("@/lib/insforge")
+          comprobanteUrl = await uploadToStorage(
+            abonoData.comprobante,
+            "comprobantes-pago",
+            `gastos/${selectedGasto.id}`
+          )
+          comprobanteNombre = abonoData.comprobante.name
+          toast({
+            title: "Comprobante subido",
+            description: "El comprobante de pago se subió correctamente",
+          })
+        } catch (uploadError) {
+          console.error("Error uploading receipt:", uploadError)
+          toast({
+            title: "Advertencia",
+            description: "El abono se registrará pero el comprobante no se pudo subir",
+            variant: "destructive",
+          })
+        }
+      }
 
       const nuevoMontoPagado = selectedGasto.montoPagado + abonoData.monto
       const nuevoSaldoPendiente = selectedGasto.valor - nuevoMontoPagado
@@ -482,39 +525,69 @@ export default function GastosPage() {
       else if (nuevoMontoPagado >= selectedGasto.valor) nuevoEstadoPago = "Pagado"
       else nuevoEstadoPago = "Parcial"
 
-      await updateDoc(doc(db, "gastos", selectedGasto.id), {
-        estadoPago: nuevoEstadoPago,
-        montoPagado: nuevoMontoPagado,
-        saldoPendiente: nuevoSaldoPendiente,
-        historialPagos: [
-          ...(selectedGasto.historialPagos || []),
-          {
-            fecha: Timestamp.fromDate(getBogotaDate()),
-            monto: abonoData.monto,
-            usuario: user.nombre,
-            nota: abonoData.nota,
-          },
-        ],
-      })
+      const nuevoHistorial = [
+        ...(selectedGasto.historialPagos || []),
+        {
+          fecha: getBogotaDate().toISOString(),
+          monto: abonoData.monto,
+          usuario: user.nombre,
+          nota: abonoData.nota,
+          comprobanteUrl: comprobanteUrl || undefined,
+        },
+      ]
 
-      if (selectedGasto.proveedor !== "Sin proveedor") {
-        const proveedorQuery = query(collection(db, "proveedores"), where("nombre", "==", selectedGasto.proveedor))
-        const proveedorSnapshot = await getDocs(proveedorQuery)
+      // Create receipt record
+      const nuevoComprobante: ComprobantePago = {
+        id: generateId(),
+        url: comprobanteUrl,
+        nombreArchivo: comprobanteNombre,
+        fechaSubida: nowISO(),
+        monto: abonoData.monto,
+        usuario: user.nombre,
+        nota: abonoData.nota,
+      }
 
-        if (!proveedorSnapshot.empty) {
-          const proveedorDoc = proveedorSnapshot.docs[0]
-          const proveedorData = proveedorDoc.data() as any
-          const nuevaDeuda = (proveedorData.deuda || 0) - abonoData.monto
+      const comprobantesActualizados = [
+        ...(selectedGasto.comprobantesPago || []),
+        ...(comprobanteUrl ? [nuevoComprobante] : []),
+      ]
 
-          await updateDoc(doc(db, "proveedores", proveedorDoc.id), {
-            deuda: nuevaDeuda,
-          })
+      await insforge.database.from("gastos").update({
+        estado_pago: nuevoEstadoPago,
+        monto_pagado: nuevoMontoPagado,
+        saldo_pendiente: nuevoSaldoPendiente,
+        historial_pagos: nuevoHistorial,
+        comprobantes_pago: comprobantesActualizados,
+        updated_at: nowISO(),
+      }).eq("id", selectedGasto.id)
+
+      // Update supplier debt
+      if (selectedGasto.proveedor && selectedGasto.proveedor !== "Sin proveedor") {
+        const { data: proveedorData } = await insforge.database.from("proveedores").select().eq("nombre", selectedGasto.proveedor).limit(1)
+
+        if (proveedorData && proveedorData.length > 0) {
+          const proveedor = proveedorData[0] as Record<string, unknown>
+          const nuevaDeuda = Math.max(0, (Number(proveedor.deuda) || 0) - abonoData.monto)
+
+          await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
+        }
+      }
+
+      // If this is a purchase-related expense, also update the compra status if fully paid
+      if (selectedGasto.esCompra && selectedGasto.compraId && nuevoEstadoPago === "Pagado") {
+        const { data: compraData } = await insforge.database.from("compras").select("estado").eq("id", selectedGasto.compraId).limit(1)
+        if (compraData && compraData.length > 0 && (compraData[0] as Record<string, unknown>).estado !== "Cancelada") {
+          await insforge.database.from("compras").update({
+            estado: "Recibida",
+            updated_at: nowISO(),
+          }).eq("id", selectedGasto.compraId)
         }
       }
 
       toast({ title: "Éxito", description: "Abono registrado correctamente" })
+      setShowAbonoConfirm(false)
       setIsAbonoOpen(false)
-      setAbonoData({ monto: 0, nota: "" })
+      setAbonoData({ monto: 0, nota: "", comprobante: null })
       resetForm()
     } catch (error) {
       console.error("Error creating abono:", error)
@@ -610,7 +683,7 @@ export default function GastosPage() {
   return (
     <ProtectedRoute>
       <div className="flex-1 flex flex-col">
-        <PageHeader title="Gastos" description="Gestiona y controla los gastos de tu negocio" />
+        <PageHeader title="Gastos" description="Gestiona y controla los gastos o deudas de tu negocio" />
 
         <div className="flex-1 overflow-auto px-6 py-6">
           <div className="space-y-6">
@@ -851,6 +924,7 @@ export default function GastosPage() {
                             <TableHead className="text-right font-semibold">Pagado</TableHead>
                             <TableHead className="text-right font-semibold">Pendiente</TableHead>
                             <TableHead className="font-semibold">Estado</TableHead>
+                            <TableHead className="font-semibold">Tipo</TableHead>
                             <TableHead className="text-right font-semibold">Acciones</TableHead>
                           </TableRow>
                         </TableHeader>
@@ -894,6 +968,19 @@ export default function GastosPage() {
                                 <span className="font-semibold text-destructive">{formatCurrency(gasto.saldoPendiente)}</span>
                               </TableCell>
                               <TableCell>{getEstadoBadge(gasto.estadoPago)}</TableCell>
+                              <TableCell>
+                                {gasto.esCompra ? (
+                                  <Badge className="bg-blue-600 hover:bg-blue-700 gap-1">
+                                    <ShoppingBag className="h-3 w-3" />
+                                    Pedido
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="secondary" className="gap-1">
+                                    <Receipt className="h-3 w-3" />
+                                    Gasto
+                                  </Badge>
+                                )}
+                              </TableCell>
                               <TableCell>
                                 <div className="flex items-center justify-end gap-2">
                                   <Button variant="ghost" size="icon" onClick={() => openViewDialog(gasto)} title="Ver detalles">
@@ -1268,6 +1355,28 @@ export default function GastosPage() {
                   </div>
                 </div>
 
+                {selectedGasto.esCompra && selectedGasto.numeroCompra && (
+                  <div className="border rounded-lg p-4 bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800">
+                    <div className="flex items-center gap-2 mb-2">
+                      <ShoppingBag className="h-4 w-4 text-blue-600" />
+                      <Label className="text-blue-900 dark:text-blue-200 font-semibold">Información del Pedido</Label>
+                    </div>
+                    <div className="grid grid-cols-2 gap-4 text-sm">
+                      <div>
+                        <p className="text-muted-foreground">Número de Compra</p>
+                        <p className="font-mono font-semibold text-blue-600">{selectedGasto.numeroCompra}</p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground">Tipo</p>
+                        <Badge className="bg-blue-600 hover:bg-blue-700">
+                          <ShoppingBag className="h-3 w-3 mr-1" />
+                          Pedido a Proveedor
+                        </Badge>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="border-t pt-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
@@ -1308,8 +1417,62 @@ export default function GastosPage() {
                               {pago.nota && (
                                 <p className="text-xs italic mt-2 bg-background/50 p-2 rounded">{pago.nota}</p>
                               )}
+                              {pago.comprobanteUrl && (
+                                <div className="mt-2">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => window.open(pago.comprobanteUrl, "_blank")}
+                                    className="text-xs"
+                                  >
+                                    <FileCheck className="h-3 w-3 mr-1" />
+                                    Ver comprobante
+                                  </Button>
+                                </div>
+                              )}
                             </div>
                           </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Comprobantes de Pago */}
+                {selectedGasto.comprobantesPago && selectedGasto.comprobantesPago.length > 0 && (
+                  <div className="border-t pt-4">
+                    <div className="flex items-center gap-2 mb-3">
+                      <FileCheck className="h-4 w-4 text-blue-600" />
+                      <Label className="text-muted-foreground">Comprobantes de Pago ({selectedGasto.comprobantesPago.length})</Label>
+                    </div>
+                    <div className="space-y-2 max-h-64 overflow-y-auto">
+                      {selectedGasto.comprobantesPago.map((comprobante) => (
+                        <div
+                          key={comprobante.id}
+                          className="flex items-center gap-3 p-3 rounded-lg bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800"
+                        >
+                          <FileCheck className="h-5 w-5 text-blue-600 flex-shrink-0" />
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium text-blue-900 dark:text-blue-200 truncate">
+                              {comprobante.nombreArchivo}
+                            </p>
+                            <div className="flex gap-3 text-xs text-blue-700 dark:text-blue-400">
+                              <span>{formatCurrency(comprobante.monto)}</span>
+                              <span>•</span>
+                              <span>{new Date(comprobante.fechaSubida).toLocaleDateString("es-CO")}</span>
+                              <span>•</span>
+                              <span>{comprobante.usuario}</span>
+                            </div>
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => window.open(comprobante.url, "_blank")}
+                            className="flex-shrink-0"
+                          >
+                            <Eye className="h-3 w-3 mr-1" />
+                            Ver
+                          </Button>
                         </div>
                       ))}
                     </div>
@@ -1381,11 +1544,83 @@ export default function GastosPage() {
                     rows={3}
                   />
                 </div>
+
+                {/* Comprobante de pago */}
+                <div className="space-y-2">
+                  <Label>Comprobante de Pago (opcional)</Label>
+                  <div className="space-y-2">
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="flex-1"
+                      >
+                        <Upload className="h-4 w-4 mr-2" />
+                        {abonoData.comprobante ? "Cambiar archivo" : "Subir comprobante"}
+                      </Button>
+                      {abonoData.comprobante && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => {
+                            setAbonoData({ ...abonoData, comprobante: null })
+                            if (fileInputRef.current) fileInputRef.current.value = ""
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4 text-red-600" />
+                        </Button>
+                      )}
+                    </div>
+                    
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) {
+                          // Validate file size (max 5MB)
+                          if (file.size > 5 * 1024 * 1024) {
+                            toast({
+                              title: "Error",
+                              description: "El archivo no debe superar los 5MB",
+                              variant: "destructive",
+                            })
+                            e.target.value = ""
+                            return
+                          }
+                          setAbonoData({ ...abonoData, comprobante: file })
+                        }
+                      }}
+                      className="hidden"
+                    />
+
+                    {abonoData.comprobante && (
+                      <div className="flex items-center gap-2 p-3 rounded-md bg-green-50 dark:bg-green-950/20 border border-green-200 dark:border-green-800">
+                        <FileCheck className="h-5 w-5 text-green-600" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-green-900 dark:text-green-200 truncate">
+                            {abonoData.comprobante.name}
+                          </p>
+                          <p className="text-xs text-green-700 dark:text-green-400">
+                            {(abonoData.comprobante.size / 1024).toFixed(1)} KB
+                          </p>
+                        </div>
+                        <CheckCircle2 className="h-5 w-5 text-green-600" />
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Formatos aceptados: Imágenes (JPG, PNG) o PDF. Máximo 5MB
+                  </p>
+                </div>
               </div>
             )}
 
             <DialogFooter>
-              <Button variant="outline" onClick={() => { setIsAbonoOpen(false); setAbonoData({ monto: 0, nota: "" }) }}>
+              <Button variant="outline" onClick={() => { setIsAbonoOpen(false); setAbonoData({ monto: 0, nota: "", comprobante: null }); if (fileInputRef.current) fileInputRef.current.value = "" }}>
                 Cancelar
               </Button>
               <Button onClick={handleAbono} disabled={saving}>
@@ -1395,6 +1630,75 @@ export default function GastosPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* AlertDialog - Confirmar Abono */}
+        <AlertDialog open={showAbonoConfirm} onOpenChange={setShowAbonoConfirm}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <DollarSign className="h-5 w-5 text-green-600" />
+                ¿Confirmar Abono?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {selectedGasto && (
+                  <div className="space-y-3 mt-3">
+                    <p>Estás por registrar un abono al gasto <span className="font-semibold text-slate-900">{selectedGasto.nombre}</span></p>
+                    <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Monto del abono:</span>
+                        <span className="font-bold text-green-600">{formatCurrency(abonoData.monto)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Saldo pendiente:</span>
+                        <span className="font-semibold">{formatCurrency(selectedGasto.saldoPendiente)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Nuevo saldo:</span>
+                        <span className="font-bold text-blue-600">{formatCurrency(selectedGasto.saldoPendiente - abonoData.monto)}</span>
+                      </div>
+                      {abonoData.comprobante && (
+                        <div className="flex justify-between items-center pt-2 border-t">
+                          <span className="text-slate-600 dark:text-slate-400">Comprobante:</span>
+                          <span className="text-xs text-green-600 flex items-center gap-1">
+                            <FileCheck className="h-3 w-3" />
+                            {abonoData.comprobante.name}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    {abonoData.nota && (
+                      <div className="bg-blue-50 dark:bg-blue-950/20 p-2 rounded border border-blue-200 dark:border-blue-800">
+                        <p className="text-xs text-blue-700 dark:text-blue-400">
+                          <span className="font-semibold">Nota:</span> {abonoData.nota}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={confirmAbono}
+                disabled={saving}
+                className="bg-green-600 hover:bg-green-700"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Procesando...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Abono
+                  </>
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* Delete Confirmation */}
         <Dialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>

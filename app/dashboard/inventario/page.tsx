@@ -4,10 +4,11 @@ import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ProtectedRoute } from "@/components/protected-route"
 
+import { useRealtimeData } from "@/hooks/use-realtime-data"
+
 import React, { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
-import { collection, addDoc, updateDoc, deleteDoc, doc, getDocs, onSnapshot, Timestamp, getDoc } from "firebase/firestore"
-import { db, getDb } from "@/lib/firebase"
+import { getInsforge, uploadToStorage, deleteFromStorage } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -93,31 +94,36 @@ interface Producto {
   codigo: string
   nombre: string
   descripcion: string
-  categoriaId: string
+  categoria_id: string
   categoria: string
-  proveedorId: string
+  proveedor_id: string
   proveedor: string
   stock: number
-  precioCompra: number
-  precioVenta: number
+  precio_compra: number
+  precio_venta: number
   porcentaje: number
   estado: "disponible" | "bajo" | "agotado"
   imagen: string
-  createdAt: any
+  created_at: any
 }
 
 interface Categoria {
   id: string
-  codigo: string
   nombre: string
+  descripcion: string
+  color: string
   productosCount?: number
 }
 
 interface Proveedor {
   id: string
-  codigo: string
   nombre: string
   empresa: string
+  nit: string
+  telefono: string
+  email: string
+  direccion: string
+  contacto: string
 }
 
 interface StockConfig {
@@ -191,6 +197,15 @@ export default function InventarioPage() {
   const [imageModalOpen, setImageModalOpen] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState<Producto | null>(null)
   const [images, setImages] = useState<string[]>([])
+  const [imageUrl, setImageUrl] = useState<string>("")
+  const [originalImageUrl, setOriginalImageUrl] = useState<string>("")
+  const [uploadingImage, setUploadingImage] = useState(false)
+  
+  // Confirmation dialogs
+  const [showProductCreateConfirm, setShowProductCreateConfirm] = useState(false)
+  const [showProductEditConfirm, setShowProductEditConfirm] = useState(false)
+  const [showCatCreateConfirm, setShowCatCreateConfirm] = useState(false)
+  const [showCatEditConfirm, setShowCatEditConfirm] = useState(false)
 
   // Form fields
   const [formCodigo, setFormCodigo] = useState("")
@@ -203,62 +218,113 @@ export default function InventarioPage() {
   const [formPrecioVenta, setFormPrecioVenta] = useState("")
   const [formPorcentaje, setFormPorcentaje] = useState("")
 
-  // Load stock configuration
-  useEffect(() => {
-    if (!db) return
-    const loadStockConfig = async () => {
-      try {
-        const docRef = doc(getDb(), "configuracion", "inventario")
-        const docSnap = await getDoc(docRef)
-        if (docSnap.exists()) {
-          setStockConfig(docSnap.data() as StockConfig)
-        }
-      } catch (error) {
-        console.error("Error loading stock config:", error)
+  const loadData = useCallback(async () => {
+    try {
+      const insforge = getInsforge()
+
+      const [{ data: productosData }, { data: categoriasData }, { data: proveedoresData }, { data: configData }] =
+        await Promise.all([
+          insforge.database.from("productos").select(),
+          insforge.database.from("categorias").select(),
+          insforge.database.from("proveedores").select(),
+          insforge.database.from("configuracion").select(),
+        ])
+
+      // Load stock config from configuracion table
+      let loadedStockBajo = 10
+      let loadedStockMedio = 50
+      if (configData && configData.length > 0) {
+        const config = configData[0] as any
+        loadedStockBajo = config.stock_bajo ?? config.stockBajo ?? 10
+        loadedStockMedio = config.stock_medio ?? config.stockMedio ?? 50
       }
+      setStockConfig({ stockBajo: loadedStockBajo, stockMedio: loadedStockMedio })
+
+      // Build lookup maps
+      const catMap = new Map((categoriasData || []).map((c: any) => [c.id, c.nombre || ""]))
+      const provMap = new Map((proveedoresData || []).map((p: any) => [p.id, p.empresa || p.nombre || ""]))
+
+      // Map productos with derived fields using loaded config
+      const mappedProductos: Producto[] = (productosData || []).map((p: any) => {
+        const stock = Number(p.stock || 0)
+        const precioCompra = Number(p.precio_compra || 0)
+        const precioVenta = Number(p.precio_venta || 0)
+        // Compute percentage dynamically
+        const porcentaje = precioCompra > 0 ? Math.round(((precioVenta - precioCompra) / precioCompra) * 100) : 0
+        // Compute estado dynamically based on loaded config
+        const estado = stock === 0 ? "agotado" : stock <= loadedStockBajo ? "bajo" : "disponible"
+        // Get image URL - prefer imagen field, fallback to first image from storage
+        const imagen = (p.imagen as string) || ""
+
+        return {
+          id: p.id,
+          codigo: p.codigo || "",
+          nombre: p.nombre || "",
+          descripcion: p.descripcion || "",
+          categoria_id: p.categoria_id || "",
+          categoria: catMap.get(p.categoria_id) || "",
+          proveedor_id: p.proveedor_id || "",
+          proveedor: provMap.get(p.proveedor_id) || "",
+          stock,
+          precio_compra: precioCompra,
+          precio_venta: precioVenta,
+          porcentaje,
+          estado,
+          imagen,
+          created_at: p.created_at,
+        }
+      })
+
+      // Map categorias
+      const mappedCategorias: Categoria[] = (categoriasData || []).map((c: any) => ({
+        id: c.id,
+        nombre: c.nombre || "",
+        descripcion: c.descripcion || "",
+        color: c.color || "blue",
+      }))
+
+      // Count products per category
+      const catCount = new Map<string, number>()
+      mappedProductos.forEach((p) => {
+        const cid = p.categoria_id
+        catCount.set(cid, (catCount.get(cid) || 0) + 1)
+      })
+      mappedCategorias.forEach((c) => {
+        c.productosCount = catCount.get(c.id) || 0
+      })
+
+      // Map proveedores
+      const mappedProveedores: Proveedor[] = (proveedoresData || []).map((p: any) => ({
+        id: p.id,
+        nombre: p.nombre || "",
+        empresa: p.empresa || "",
+        nit: p.nit || "",
+        telefono: p.telefono || "",
+        email: p.email || "",
+        direccion: p.direccion || "",
+        contacto: p.contacto || "",
+      }))
+
+      return { productos: mappedProductos, categorias: mappedCategorias, proveedores: mappedProveedores }
+    } catch (error) {
+      console.error("Error loading data:", error)
+      return { productos: [], categorias: [], proveedores: [] }
     }
-    loadStockConfig()
   }, [])
 
-  // Load productos from Firestore
-  useEffect(() => {
-    if (!db) return
-    const unsubscribe = onSnapshot(collection(db, "productos"), (snapshot) => {
-      const productosData = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as Producto[]
-      setProductos(productosData)
-      setLoading(false)
-    })
-    return () => unsubscribe()
-  }, [])
+  const { data: realtimeData, loading: rtLoading, refetch } = useRealtimeData(loadData, ["productos", "categorias", "proveedores", "configuracion"])
 
-  // Load categorias from Firestore
   useEffect(() => {
-    if (!db) return
-    const unsubscribe = onSnapshot(collection(db, "categorias"), (snapshot) => {
-      const categoriasData = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as Categoria[]
-      setCategorias(categoriasData)
-    })
-    return () => unsubscribe()
-  }, [])
+    if (realtimeData) {
+      setProductos(realtimeData.productos)
+      setCategorias(realtimeData.categorias)
+      setProveedores(realtimeData.proveedores)
+    }
+  }, [realtimeData])
 
-  // Load proveedores from Firestore
   useEffect(() => {
-    if (!db) return
-    const unsubscribe = onSnapshot(collection(db, "proveedores"), (snapshot) => {
-      const proveedoresData = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as Proveedor[]
-      setProveedores(proveedoresData)
-    })
-    return () => unsubscribe()
-  }, [])
+    setLoading(rtLoading)
+  }, [rtLoading])
 
   const getEstadoBadge = (estado: string, stock: number) => {
     if (estado === "agotado" || stock === 0) {
@@ -282,25 +348,25 @@ export default function InventarioPage() {
     )
   }
 
-  const totalValue = productos.reduce((sum, p) => sum + p.precioVenta * p.stock, 0)
+  const totalValue = productos.reduce((sum, p) => sum + (p.precio_venta || 0) * p.stock, 0)
   const disponibles = productos.filter((p) => p.stock > stockConfig.stockBajo).length
   const stockBajo = productos.filter((p) => p.stock > 0 && p.stock <= stockConfig.stockBajo).length
   const agotados = productos.filter((p) => p.stock === 0).length
 
   // New calculations for profit
-  const totalCostValue = productos.reduce((sum, p) => sum + p.precioCompra * p.stock, 0)
-  const totalSaleValue = productos.reduce((sum, p) => sum + p.precioVenta * p.stock, 0)
+  const totalCostValue = productos.reduce((sum, p) => sum + (p.precio_compra || 0) * p.stock, 0)
+  const totalSaleValue = productos.reduce((sum, p) => sum + (p.precio_venta || 0) * p.stock, 0)
   const totalProfit = totalSaleValue - totalCostValue
   const profitPercentage = totalCostValue > 0 ? ((totalProfit / totalCostValue) * 100) : 0
 
   const filteredProducts = productos.filter((p) => {
     const matchesSearch =
-      p.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.codigo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.categoria.toLowerCase().includes(searchTerm.toLowerCase())
+      (p.nombre || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (p.codigo || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (p.categoria || "").toLowerCase().includes(searchTerm.toLowerCase())
 
-    const matchesCategoria = filterCategoria === "all" || p.categoriaId === filterCategoria
-    const matchesProveedor = filterProveedor === "all" || p.proveedorId === filterProveedor
+    const matchesCategoria = filterCategoria === "all" || p.categoria_id === filterCategoria
+    const matchesProveedor = filterProveedor === "all" || p.proveedor_id === filterProveedor
     const matchesEstado = filterEstado === "all" || p.estado === filterEstado
 
     return matchesSearch && matchesCategoria && matchesProveedor && matchesEstado
@@ -317,22 +383,78 @@ export default function InventarioPage() {
     setCurrentPage(1)
   }, [searchTerm, filterCategoria, filterProveedor, filterEstado])
 
-  const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  // Helper to extract storage path from full URL for deletion
+  const getStoragePath = (url: string): string => {
+    if (!url) return ""
+    // URL format: https://.../objects/productos/filename.png
+    const match = url.match(/\/objects\/(.+)$/)
+    return match ? decodeURIComponent(match[1]) : ""
+  }
+
+  // Helper to delete old image from storage bucket
+  const deleteOldImage = async (oldUrl: string, newUrl: string) => {
+    if (!oldUrl || oldUrl === newUrl) return
+    // Only delete if the old URL is from our bucket (not a placeholder)
+    if (oldUrl.startsWith("http") && oldUrl.includes("inventario-fotos")) {
+      try {
+        const path = getStoragePath(oldUrl)
+        if (path) {
+          await deleteFromStorage("inventario-fotos", path)
+          console.log("[Storage] Deleted old image:", path)
+        }
+      } catch (error) {
+        console.error("[Storage] Failed to delete old image:", error)
+        // Don't throw - just log and continue
+      }
+    }
+  }
+
+  const handleImageUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (files) {
-      Array.from(files).forEach((file) => {
-        const reader = new FileReader()
-        reader.onloadend = () => {
-          setImages((prev) => [...prev, reader.result as string])
+      setUploadingImage(true)
+      try {
+        const oldUrl = imageUrl // Capture current image URL before replacing
+        const urls: string[] = []
+        for (const file of Array.from(files)) {
+          const url = await uploadToStorage(file, "inventario-fotos", "productos")
+          urls.push(url)
         }
-        reader.readAsDataURL(file)
-      })
+        // Replace images array with newly uploaded URLs (single image per product)
+        setImages(urls)
+        setImageUrl(urls[0] || "")
+        // Delete old image from bucket if replacing
+        if (oldUrl && urls.length > 0) {
+          await deleteOldImage(oldUrl, urls[0])
+        }
+      } catch (error) {
+        console.error("Error uploading image:", error)
+        toast({
+          title: "Error al subir imagen",
+          description: "No se pudo subir la imagen al bucket de InsForge.",
+          variant: "destructive",
+        })
+      } finally {
+        setUploadingImage(false)
+      }
     }
-  }, [])
+  }, [imageUrl, toast])
 
-  const removeImage = useCallback((index: number) => {
-    setImages((prev) => prev.filter((_, i) => i !== index))
-  }, [])
+  const removeImage = useCallback(async (index: number) => {
+    const oldUrl = index === 0 ? imageUrl : images[index] || ""
+    setImages((prev) => {
+      const newImages = prev.filter((_, i) => i !== index)
+      // If removing the first/main image, clear imageUrl too
+      if (index === 0) {
+        setImageUrl(newImages[0] || "")
+      }
+      return newImages
+    })
+    // Delete from storage bucket
+    if (oldUrl) {
+      await deleteOldImage(oldUrl, "")
+    }
+  }, [imageUrl, images])
 
   const resetProductForm = useCallback(() => {
     setFormCodigo("")
@@ -345,6 +467,8 @@ export default function InventarioPage() {
     setFormPrecioVenta("")
     setFormPorcentaje("")
     setImages([])
+    setImageUrl("")
+    setOriginalImageUrl("")
   }, [])
 
   const handlePorcentajeChange = useCallback((porcentaje: string) => {
@@ -367,7 +491,7 @@ export default function InventarioPage() {
     }
   }, [formPorcentaje])
 
-  const handleAddProduct = useCallback(async (e: React.FormEvent) => {
+  const handleAddProduct = (e: React.FormEvent) => {
     e.preventDefault()
 
     if (!formCodigo || !formNombre || !formCategoriaId) {
@@ -379,45 +503,40 @@ export default function InventarioPage() {
       return
     }
 
-    if (!db) {
-      toast({
-        title: "Error",
-        description: "Error de conexión con la base de datos",
-        variant: "destructive"
-      })
-      return
-    }
+    setShowProductCreateConfirm(true)
+  }
 
+  const confirmAddProduct = useCallback(async () => {
     try {
       const stock = Number.parseInt(formStock) || 0
       const categoria = categorias.find(c => c.id === formCategoriaId)
       const proveedor = proveedores.find(p => p.id === formProveedorId)
 
-      await addDoc(collection(db, "productos"), {
+      const insforge = getInsforge()
+      const payload: Record<string, unknown> = {
         codigo: formCodigo,
         nombre: formNombre,
         descripcion: formDescripcion,
-        categoriaId: formCategoriaId,
         categoria: categoria?.nombre || "",
-        proveedorId: formProveedorId || "sin-proveedor",
-        proveedor: proveedor?.empresa || "Sin proveedor",
+        proveedor: proveedor?.empresa || "",
         stock: stock,
-        precioCompra: Number.parseFloat(formPrecioCompra) || 0,
-        precioVenta: Number.parseFloat(formPrecioVenta) || 0,
-        porcentaje: Number.parseFloat(formPorcentaje) || 0,
-        estado: stock === 0 ? "agotado" : stock < stockConfig.stockBajo ? "bajo" : "disponible",
-        imagen: images[0] || "",
-        createdAt: Timestamp.now(),
-        createdBy: user?.id
-      })
+        precio_compra: Number.parseFloat(formPrecioCompra) || 0,
+        precio_venta: Number.parseFloat(formPrecioVenta) || 0,
+        imagen: imageUrl || images[0] || "",
+      }
+      // Only include foreign keys if they have a real value
+      if (formCategoriaId !== "default") payload.categoria_id = formCategoriaId
+      if (formProveedorId !== "default") payload.proveedor_id = formProveedorId
 
-      // Update category product count
-      if (formCategoriaId && categoria) {
-        const catRef = doc(getDb(), "categorias", formCategoriaId)
-        const currentCount = categoria.productosCount || 0
-        await updateDoc(catRef, {
-          productosCount: currentCount + 1
-        })
+      console.log("[Inventario] Insert payload:", JSON.stringify(payload, null, 2))
+
+      const { data: insertedData, error } = await insforge.database.from("productos").insert(payload).select()
+
+      console.log("[Inventario] Insert response - data:", insertedData, "error:", error)
+
+      if (error) {
+        console.error("[Inventario] Insert error:", JSON.stringify(error, null, 2))
+        throw error
       }
 
       toast({
@@ -425,8 +544,10 @@ export default function InventarioPage() {
         description: "Producto agregado correctamente"
       })
 
+      setShowProductCreateConfirm(false)
       setAddDialogOpen(false)
       resetProductForm()
+      refetch()
     } catch (error) {
       console.error("Error adding product:", error)
       toast({
@@ -435,9 +556,9 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, images, categorias, proveedores, stockConfig, user, toast, resetProductForm])
+  }, [formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, images, categorias, proveedores, toast, resetProductForm])
 
-  const handleEditProduct = useCallback(async (e: React.FormEvent) => {
+  const handleEditProduct = (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedProduct) return
 
@@ -450,70 +571,46 @@ export default function InventarioPage() {
       return
     }
 
-    if (!db) {
-      toast({
-        title: "Error",
-        description: "Error de conexión con la base de datos",
-        variant: "destructive"
-      })
-      return
-    }
+    setShowProductEditConfirm(true)
+  }
 
+  const confirmEditProduct = useCallback(async () => {
     try {
+      if (!selectedProduct) return
+
       const stock = Number.parseInt(formStock) || 0
       const categoria = categorias.find(c => c.id === formCategoriaId)
       const proveedor = proveedores.find(p => p.id === formProveedorId)
-      const oldCategoriaId = selectedProduct.categoriaId
 
-      await updateDoc(doc(getDb(), "productos", selectedProduct.id), {
+      const insforge = getInsforge()
+      const payload: Record<string, unknown> = {
         codigo: formCodigo,
         nombre: formNombre,
         descripcion: formDescripcion,
-        categoriaId: formCategoriaId,
         categoria: categoria?.nombre || "",
-        proveedorId: formProveedorId || "sin-proveedor",
-        proveedor: proveedor?.empresa || "Sin proveedor",
+        proveedor: proveedor?.empresa || "",
         stock: stock,
-        precioCompra: Number.parseFloat(formPrecioCompra) || 0,
-        precioVenta: Number.parseFloat(formPrecioVenta) || 0,
-        porcentaje: Number.parseFloat(formPorcentaje) || 0,
-        estado: stock === 0 ? "agotado" : stock < stockConfig.stockBajo ? "bajo" : "disponible",
-        imagen: images[0] || "",
-        updatedAt: Timestamp.now(),
-        updatedBy: user?.id
-      })
-
-      // Update category counts if category changed
-      if (oldCategoriaId !== formCategoriaId) {
-        // Decrease old category count
-        if (oldCategoriaId) {
-          const oldCat = categorias.find(c => c.id === oldCategoriaId)
-          if (oldCat) {
-            const oldCatRef = doc(getDb(), "categorias", oldCategoriaId)
-            const oldCount = oldCat.productosCount || 0
-            await updateDoc(oldCatRef, {
-              productosCount: Math.max(0, oldCount - 1)
-            })
-          }
-        }
-        // Increase new category count
-        if (formCategoriaId && categoria) {
-          const newCatRef = doc(getDb(), "categorias", formCategoriaId)
-          const newCount = categoria.productosCount || 0
-          await updateDoc(newCatRef, {
-            productosCount: newCount + 1
-          })
-        }
+        precio_compra: Number.parseFloat(formPrecioCompra) || 0,
+        precio_venta: Number.parseFloat(formPrecioVenta) || 0,
+        imagen: imageUrl || images[0] || "",
+        updated_at: new Date().toISOString(),
+        updated_by: user?.id,
       }
+      if (formCategoriaId !== "default") payload.categoria_id = formCategoriaId
+      if (formProveedorId !== "default") payload.proveedor_id = formProveedorId
+
+      await insforge.database.from("productos").update(payload).eq("id", selectedProduct.id)
 
       toast({
         title: "Éxito",
         description: "Producto actualizado correctamente"
       })
 
+      setShowProductEditConfirm(false)
       setEditDialogOpen(false)
       setSelectedProduct(null)
       resetProductForm()
+      refetch()
     } catch (error) {
       console.error("Error updating product:", error)
       toast({
@@ -522,19 +619,26 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, images, categorias, proveedores, stockConfig, user, toast, resetProductForm])
+  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, images, imageUrl, categorias, proveedores, user, toast, resetProductForm])
 
   const openEditDialog = useCallback((producto: Producto) => {
     setSelectedProduct(producto)
     setFormCodigo(producto.codigo)
     setFormNombre(producto.nombre)
     setFormDescripcion(producto.descripcion)
-    setFormCategoriaId(producto.categoriaId)
-    setFormProveedorId(producto.proveedorId === "sin-proveedor" ? "" : producto.proveedorId)
+    setFormCategoriaId(producto.categoria_id || "default")
+    setFormProveedorId(producto.proveedor_id || "default")
     setFormStock(producto.stock.toString())
-    setFormPrecioCompra(producto.precioCompra.toString())
-    setFormPrecioVenta(producto.precioVenta.toString())
-    setImages(producto.imagen ? [producto.imagen] : [])
+    setFormPrecioCompra((producto.precio_compra || 0).toString())
+    setFormPrecioVenta((producto.precio_venta || 0).toString())
+    // Compute porcentaje from prices
+    const pct = producto.precio_compra > 0 ? Math.round(((producto.precio_venta - producto.precio_compra) / producto.precio_compra) * 100) : 0
+    setFormPorcentaje(pct.toString())
+    // Store original image URL for tracking changes
+    const img = producto.imagen || ""
+    setImageUrl(img)
+    setOriginalImageUrl(img)
+    setImages(img ? [img] : [])
     setEditDialogOpen(true)
   }, [])
 
@@ -551,29 +655,17 @@ export default function InventarioPage() {
   const handleDelete = useCallback(async () => {
     if (!selectedProduct) return
 
-    if (!db) {
-      toast({
-        title: "Error",
-        description: "Error de conexión con la base de datos",
-        variant: "destructive"
-      })
-      return
-    }
-
     try {
-      await deleteDoc(doc(getDb(), "productos", selectedProduct.id))
+      const insforge = getInsforge()
 
-      // Decrease category product count
-      if (selectedProduct.categoriaId) {
-        const categoria = categorias.find(c => c.id === selectedProduct.categoriaId)
-        if (categoria) {
-          const catRef = doc(getDb(), "categorias", selectedProduct.categoriaId)
-          const currentCount = categoria.productosCount || 0
-          await updateDoc(catRef, {
-            productosCount: Math.max(0, currentCount - 1)
-          })
-        }
+      // Delete product image from storage if it exists
+      if (selectedProduct.imagen) {
+        await deleteOldImage(selectedProduct.imagen, "")
       }
+
+      await insforge.database.from("productos").delete().eq("id", selectedProduct.id)
+
+      // productosCount se calcula dinámicamente al recargar
 
       toast({
         title: "Éxito",
@@ -581,6 +673,7 @@ export default function InventarioPage() {
       })
       setDeleteDialogOpen(false)
       setSelectedProduct(null)
+      refetch()
     } catch (error) {
       console.error("Error deleting product:", error)
       toast({
@@ -606,7 +699,7 @@ export default function InventarioPage() {
     setCatColor("blue")
   }, [])
 
-  const handleAddCategoria = useCallback(async (e: React.FormEvent) => {
+  const handleAddCategoria = (e: React.FormEvent) => {
     e.preventDefault()
 
     if (!catNombre) {
@@ -618,17 +711,16 @@ export default function InventarioPage() {
       return
     }
 
-    if (!db) return
+    setShowCatCreateConfirm(true)
+  }
 
+  const confirmAddCategoria = useCallback(async () => {
     try {
-      await addDoc(collection(db, "categorias"), {
+      const insforge = getInsforge()
+      await insforge.database.from("categorias").insert({
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
-        productosCount: 0,
-        estado: "activo",
-        createdAt: Timestamp.now(),
-        createdBy: user?.id
       })
 
       toast({
@@ -636,8 +728,10 @@ export default function InventarioPage() {
         description: "Categoría registrada correctamente"
       })
 
+      setShowCatCreateConfirm(false)
       setAddCategoriaOpen(false)
       resetCatForm()
+      refetch()
     } catch (error) {
       console.error("Error adding categoria:", error)
       toast({
@@ -646,9 +740,9 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [catNombre, catDescripcion, catColor, user, resetCatForm, toast])
+  }, [catNombre, catDescripcion, catColor, resetCatForm, refetch, toast])
 
-  const handleEditCategoria = useCallback(async (e: React.FormEvent) => {
+  const handleEditCategoria = (e: React.FormEvent) => {
     e.preventDefault()
 
     if (!selectedCategoria || !catNombre) {
@@ -660,25 +754,30 @@ export default function InventarioPage() {
       return
     }
 
-    if (!db) return
+    setShowCatEditConfirm(true)
+  }
 
+  const confirmEditCategoria = useCallback(async () => {
     try {
-      await updateDoc(doc(getDb(), "categorias", selectedCategoria.id), {
+      if (!selectedCategoria) return
+      
+      const insforge = getInsforge()
+      await insforge.database.from("categorias").update({
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
-        updatedAt: Timestamp.now(),
-        updatedBy: user?.id
-      })
+      }).eq("id", selectedCategoria.id)
 
       toast({
         title: "Éxito",
         description: "Categoría actualizada correctamente"
       })
 
+      setShowCatEditConfirm(false)
       setEditCategoriaOpen(false)
       setSelectedCategoria(null)
       resetCatForm()
+      refetch()
     } catch (error) {
       console.error("Error updating categoria:", error)
       toast({
@@ -687,13 +786,13 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [selectedCategoria, catNombre, catDescripcion, catColor, user, resetCatForm, toast])
+  }, [selectedCategoria, catNombre, catDescripcion, catColor, resetCatForm, refetch, toast])
 
   const openEditCategoria = useCallback((categoria: Categoria) => {
     setSelectedCategoria(categoria)
     setCatNombre(categoria.nombre)
-    setCatDescripcion("")
-    setCatColor("")
+    setCatDescripcion((categoria as any).descripcion || "")
+    setCatColor((categoria as any).color || "blue")
     setEditCategoriaOpen(true)
   }, [])
 
@@ -705,10 +804,9 @@ export default function InventarioPage() {
   const handleDeleteCategoria = useCallback(async () => {
     if (!selectedCategoria) return
 
-    if (!db) return
-
     try {
-      await deleteDoc(doc(getDb(), "categorias", selectedCategoria.id))
+      const insforge = getInsforge()
+      await insforge.database.from("categorias").delete().eq("id", selectedCategoria.id)
 
       toast({
         title: "Éxito",
@@ -717,6 +815,7 @@ export default function InventarioPage() {
 
       setDeleteCategoriaOpen(false)
       setSelectedCategoria(null)
+      refetch()
     } catch (error) {
       console.error("Error deleting categoria:", error)
       toast({
@@ -1028,8 +1127,8 @@ export default function InventarioPage() {
                             <span className="font-bold">{producto.stock} uds</span>
                           </div>
                           <div className="text-right">
-                            <p className="text-sm font-semibold text-emerald-600">{formatCurrency(producto.precioVenta)}</p>
-                            <p className="text-xs text-muted-foreground">Compra: {formatCurrency(producto.precioCompra)}</p>
+                            <p className="text-sm font-semibold text-emerald-600">{formatCurrency(producto.precio_venta)}</p>
+                            <p className="text-xs text-muted-foreground">Compra: {formatCurrency(producto.precio_compra)}</p>
                           </div>
                         </div>
                       </div>
@@ -1117,14 +1216,14 @@ export default function InventarioPage() {
                               <div className="space-y-1 text-right">
                                 <div className="flex items-center justify-end gap-2">
                                   <span className="text-xs text-muted-foreground">Compra:</span>
-                                  <span className="text-sm font-medium">{formatCurrency(producto.precioCompra)}</span>
+                                  <span className="text-sm font-medium">{formatCurrency(producto.precio_compra)}</span>
                                 </div>
                                 <div className="flex items-center justify-end gap-2">
                                   <span className="text-xs text-muted-foreground">Venta:</span>
-                                  <span className="text-sm font-semibold text-emerald-600">{formatCurrency(producto.precioVenta)}</span>
+                                  <span className="text-sm font-semibold text-emerald-600">{formatCurrency(producto.precio_venta)}</span>
                                 </div>
                                 <Badge variant="secondary" className="text-xs">
-                                  +{formatCurrency(producto.precioVenta - producto.precioCompra)} utilidad
+                                  +{formatCurrency(producto.precio_venta - producto.precio_compra)} utilidad
                                 </Badge>
                               </div>
                             </TableCell>
@@ -1653,27 +1752,27 @@ export default function InventarioPage() {
 
                         <div>
                           <Label className="text-sm font-semibold text-muted-foreground">Precio de Compra</Label>
-                          <p className="text-lg font-semibold mt-1">{formatCurrency(selectedProduct.precioCompra)}</p>
+                          <p className="text-lg font-semibold mt-1">{formatCurrency(selectedProduct.precio_compra)}</p>
                         </div>
 
                         <div>
                           <Label className="text-sm font-semibold text-muted-foreground">Precio de Venta</Label>
                           <p className="text-lg font-semibold text-emerald-600 mt-1">
-                            {formatCurrency(selectedProduct.precioVenta)}
+                            {formatCurrency(selectedProduct.precio_venta)}
                           </p>
                         </div>
 
                         <div>
                           <Label className="text-sm font-semibold text-muted-foreground">Utilidad por Unidad</Label>
                           <p className="text-lg font-semibold text-emerald-600 mt-1">
-                            {formatCurrency(selectedProduct.precioVenta - selectedProduct.precioCompra)}
+                            {formatCurrency(selectedProduct.precio_venta - selectedProduct.precio_compra)}
                           </p>
                         </div>
 
                         <div>
                           <Label className="text-sm font-semibold text-muted-foreground">Utilidad Total</Label>
                           <p className="text-xl font-bold text-emerald-600 mt-1">
-                            {formatCurrency((selectedProduct.precioVenta - selectedProduct.precioCompra) * selectedProduct.stock)}
+                            {formatCurrency((selectedProduct.precio_venta - selectedProduct.precio_compra) * selectedProduct.stock)}
                           </p>
                         </div>
 
@@ -1695,20 +1794,20 @@ export default function InventarioPage() {
                         <div className="flex justify-between items-center">
                           <span className="text-sm text-muted-foreground">Valor de Compra (Inventario)</span>
                           <span className="text-sm font-semibold">
-                            {formatCurrency(selectedProduct.precioCompra * selectedProduct.stock)}
+                            {formatCurrency(selectedProduct.precio_compra * selectedProduct.stock)}
                           </span>
                         </div>
                         <div className="flex justify-between items-center">
                           <span className="text-sm text-muted-foreground">Valor de Venta (Inventario)</span>
                           <span className="text-sm font-semibold text-emerald-600">
-                            {formatCurrency(selectedProduct.precioVenta * selectedProduct.stock)}
+                            {formatCurrency(selectedProduct.precio_venta * selectedProduct.stock)}
                           </span>
                         </div>
                         <Separator />
                         <div className="flex justify-between items-center">
                           <span className="text-sm font-semibold">Ganancia Potencial</span>
                           <span className="text-base font-bold text-emerald-600">
-                            {formatCurrency((selectedProduct.precioVenta - selectedProduct.precioCompra) * selectedProduct.stock)}
+                            {formatCurrency((selectedProduct.precio_venta - selectedProduct.precio_compra) * selectedProduct.stock)}
                           </span>
                         </div>
                       </CardContent>
@@ -1764,7 +1863,7 @@ export default function InventarioPage() {
                           <CardHeader className="pb-3">
                             <div className="flex items-center justify-between">
                               <div className="flex items-center gap-2">
-                                <div className={`w-3 h-3 rounded-full bg-blue-500`} />
+                                <div className={`w-3 h-3 rounded-full ${getColorClass(categoria.color)}`} />
                                 <CardTitle className="text-lg">{categoria.nombre}</CardTitle>
                               </div>
                               <DropdownMenu>
@@ -1791,7 +1890,9 @@ export default function InventarioPage() {
                             </div>
                           </CardHeader>
                           <CardContent>
-                            <p className="text-sm text-muted-foreground mb-2">{"Sin descripción"}</p>
+                            <p className="text-sm text-muted-foreground mb-2 line-clamp-2">
+                              {categoria.descripcion || "Sin descripción"}
+                            </p>
                             <Badge variant="secondary">
                               {categoria.productosCount || 0} productos
                             </Badge>
@@ -1938,9 +2039,101 @@ export default function InventarioPage() {
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+
+            {/* AlertDialogs - Confirmaciones de Producto */}
+            <AlertDialog open={showProductCreateConfirm} onOpenChange={setShowProductCreateConfirm}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Confirmar registro de producto?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Estás por registrar un nuevo producto con los siguientes datos:
+                    <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Código:</span>
+                        <span className="font-semibold">{formCodigo}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
+                        <span className="font-semibold">{formNombre}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Precio:</span>
+                        <span className="font-bold text-emerald-600">${Number(formPrecioVenta).toLocaleString()}</span>
+                      </div>
+                    </div>
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={confirmAddProduct} className="bg-emerald-600 hover:bg-emerald-700">
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Registro
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            <AlertDialog open={showProductEditConfirm} onOpenChange={setShowProductEditConfirm}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Estás por actualizar el producto{" "}
+                    <span className="font-semibold text-slate-900">{selectedProduct?.nombre}</span>.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={confirmEditProduct} className="bg-blue-600 hover:bg-blue-700">
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Cambios
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            {/* AlertDialogs - Confirmaciones de Categoría */}
+            <AlertDialog open={showCatCreateConfirm} onOpenChange={setShowCatCreateConfirm}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Confirmar registro de categoría?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Estás por registrar la categoría{" "}
+                    <span className="font-semibold text-slate-900">{catNombre}</span>.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={confirmAddCategoria} className="bg-emerald-600 hover:bg-emerald-700">
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Registro
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            <AlertDialog open={showCatEditConfirm} onOpenChange={setShowCatEditConfirm}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Estás por actualizar la categoría{" "}
+                    <span className="font-semibold text-slate-900">{selectedCategoria?.nombre}</span>.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={confirmEditCategoria} className="bg-blue-600 hover:bg-blue-700">
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Cambios
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </TabsContent>
         </Tabs>
       </div>
     </ProtectedRoute>
   )
 }
+

@@ -1,6 +1,7 @@
 "use client"
 
 import { Textarea } from "@/components/ui/textarea"
+import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { ProtectedRoute } from "@/components/protected-route"
 import React, { useState, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -25,6 +26,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -32,20 +43,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { PageHeader } from "@/components/ui/page-header"
-import { ShoppingBag, Plus, Search, Package, DollarSign, Calendar, Building2, Loader2, Receipt, CheckCircle2, Eye, XCircle } from "lucide-react"
-import { 
-  collection, 
-  addDoc, 
-  query,
-  orderBy,
-  Timestamp,
-  onSnapshot,
-  getDocs,
-  doc,
-  updateDoc,
-  increment
-} from "firebase/firestore"
-import { db, getDb } from "@/lib/firebase"
+import { ShoppingBag, Plus, Search, Package, DollarSign, Calendar, Building2, Loader2, Receipt, CheckCircle2, Eye, XCircle, Truck } from "lucide-react"
+import { getInsforge } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 
@@ -86,7 +85,7 @@ interface Compra {
   fecha: Date
   estado: "Pendiente" | "Aprobada" | "Recibida" | "Cancelada" | "Rechazada"
   createdBy: string
-  createdAt: Date
+  created_at: Date
   aprobadaPor?: string
   aprobadaFecha?: Date
   rechazadaPor?: string
@@ -97,38 +96,94 @@ interface Compra {
 export default function ComprasPage() {
   const { user } = useAuth()
   const { toast } = useToast()
-  const [compras, setCompras] = useState<Compra[]>([])
-  const [proveedores, setProveedores] = useState<Proveedor[]>([])
-  const [productos, setProductos] = useState<Producto[]>([])
-  const [loading, setLoading] = useState(true)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
-  
+
   // Form state
   const [selectedProveedor, setSelectedProveedor] = useState("")
   const [incluirIVA, setIncluirIVA] = useState(false)
-  const [items, setItems] = useState<CompraItem[]>([{ 
-    productoId: "", 
-    productoNombre: "", 
+  const [items, setItems] = useState<CompraItem[]>([{
+    productoId: "",
+    productoNombre: "",
     productoCodigo: "",
-    cantidad: 1, 
-    precioUnitario: 0, 
-    subtotal: 0 
+    cantidad: 1,
+    precioUnitario: 0,
+    subtotal: 0
   }])
-  
+
   // Detail and action dialogs
   const [detailDialogOpen, setDetailDialogOpen] = useState(false)
   const [selectedCompra, setSelectedCompra] = useState<Compra | null>(null)
   const [motivoRechazo, setMotivoRechazo] = useState("")
   const [showRejectDialog, setShowRejectDialog] = useState(false)
   
+  // Confirmation dialogs
+  const [showApproveDialog, setShowApproveDialog] = useState(false)
+  const [showReceiveDialog, setShowReceiveDialog] = useState(false)
+  const [compraToApprove, setCompraToApprove] = useState<Compra | null>(null)
+  const [compraToReceive, setCompraToReceive] = useState<Compra | null>(null)
+
+  const loadComprasData = useCallback(async () => {
+    const insforge = getInsforge()
+    const [{ data: proveedoresData }, { data: productosData }, { data: comprasData, error: comprasError }] =
+      await Promise.all([
+        insforge.database.from("proveedores").select(),
+        insforge.database.from("productos").select(),
+        insforge.database.from("compras").select().order("created_at", { ascending: false }),
+      ])
+
+    const proveedores: Proveedor[] = (proveedoresData as any[]).map(d => ({
+      id: d.id,
+      nombre: d.nombre || "",
+      empresa: d.empresa || "",
+      nit: d.nit || "",
+    }))
+
+    const productos: Producto[] = (productosData as any[]).map(d => ({
+      id: d.id,
+      codigo: d.codigo || "",
+      nombre: d.nombre || "",
+      precioCompra: d.precio_compra || 0,
+    }))
+
+    const compras: Compra[] = (comprasData as any[]).map(d => ({
+      id: d.id,
+      numeroCompra: d.numero_compra || "",
+      proveedorId: d.proveedor_id || "",
+      proveedorNombre: d.proveedor_nombre || "",
+      proveedorEmpresa: d.proveedor_empresa || "",
+      items: d.items || [],
+      subtotal: d.subtotal || 0,
+      iva: d.iva || 0,
+      total: d.total || 0,
+      incluirIVA: d.incluir_iva ?? false,
+      fecha: d.fecha ? new Date(d.fecha) : new Date(),
+      estado: d.estado || "Pendiente",
+      createdBy: d.created_by || "",
+      created_at: d.created_at ? new Date(d.created_at) : new Date(),
+    }))
+
+    if (comprasError) {
+      toast({ title: "Error", description: "Error al cargar las compras", variant: "destructive" })
+    }
+
+    return { compras, proveedores, productos }
+  }, [toast])
+
+  const { data, loading: loadingData, refetch } = useRealtimeData(loadComprasData, ["compras", "proveedores", "productos"])
+  const loading = loadingData
+
+  const compras = data?.compras ?? []
+  const proveedores = data?.proveedores ?? []
+  const productos = data?.productos ?? []
+
   // Detectar compraId en URL y abrir detalle
   useEffect(() => {
     if (typeof window === "undefined") return
-    
+
     const searchParams = new URLSearchParams(window.location.search)
     const compraId = searchParams.get('compraId')
-    
+
     if (compraId && compras.length > 0) {
       const compra = compras.find(c => c.id === compraId)
       if (compra) {
@@ -139,92 +194,6 @@ export default function ComprasPage() {
       }
     }
   }, [compras])
-  
-  // Real-time data listeners
-  useEffect(() => {
-    if (typeof window === "undefined" || !db) return
-
-    setLoading(true)
-
-    // Real-time listener for proveedores
-    const proveedoresRef = collection(db, "proveedores")
-    const unsubscribeProveedores = onSnapshot(proveedoresRef, (snapshot) => {
-      const proveedoresData: Proveedor[] = []
-      snapshot.forEach((doc) => {
-        const data = doc.data()
-        proveedoresData.push({
-          id: doc.id,
-          nombre: data.nombre || "",
-          empresa: data.empresa || "",
-          nit: data.nit || ""
-        })
-      })
-      setProveedores(proveedoresData)
-    }, (error) => {
-      console.error("Error loading proveedores:", error)
-    })
-
-    // Real-time listener for productos
-    const productosRef = collection(db, "productos")
-    const unsubscribeProductos = onSnapshot(productosRef, (snapshot) => {
-      const productosData: Producto[] = []
-      snapshot.forEach((doc) => {
-        const data = doc.data()
-        productosData.push({
-          id: doc.id,
-          codigo: data.codigo || "",
-          nombre: data.nombre || "",
-          precioCompra: data.precioCompra || 0
-        })
-      })
-      setProductos(productosData)
-    }, (error) => {
-      console.error("Error loading productos:", error)
-    })
-
-    // Real-time listener for compras
-    const comprasRef = collection(db, "compras")
-    const q = query(comprasRef, orderBy("createdAt", "desc"))
-    const unsubscribeCompras = onSnapshot(q, (snapshot) => {
-      const comprasData: Compra[] = []
-      snapshot.forEach((doc) => {
-        const data = doc.data()
-        comprasData.push({
-          id: doc.id,
-          numeroCompra: data.numeroCompra || "",
-          proveedorId: data.proveedorId || "",
-          proveedorNombre: data.proveedorNombre || "",
-          proveedorEmpresa: data.proveedorEmpresa || "",
-          items: data.items || [],
-          subtotal: data.subtotal || 0,
-          iva: data.iva || 0,
-          total: data.total || 0,
-          incluirIVA: data.incluirIVA ?? true,
-          fecha: data.fecha?.toDate() || new Date(),
-          estado: data.estado || "Pendiente",
-          createdBy: data.createdBy || "",
-          createdAt: data.createdAt?.toDate() || new Date()
-        })
-      })
-      setCompras(comprasData)
-      setLoading(false)
-    }, (error) => {
-      console.error("Error loading compras:", error)
-      toast({
-        title: "Error",
-        description: "Error al cargar las compras",
-        variant: "destructive"
-      })
-      setLoading(false)
-    })
-
-    // Cleanup subscriptions on unmount
-    return () => {
-      unsubscribeProveedores()
-      unsubscribeProductos()
-      unsubscribeCompras()
-    }
-  }, [toast])
 
   const calculateItemSubtotal = (cantidad: number, precioUnitario: number) => {
     return cantidad * precioUnitario
@@ -311,44 +280,63 @@ export default function ComprasPage() {
         return
       }
       
-      if (!db) {
-        toast({
-          title: "Error",
-          description: "Error de conexión con la base de datos",
-          variant: "destructive"
-        })
-        return
-      }
-
       const proveedor = proveedores.find(p => p.id === selectedProveedor)
       if (!proveedor) return
 
       const { subtotal, iva, total } = calculateTotals()
       const numeroCompra = `COM-${Date.now().toString().slice(-8)}`
 
-      await addDoc(collection(db, "compras"), {
-        numeroCompra,
-        proveedorId: proveedor.id,
-        proveedorNombre: proveedor.nombre,
-        proveedorEmpresa: proveedor.empresa,
+      const insforge = getInsforge()
+      const compraResult = await insforge.database.from("compras").insert({
+        numero_compra: numeroCompra,
+        proveedor_id: proveedor.id,
+        proveedor_nombre: proveedor.nombre,
+        proveedor_empresa: proveedor.empresa,
         items,
         subtotal,
         iva,
         total,
-        incluirIVA,
-        fecha: Timestamp.now(),
+        incluir_iva: incluirIVA,
+        fecha: new Date().toISOString(),
         estado: "Pendiente",
-        createdBy: user?.id || "unknown",
-        createdAt: Timestamp.now()
+        created_by: user?.id || "unknown",
+        created_at: new Date().toISOString(),
       })
 
-      // Actualizar contador de pedidos (items) y deuda del proveedor
-      const proveedorRef = doc(getDb(), "proveedores", proveedor.id)
-      const totalItems = items.reduce((sum, item) => sum + item.cantidad, 0)
-      await updateDoc(proveedorRef, {
-        pedidos: increment(totalItems),
-        deuda: increment(total)
+      // Create automatic expense (Deuda) for the purchase
+      const numeroComprobante = `Gas-${Date.now().toString().slice(-8)}`
+      const itemsList = items.map(item => `${item.cantidad}x ${item.productoNombre}`).join(', ')
+      
+      await insforge.database.from("gastos").insert({
+        nombre: `Compra a ${proveedor.nombre} - ${numeroCompra}`,
+        descripcion: `Pedido: ${itemsList}`,
+        categoria: "Deuda",
+        fecha: new Date().toISOString(),
+        valor: total,
+        proveedor: proveedor.nombre,
+        proveedor_id: proveedor.id,
+        numero_comprobante: numeroComprobante,
+        estado_pago: "Pendiente",
+        monto_pagado: 0,
+        saldo_pendiente: total,
+        historial_pagos: [],
+        created_by: user?.id || "unknown",
+        created_at: new Date().toISOString(),
+        es_compra: true,
+        compra_id: compraResult.data?.[0]?.id || "",
+        numero_compra: numeroCompra,
       })
+
+      // Actualizar contador de pedidos y deuda del proveedor (fetch current, then update)
+      const { data: provData } = await insforge.database.from("proveedores").select().eq("id", proveedor.id).limit(1)
+      if (provData && provData.length > 0) {
+        const p = provData[0] as any
+        const totalItems = items.reduce((sum, item) => sum + item.cantidad, 0)
+        await insforge.database.from("proveedores").update({
+          pedidos: (p.pedidos || 0) + totalItems,
+          deuda: (p.deuda || 0) + total,
+        }).eq("id", proveedor.id)
+      }
 
       toast({
         title: "Compra creada",
@@ -357,6 +345,7 @@ export default function ComprasPage() {
 
       setIsCreateOpen(false)
       resetForm()
+      refetch()
     } catch (error) {
       console.error("Error creating compra:", error)
       toast({
@@ -367,27 +356,29 @@ export default function ComprasPage() {
     }
   }
 
-  const handleAprobarCompra = async (compra: Compra) => {
-    if (!db) {
-      toast({
-        title: "Error",
-        description: "Error de conexión con la base de datos",
-        variant: "destructive"
-      })
-      return
-    }
+  const handleAprobarCompra = (compra: Compra) => {
+    setCompraToApprove(compra)
+    setShowApproveDialog(true)
+  }
 
+  const confirmApproveCompra = async () => {
+    if (!compraToApprove) return
+    
     try {
-      await updateDoc(doc(getDb(), "compras", compra.id), {
+      const insforge = getInsforge()
+      await insforge.database.from("compras").update({
         estado: "Aprobada",
-        aprobadaPor: user?.id || "unknown",
-        aprobadaFecha: Timestamp.now()
-      })
+        aprobada_por: user?.id || "unknown",
+        aprobada_fecha: new Date().toISOString(),
+      }).eq("id", compraToApprove.id)
 
       toast({
         title: "Compra aprobada",
         description: "La compra ha sido aprobada y está lista para recibirse"
       })
+      setShowApproveDialog(false)
+      setCompraToApprove(null)
+      refetch()
     } catch (error) {
       console.error("Error approving compra:", error)
       toast({
@@ -408,30 +399,33 @@ export default function ComprasPage() {
       return
     }
 
-    if (!db) {
-      toast({
-        title: "Error",
-        description: "Error de conexión con la base de datos",
-        variant: "destructive"
-      })
-      return
-    }
-
     try {
-      await updateDoc(doc(getDb(), "compras", selectedCompra.id), {
+      const insforge = getInsforge()
+      await insforge.database.from("compras").update({
         estado: "Rechazada",
-        rechazadaPor: user?.id || "unknown",
-        rechazadaFecha: Timestamp.now(),
-        motivoRechazo: motivoRechazo
-      })
+        rechazado_por: user?.id || "unknown",
+        rechazado_fecha: new Date().toISOString(),
+        motivo_rechazo: motivoRechazo,
+      }).eq("id", selectedCompra.id)
 
-      // Decrementar contador de pedidos (items) y deuda del proveedor
-      const proveedorRef = doc(getDb(), "proveedores", selectedCompra.proveedorId)
-      const totalItems = selectedCompra.items.reduce((sum, item) => sum + item.cantidad, 0)
-      await updateDoc(proveedorRef, {
-        pedidos: increment(-totalItems),
-        deuda: increment(-selectedCompra.total)
-      })
+      // Delete or cancel the associated expense
+      if (selectedCompra.id) {
+        const { data: gastosData } = await insforge.database.from("gastos").select("id").eq("compra_id", selectedCompra.id).limit(1)
+        if (gastosData && gastosData.length > 0) {
+          await insforge.database.from("gastos").delete().eq("id", gastosData[0].id as string)
+        }
+      }
+
+      // Decrementar pedidos y deuda del proveedor
+      const { data: provData } = await insforge.database.from("proveedores").select().eq("id", selectedCompra.proveedorId).limit(1)
+      if (provData && provData.length > 0) {
+        const p = provData[0] as any
+        const totalItems = selectedCompra.items.reduce((sum, item) => sum + item.cantidad, 0)
+        await insforge.database.from("proveedores").update({
+          pedidos: Math.max(0, (p.pedidos || 0) - totalItems),
+          deuda: Math.max(0, (p.deuda || 0) - selectedCompra.total),
+        }).eq("id", selectedCompra.proveedorId)
+      }
 
       toast({
         title: "Compra rechazada",
@@ -441,6 +435,7 @@ export default function ComprasPage() {
       setShowRejectDialog(false)
       setMotivoRechazo("")
       setSelectedCompra(null)
+      refetch()
     } catch (error) {
       console.error("Error rejecting compra:", error)
       toast({
@@ -451,16 +446,7 @@ export default function ComprasPage() {
     }
   }
 
-  const handleReceiveCompra = async (compra: Compra) => {
-    if (!db) {
-      toast({
-        title: "Error",
-        description: "Error de conexión con la base de datos",
-        variant: "destructive"
-      })
-      return
-    }
-
+  const handleReceiveCompra = (compra: Compra) => {
     if (compra.estado !== "Aprobada") {
       toast({
         title: "Error",
@@ -469,25 +455,35 @@ export default function ComprasPage() {
       })
       return
     }
+    setCompraToReceive(compra)
+    setShowReceiveDialog(true)
+  }
+
+  const confirmReceiveCompra = async () => {
+    if (!compraToReceive) return
 
     try {
-      // Update compra status
-      await updateDoc(doc(getDb(), "compras", compra.id), {
-        estado: "Recibida"
-      })
+      const insforge = getInsforge()
+      await insforge.database.from("compras").update({ estado: "Recibida" }).eq("id", compraToReceive.id)
 
-      // Update inventory for each item
-      for (const item of compra.items) {
-        const productoRef = doc(getDb(), "productos", item.productoId)
-        await updateDoc(productoRef, {
-          stock: increment(item.cantidad),
-        })
+      // Update inventory for each item (fetch current stock, then increment)
+      for (const item of compraToReceive.items) {
+        const { data: prodData } = await insforge.database.from("productos").select().eq("id", item.productoId).limit(1)
+        if (prodData && prodData.length > 0) {
+          const prod = prodData[0] as any
+          await insforge.database.from("productos").update({
+            stock: (prod.stock || 0) + item.cantidad,
+          }).eq("id", item.productoId)
+        }
       }
 
       toast({
         title: "Compra recibida",
-        description: `El inventario ha sido actualizado con ${compra.items.length} productos`
+        description: `El inventario ha sido actualizado con ${compraToReceive.items.length} productos`
       })
+      setShowReceiveDialog(false)
+      setCompraToReceive(null)
+      refetch()
     } catch (error) {
       console.error("Error receiving compra:", error)
       toast({
@@ -1119,7 +1115,100 @@ export default function ComprasPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* AlertDialog - Aprobar Compra */}
+        <AlertDialog open={showApproveDialog} onOpenChange={setShowApproveDialog}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                ¿Aprobar Compra?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {compraToApprove && (
+                  <div className="space-y-3 mt-3">
+                    <p>Estás por aprobar la compra <span className="font-semibold text-slate-900">{compraToApprove.numeroCompra}</span></p>
+                    <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Proveedor:</span>
+                        <span className="font-semibold">{compraToApprove.proveedorNombre}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Items:</span>
+                        <span className="font-semibold">{compraToApprove.items.length} productos</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Total:</span>
+                        <span className="font-bold text-emerald-600">${compraToApprove.total.toLocaleString()}</span>
+                      </div>
+                    </div>
+                    <p className="text-sm text-amber-700 dark:text-amber-400">
+                      Una vez aprobada, la compra estará lista para ser recibida y actualizar el inventario.
+                    </p>
+                  </div>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={confirmApproveCompra}
+                className="bg-emerald-600 hover:bg-emerald-700"
+              >
+                <CheckCircle2 className="h-4 w-4 mr-2" />
+                Aprobar Compra
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* AlertDialog - Recibir Compra */}
+        <AlertDialog open={showReceiveDialog} onOpenChange={setShowReceiveDialog}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <Truck className="h-5 w-5 text-blue-600" />
+                ¿Recibir Compra?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {compraToReceive && (
+                  <div className="space-y-3 mt-3">
+                    <p>Estás por recibir la compra <span className="font-semibold text-slate-900">{compraToReceive.numeroCompra}</span></p>
+                    <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Proveedor:</span>
+                        <span className="font-semibold">{compraToReceive.proveedorNombre}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Productos:</span>
+                        <span className="font-semibold">{compraToReceive.items.length} items</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Unidades:</span>
+                        <span className="font-semibold">{compraToReceive.items.reduce((sum, item) => sum + item.cantidad, 0)} unidades</span>
+                      </div>
+                    </div>
+                    <p className="text-sm text-blue-700 dark:text-blue-400">
+                      El inventario se actualizará automáticamente con todos los productos recibidos.
+                    </p>
+                  </div>
+                )}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={confirmReceiveCompra}
+                className="bg-blue-600 hover:bg-blue-700"
+              >
+                <Truck className="h-4 w-4 mr-2" />
+                Confirmar Recepción
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </ProtectedRoute>
   )
 }
+

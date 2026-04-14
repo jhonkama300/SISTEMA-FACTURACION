@@ -3,8 +3,7 @@
 import { ProtectedRoute } from "@/components/protected-route"
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
-import { db, getDb } from "@/lib/firebase"
-import { collection, getDocs, addDoc, updateDoc, deleteDoc, doc, query, orderBy, Timestamp, onSnapshot } from "firebase/firestore"
+import { getInsforge } from "@/lib/insforge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -73,6 +72,7 @@ import {
   Receipt
 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
+import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 // Types
 interface Categoria {
@@ -95,12 +95,12 @@ interface Proveedor {
   telefono: string
   email: string
   direccion: string
-  categoriaId: string
+  categoria_id: string
   categoria: string
   estado: "activo" | "pendiente" | "inactivo"
   pedidos: number
   deuda: number
-  createdAt: any
+  created_at: any
 }
 
 const coloresCategoria = [
@@ -125,7 +125,6 @@ export default function ProveedoresCategoriasPage() {
   
   const [categorias, setCategorias] = useState<Categoria[]>([])
   const [proveedores, setProveedores] = useState<Proveedor[]>([])
-  const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   
   // Dialogs - Categorias
@@ -140,6 +139,12 @@ export default function ProveedoresCategoriasPage() {
   const [deleteProveedorOpen, setDeleteProveedorOpen] = useState(false)
   const [selectedProveedor, setSelectedProveedor] = useState<Proveedor | null>(null)
   
+  // Confirmation dialogs
+  const [showCatCreateConfirm, setShowCatCreateConfirm] = useState(false)
+  const [showCatEditConfirm, setShowCatEditConfirm] = useState(false)
+  const [showProvCreateConfirm, setShowProvCreateConfirm] = useState(false)
+  const [showProvEditConfirm, setShowProvEditConfirm] = useState(false)
+
   // Form state for Categoria
   const [catNombre, setCatNombre] = useState("")
   const [catDescripcion, setCatDescripcion] = useState("")
@@ -185,68 +190,64 @@ export default function ProveedoresCategoriasPage() {
   // Check roles
   const isAdmin = user?.rol === "Administrador"
 
-  // Función para inicializar campos faltantes en proveedores
-  const initializeProveedoresFields = async () => {
-    if (!db) return
-    
-    try {
-      const proveedoresRef = collection(db, "proveedores")
-      const snapshot = await getDocs(proveedoresRef)
-      
-      for (const docSnap of snapshot.docs) {
-        const data = docSnap.data()
-        if (data.pedidos === undefined || data.deuda === undefined) {
-          await updateDoc(doc(getDb(), "proveedores", docSnap.id), {
-            pedidos: data.pedidos ?? 0,
-            deuda: data.deuda ?? 0
-          })
-        }
-      }
-    } catch (error) {
-      console.error("Error inicializando proveedores:", error)
-    }
-  }
+  // Realtime data loading
+  const loadProvCatData = useCallback(async () => {
+    const insforge = getInsforge()
+    const [{ data: categoriasData }, { data: proveedoresData }] = await Promise.all([
+      insforge.database.from("categorias").select(),
+      insforge.database.from("proveedores").select(),
+    ])
 
-  // Load data
+    // Map categorias from DB
+    const mappedCategorias = (categoriasData as Record<string, unknown>[] || []).map((c) => ({
+      id: c.id as string,
+      nombre: (c.nombre as string) || "",
+      descripcion: (c.descripcion as string) || "",
+      color: (c.color as string) || "blue",
+      productosCount: 0,
+      estado: "activo" as const,
+      createdAt: c.created_at,
+    }))
+
+    // Map proveedores from DB
+    const mappedProveedores = (proveedoresData as Record<string, unknown>[] || []).map((p) => ({
+      id: p.id as string,
+      codigo: (p.codigo as string) || "",
+      nombre: (p.nombre as string) || "",
+      empresa: (p.empresa as string) || "",
+      nit: (p.nit as string) || "",
+      contacto: (p.contacto as string) || "",
+      telefono: (p.telefono as string) || "",
+      email: (p.email as string) || "",
+      direccion: (p.direccion as string) || "",
+      categoria_id: (p.categoria_id as string) || "",
+      categoria: (p.categoria as string) || "",
+      estado: ((p.estado as string) || "activo") as "activo" | "inactivo",
+      pedidos: Number(p.pedidos) || 0,
+      deuda: Number(p.deuda) || 0,
+      created_at: p.created_at,
+    }))
+
+    return {
+      categorias: mappedCategorias as Categoria[],
+      proveedores: mappedProveedores as Proveedor[],
+    }
+  }, [])
+
+  const { data: realtimeData, loading: realtimeLoading, refetch } = useRealtimeData(
+    loadProvCatData,
+    ["categorias", "proveedores"]
+  )
+
+  // Sync realtime data to local state
   useEffect(() => {
-    if (!db) return
-    
-    // Inicializar campos de proveedores existentes
-    initializeProveedoresFields()
-    
-    const fetchCategorias = async () => {
-      if (!db) return
-      try {
-        const categoriasRef = collection(db, "categorias")
-        const snapshot = await getDocs(categoriasRef)
-        setCategorias(snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Categoria[])
-      } catch (error) {
-        console.error("Error fetching categorías:", error)
-      }
+    if (realtimeData) {
+      setCategorias(realtimeData.categorias)
+      setProveedores(realtimeData.proveedores)
     }
+  }, [realtimeData])
 
-    const fetchProveedores = async () => {
-      if (!db) return
-      try {
-        const proveedoresRef = collection(db, "proveedores")
-        const snapshot = await getDocs(proveedoresRef)
-        setProveedores(snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Proveedor[])
-      } catch (error) {
-        console.error("Error fetching proveedores:", error)
-      }
-    }
-
-    fetchCategorias()
-    fetchProveedores()
-
-    setLoading(false)
-  }, [db])
+  const loading = realtimeLoading
 
   const resetCatForm = useCallback(() => {
     setCatNombre("")
@@ -254,9 +255,9 @@ export default function ProveedoresCategoriasPage() {
     setCatColor("blue")
   }, [])
 
-  const handleAddCategoria = useCallback(async (e: React.FormEvent) => {
+  const handleAddCategoria = (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!catNombre) {
       toast({
         title: "Error",
@@ -265,27 +266,28 @@ export default function ProveedoresCategoriasPage() {
       })
       return
     }
-    
-    if (!db) return
-    
+
+    setShowCatCreateConfirm(true)
+  }
+
+  const confirmAddCategoria = useCallback(async () => {
     try {
-      await addDoc(collection(db, "categorias"), {
+      const insforge = getInsforge()
+      await insforge.database.from("categorias").insert({
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
-        productosCount: 0,
-        estado: "activo",
-        createdAt: Timestamp.now(),
-        createdBy: user?.id
       })
-      
+
       toast({
         title: "Éxito",
         description: "Categoría registrada correctamente"
       })
-      
+
+      setShowCatCreateConfirm(false)
       setAddCategoriaOpen(false)
       resetCatForm()
+      refetch()
     } catch (error) {
       console.error("Error adding categoria:", error)
       toast({
@@ -294,11 +296,11 @@ export default function ProveedoresCategoriasPage() {
         variant: "destructive"
       })
     }
-  }, [catNombre, catDescripcion, catColor, user, resetCatForm, toast])
+  }, [catNombre, catDescripcion, catColor, resetCatForm, refetch, toast])
 
-  const handleEditCategoria = useCallback(async (e: React.FormEvent) => {
+  const handleEditCategoria = (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!selectedCategoria || !catNombre) {
       toast({
         title: "Error",
@@ -307,26 +309,33 @@ export default function ProveedoresCategoriasPage() {
       })
       return
     }
-    
-    if (!db) return
-    
+
+    setShowCatEditConfirm(true)
+  }
+
+  const confirmEditCategoria = useCallback(async () => {
     try {
-      await updateDoc(doc(getDb(), "categorias", selectedCategoria.id), {
+      if (!selectedCategoria) return
+      
+      const insforge = getInsforge()
+      await insforge.database.from("categorias").update({
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
-        updatedAt: Timestamp.now(),
-        updatedBy: user?.id
-      })
-      
+        updated_at: new Date().toISOString(),
+        updated_by: user?.id
+      }).eq("id", selectedCategoria.id)
+
       toast({
         title: "Éxito",
         description: "Categoría actualizada correctamente"
       })
-      
+
+      setShowCatEditConfirm(false)
       setEditCategoriaOpen(false)
       setSelectedCategoria(null)
       resetCatForm()
+      refetch()
     } catch (error) {
       console.error("Error updating categoria:", error)
       toast({
@@ -338,18 +347,20 @@ export default function ProveedoresCategoriasPage() {
   }, [selectedCategoria, catNombre, catDescripcion, catColor, user, resetCatForm, toast])
 
   const handleDeleteCategoria = useCallback(async () => {
-    if (!selectedCategoria || !db) return
-    
+    if (!selectedCategoria) return
+
     try {
-      await deleteDoc(doc(getDb(), "categorias", selectedCategoria.id))
-      
+      const insforge = getInsforge()
+      await insforge.database.from("categorias").delete().eq("id", selectedCategoria.id)
+
       toast({
         title: "Éxito",
         description: "Categoría eliminada correctamente"
       })
-      
+
       setDeleteCategoriaOpen(false)
       setSelectedCategoria(null)
+      refetch()
     } catch (error) {
       console.error("Error deleting categoria:", error)
       toast({
@@ -387,9 +398,9 @@ export default function ProveedoresCategoriasPage() {
     setProvEstado("activo")
   }, [])
 
-  const handleAddProveedor = useCallback(async (e: React.FormEvent) => {
+  const handleAddProveedor = (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!isAdmin) {
       toast({
         title: "Acceso denegado",
@@ -398,7 +409,7 @@ export default function ProveedoresCategoriasPage() {
       })
       return
     }
-    
+
     if (!provCodigo || !provNombre || !provEmpresa || !provCategoriaId) {
       toast({
         title: "Error",
@@ -407,14 +418,16 @@ export default function ProveedoresCategoriasPage() {
       })
       return
     }
-    
-    if (!db) return
-    
+
+    setShowProvCreateConfirm(true)
+  }
+
+  const confirmAddProveedor = useCallback(async () => {
     try {
       const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
-      
-      await addDoc(collection(db, "proveedores"), {
-        codigo: provCodigo,
+      const insforge = getInsforge()
+
+      await insforge.database.from("proveedores").insert({
         nombre: provNombre,
         empresa: provEmpresa,
         nit: provNit,
@@ -422,22 +435,17 @@ export default function ProveedoresCategoriasPage() {
         telefono: provTelefono,
         email: provEmail,
         direccion: provDireccion,
-        categoriaId: provCategoriaId,
-        categoria: categoria,
-        estado: provEstado,
-        pedidos: 0,
-        deuda: 0,
-        createdAt: Timestamp.now(),
-        createdBy: user?.id
       })
-      
+
       toast({
         title: "Éxito",
         description: "Proveedor registrado correctamente"
       })
-      
+
+      setShowProvCreateConfirm(false)
       setAddProveedorOpen(false)
       resetProveedorForm()
+      refetch()
     } catch (error) {
       console.error("Error adding proveedor:", error)
       toast({
@@ -446,11 +454,11 @@ export default function ProveedoresCategoriasPage() {
         variant: "destructive"
       })
     }
-  }, [isAdmin, provCodigo, provNombre, provEmpresa, provNit, provContacto, provTelefono, provEmail, provDireccion, provCategoriaId, provEstado, categorias, user, resetProveedorForm, toast])
+  }, [provCodigo, provNombre, provEmpresa, provNit, provContacto, provTelefono, provEmail, provDireccion, provCategoriaId, categorias, resetProveedorForm, toast])
 
-  const handleEditProveedor = useCallback(async (e: React.FormEvent) => {
+  const handleEditProveedor = (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!selectedProveedor || !provCodigo || !provNombre || !provEmpresa || !provCategoriaId) {
       toast({
         title: "Error",
@@ -459,13 +467,18 @@ export default function ProveedoresCategoriasPage() {
       })
       return
     }
-    
-    if (!db) return
-    
+
+    setShowProvEditConfirm(true)
+  }
+
+  const confirmEditProveedor = useCallback(async () => {
     try {
-      const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
+      if (!selectedProveedor) return
       
-      await updateDoc(doc(getDb(), "proveedores", selectedProveedor.id), {
+      const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
+      const insforge = getInsforge()
+
+      await insforge.database.from("proveedores").update({
         codigo: provCodigo,
         nombre: provNombre,
         empresa: provEmpresa,
@@ -474,21 +487,23 @@ export default function ProveedoresCategoriasPage() {
         telefono: provTelefono,
         email: provEmail,
         direccion: provDireccion,
-        categoriaId: provCategoriaId,
+        categoria_id: provCategoriaId,
         categoria: categoria,
         estado: provEstado,
-        updatedAt: Timestamp.now(),
-        updatedBy: user?.id
-      })
-      
+        updated_at: new Date().toISOString(),
+        updated_by: user?.id
+      }).eq("id", selectedProveedor.id)
+
       toast({
         title: "Éxito",
         description: "Proveedor actualizado correctamente"
       })
-      
+
+      setShowProvEditConfirm(false)
       setEditProveedorOpen(false)
       setSelectedProveedor(null)
       resetProveedorForm()
+      refetch()
     } catch (error) {
       console.error("Error updating proveedor:", error)
       toast({
@@ -500,18 +515,20 @@ export default function ProveedoresCategoriasPage() {
   }, [selectedProveedor, provCodigo, provNombre, provEmpresa, provNit, provContacto, provTelefono, provEmail, provDireccion, provCategoriaId, provEstado, categorias, user, resetProveedorForm, toast])
 
   const handleDeleteProveedor = useCallback(async () => {
-    if (!selectedProveedor || !db) return
-    
+    if (!selectedProveedor) return
+
     try {
-      await deleteDoc(doc(getDb(), "proveedores", selectedProveedor.id))
-      
+      const insforge = getInsforge()
+      await insforge.database.from("proveedores").delete().eq("id", selectedProveedor.id)
+
       toast({
         title: "Éxito",
         description: "Proveedor eliminado correctamente"
       })
-      
+
       setDeleteProveedorOpen(false)
       setSelectedProveedor(null)
+      refetch()
     } catch (error) {
       console.error("Error deleting proveedor:", error)
       toast({
@@ -541,7 +558,7 @@ export default function ProveedoresCategoriasPage() {
     setProvTelefono(proveedor.telefono)
     setProvEmail(proveedor.email)
     setProvDireccion(proveedor.direccion)
-    setProvCategoriaId(proveedor.categoriaId)
+    setProvCategoriaId(proveedor.categoria_id)
     setProvEstado(proveedor.estado)
     setEditProveedorOpen(true)
   }, [isAdmin, toast])
@@ -590,28 +607,24 @@ export default function ProveedoresCategoriasPage() {
     setPedidosModalOpen(true)
     setLoadingCompras(true)
     
-    if (!db) return
-    
     try {
-      const comprasRef = collection(db, "compras")
-      const q = query(comprasRef, orderBy("createdAt", "desc"))
-      const snapshot = await getDocs(q)
-      
-      const todasCompras = snapshot.docs.map(doc => {
-        const data = doc.data()
-        return {
-          id: doc.id,
-          proveedorId: data.proveedorId,
-          numeroCompra: data.numeroCompra,
-          items: data.items,
-          total: data.total,
-          estado: data.estado,
-          fecha: data.fecha?.toDate() || new Date()
-        }
-      })
-      
-      // Filtrar solo las compras de este proveedor
-      const comprasDelProveedor = todasCompras.filter(c => c.proveedorId === proveedor.id)
+      const insforge = getInsforge()
+      const { data: todasCompras } = await insforge.database
+        .from("compras")
+        .select()
+        .order("created_at", { ascending: false })
+
+      const comprasDelProveedor = (todasCompras as any[] || [])
+        .filter(c => c.proveedor_id === proveedor.id)
+        .map(c => ({
+          id: c.id,
+          proveedorId: c.proveedor_id,
+          numeroCompra: c.numero_compra || c.numeroCompra,
+          items: c.items,
+          total: c.total,
+          estado: c.estado,
+          fecha: c.fecha ? new Date(c.fecha) : new Date()
+        }))
       setComprasProveedor(comprasDelProveedor)
     } catch (error) {
       console.error("Error loading compras:", error)
@@ -636,29 +649,26 @@ export default function ProveedoresCategoriasPage() {
     setGastosModalOpen(true)
     setLoadingGastos(true)
     
-    if (!db) return
-    
     try {
-      const gastosRef = collection(db, "gastos")
-      const q = query(gastosRef, orderBy("fecha", "desc"))
-      const snapshot = await getDocs(q)
-      
-      const todosGastos = snapshot.docs.map(doc => {
-        const data = doc.data()
-        return {
-          id: doc.id,
-          proveedorId: data.proveedorId || null,
-          proveedorNombre: data.proveedor || "",
-          numeroComprobante: data.numeroComprobante || data.id.substring(0, 8).toUpperCase(),
-          concepto: data.nombre || data.concepto || "",
-          descripcion: data.descripcion || "",
-          monto: data.valor || data.monto || 0,
-          abonado: data.montoPagado || data.abonado || 0,
-          categoria: data.categoria || "",
-          fecha: data.fecha?.toDate() || new Date(),
-          estadoPago: data.estadoPago || "Pendiente"
-        }
-      })
+      const insforge = getInsforge()
+      const { data: rawGastos } = await insforge.database
+        .from("gastos")
+        .select()
+        .order("fecha", { ascending: false })
+
+      const todosGastos = (rawGastos as any[] || []).map(data => ({
+        id: data.id,
+        proveedorId: data.proveedor_id || null,
+        proveedorNombre: data.proveedor || "",
+        numeroComprobante: data.numero_comprobante || data.numeroComprobante || data.id?.substring(0, 8).toUpperCase(),
+        concepto: data.nombre || data.concepto || "",
+        descripcion: data.descripcion || "",
+        monto: data.valor || data.monto || 0,
+        abonado: data.monto_pagado || data.montoPagado || data.abonado || 0,
+        categoria: data.categoria || "",
+        fecha: data.fecha ? new Date(data.fecha) : new Date(),
+        estadoPago: data.estado_pago || data.estadoPago || "Pendiente"
+      }))
       
       // Filtrar por proveedorId O por nombre del proveedor (para gastos existentes sin ID)
       const gastosDelProveedor = todosGastos.filter(g => 
@@ -696,22 +706,20 @@ export default function ProveedoresCategoriasPage() {
       return
     }
 
-    if (!db) return
-
     setSavingCategoria(true)
     try {
-      const newCatRef = await addDoc(collection(db, "categorias"), {
+      const insforge = getInsforge()
+      const { data: newCat, error } = await insforge.database.from("categorias").insert({
         nombre: nuevaCatNombre.trim(),
         descripcion: "",
-        color: "blue",
-        productosCount: 0,
-        estado: "activo",
-        createdAt: Timestamp.now(),
-        createdBy: user?.id
-      })
-      
+      }).select()
+
+      if (error) throw error
+
       // Auto-select the new category
-      setProvCategoriaId(newCatRef.id)
+      if (newCat && newCat.length > 0) setProvCategoriaId((newCat[0] as any).id)
+
+      refetch()
       
       toast({
         title: "Éxito",
@@ -979,7 +987,7 @@ export default function ProveedoresCategoriasPage() {
                             </div>
                           </TableCell>
                           <TableCell>
-                            <Badge variant="outline">{getCategoriaName(proveedor.categoriaId)}</Badge>
+                            <Badge variant="outline">{getCategoriaName(proveedor.categoria_id)}</Badge>
                           </TableCell>
                           <TableCell className="text-center">
                             <Button 
@@ -1915,6 +1923,99 @@ export default function ProveedoresCategoriasPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* AlertDialogs - Confirmaciones de Categoría */}
+      <AlertDialog open={showCatCreateConfirm} onOpenChange={setShowCatCreateConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Confirmar registro de categoría?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Estás por registrar la categoría{" "}
+              <span className="font-semibold text-slate-900">{catNombre}</span>.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmAddCategoria} className="bg-emerald-600 hover:bg-emerald-700">
+              <CheckCircle2 className="h-4 w-4 mr-2" />
+              Confirmar Registro
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={showCatEditConfirm} onOpenChange={setShowCatEditConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Estás por actualizar la categoría{" "}
+              <span className="font-semibold text-slate-900">{selectedCategoria?.nombre}</span>.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmEditCategoria} className="bg-blue-600 hover:bg-blue-700">
+              <CheckCircle2 className="h-4 w-4 mr-2" />
+              Confirmar Cambios
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* AlertDialogs - Confirmaciones de Proveedor */}
+      <AlertDialog open={showProvCreateConfirm} onOpenChange={setShowProvCreateConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Confirmar registro de proveedor?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Estás por registrar un nuevo proveedor con los siguientes datos:
+              <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
+                  <span className="font-semibold">{provNombre}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600 dark:text-slate-400">Empresa:</span>
+                  <span className="font-semibold">{provEmpresa}</span>
+                </div>
+                {provNit && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600 dark:text-slate-400">NIT:</span>
+                    <span className="font-semibold">{provNit}</span>
+                  </div>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmAddProveedor} className="bg-emerald-600 hover:bg-emerald-700">
+              <CheckCircle2 className="h-4 w-4 mr-2" />
+              Confirmar Registro
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={showProvEditConfirm} onOpenChange={setShowProvEditConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Estás por actualizar la información del proveedor{" "}
+              <span className="font-semibold text-slate-900">{selectedProveedor?.nombre}</span>.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmEditProveedor} className="bg-blue-600 hover:bg-blue-700">
+              <CheckCircle2 className="h-4 w-4 mr-2" />
+              Confirmar Cambios
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       </div>
     </ProtectedRoute>
   )

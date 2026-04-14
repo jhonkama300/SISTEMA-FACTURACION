@@ -21,6 +21,7 @@ import {
   Receipt,
   Ellipsis,
   X,
+  ArrowLeftRight,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -37,19 +38,27 @@ import { cn } from "@/lib/utils"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
 
+// Helper to normalize photo URL for display
+function getPhotoUrl(photo: string | undefined): string {
+  if (!photo) return ""
+  if (photo.startsWith("http")) return photo
+  return `${process.env.NEXT_PUBLIC_INSFORGE_URL}/api/storage/buckets/usuarios-fotos/objects/${photo}`
+}
+
 const navItems = [
   { href: "/dashboard", label: "Inicio", icon: Home },
   { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart, adminOnly: true, vendedorOnly: true },
   { href: "/dashboard/facturacion", label: "Facturas", icon: FileText, adminOnly: true },
+  { href: "/dashboard/devoluciones", label: "Devoluciones", icon: ArrowLeftRight, adminOnly: true },
   { href: "/dashboard/entregas", label: "Entregas", icon: Truck, adminOnly: true, distributorOnly: true },
   { href: "/dashboard/compras", label: "Compras", icon: Package, adminOnly: true },
-  { href: "/dashboard/gastos", label: "Gastos", icon: Receipt, adminOnly: true },
+  { href: "/dashboard/gastos", label: "Gastos / Deudas", icon: Receipt, adminOnly: true },
   { href: "/dashboard/inventario", label: "Inventario", icon: Package, adminOnly: true },
   { href: "/dashboard/clientes", label: "Clientes", icon: Users },
   { href: "/dashboard/proveedores-categorias", label: "Proveedores", icon: FolderTree, adminOnly: true },
   { href: "/dashboard/reportes", label: "Reportes", icon: BarChart3, adminOnly: true },
   { href: "/dashboard/usuarios", label: "Usuarios", icon: Users, adminOnly: true },
-  { href: "/dashboard/configuracion", label: "Config", icon: Settings, adminOnly: true },
+  { href: "/dashboard/configuracion", label: "Configuraciones", icon: Settings, adminOnly: true },
 ]
 
 export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) => void }) {
@@ -154,9 +163,9 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
             {/* User info */}
             <div className="flex items-center gap-3 px-5 pt-5 pb-3">
               <div className="relative flex-shrink-0">
-                <div className="w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center overflow-hidden">
+                <div className="w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/60 ring-2 ring-primary/20 ring-offset-1 ring-offset-card overflow-hidden flex items-center justify-center">
                   {user?.foto ? (
-                    <img src={user.foto} alt={user.nombre} className="w-full h-full object-cover" />
+                    <img src={getPhotoUrl(user.foto)} alt={user.nombre} className="w-full h-full object-cover rounded-full" />
                   ) : (
                     <Users className="h-5 w-5 text-primary" />
                   )}
@@ -273,9 +282,9 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
             !isExpanded && "justify-center p-1"
           )}>
             <div className="relative flex-shrink-0">
-              <div className="w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/20 flex items-center justify-center overflow-hidden">
+              <div className="relative w-10 h-10 rounded-full bg-primary/10 border-2 border-primary/60 ring-2 ring-primary/20 ring-offset-1 ring-offset-sidebar overflow-hidden flex items-center justify-center">
                 {user?.foto ? (
-                  <Image src={user.foto || "/placeholder.svg"} alt={user.nombre} fill className="object-cover" />
+                  <Image src={getPhotoUrl(user.foto) || "/placeholder.svg"} alt={user.nombre} fill className="object-cover rounded-full" />
                 ) : (
                   <Users className="h-5 w-5 text-primary" />
                 )}

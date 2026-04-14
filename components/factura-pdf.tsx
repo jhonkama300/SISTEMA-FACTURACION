@@ -97,6 +97,15 @@ async function descargarFacturaPDF(data: FacturaData) {
 function generarHTMLFactura(data: FacturaData): string {
   const empresa = 'JOTICA SAS'
   const nit = '123456789-3'
+  const direccion = 'Calle Principal #123'
+  const telefono = '+57 300 123 4567'
+  const email = 'info@jotica.com'
+
+  const fechaFormateada = data.fecha ? new Date(data.fecha).toLocaleDateString('es-CO', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric'
+  }) : '-'
 
   return `
     <!DOCTYPE html>
@@ -107,113 +116,139 @@ function generarHTMLFactura(data: FacturaData): string {
       <title>Factura ${data.noFactura}</title>
       <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { 
-          font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
-          font-size: 13px;
-          line-height: 1.6;
-          color: #1f2937;
-          padding: 20px;
+        body {
+          font-family: 'Arial', 'Helvetica', sans-serif;
+          font-size: 11px;
+          line-height: 1.5;
+          color: #333;
+          padding: 30px 40px;
+          background: #f5f5f5;
         }
-        .factura { 
-          max-width: 900px;
+        .factura {
+          max-width: 800px;
           margin: 0 auto;
           background: white;
+          padding: 40px;
+          box-shadow: 0 2px 10px rgba(0,0,0,0.1);
         }
-        
-        /* Header */
+
+        /* Header with logo and company info */
         .header {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 20px;
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
           margin-bottom: 30px;
           padding-bottom: 20px;
-          border-bottom: 3px solid #1e40af;
+          border-bottom: 4px solid #2c5aa0;
         }
-        .company-info h1 {
-          font-size: 24px;
+        .company-section {
+          flex: 1;
+        }
+        .company-section h1 {
+          font-size: 28px;
           font-weight: 700;
-          color: #1e40af;
-          margin-bottom: 5px;
+          color: #2c5aa0;
+          margin-bottom: 8px;
+          letter-spacing: 1px;
         }
-        .company-info p {
-          font-size: 12px;
-          color: #6b7280;
-          margin: 3px 0;
+        .company-section p {
+          font-size: 10px;
+          color: #666;
+          margin: 2px 0;
         }
-        .invoice-meta {
+        .company-section .nit {
+          font-weight: 600;
+          color: #333;
+          font-size: 11px;
+        }
+        .invoice-number-section {
           text-align: right;
         }
-        .invoice-meta-item {
-          margin-bottom: 10px;
-        }
-        .invoice-meta-label {
+        .invoice-number-section .label {
           font-size: 10px;
+          color: #666;
+          text-transform: uppercase;
           font-weight: 600;
-          color: #6b7280;
+          margin-bottom: 5px;
+        }
+        .invoice-number-section .value {
+          font-size: 24px;
+          font-weight: 700;
+          color: #2c5aa0;
+          margin-bottom: 15px;
+        }
+        .invoice-number-section .date {
+          font-size: 11px;
+          color: #333;
+        }
+
+        /* Client Information Section */
+        .client-section {
+          background: #f8f9fa;
+          padding: 15px 20px;
+          margin-bottom: 25px;
+          border-left: 4px solid #2c5aa0;
+        }
+        .client-section h3 {
+          font-size: 12px;
+          font-weight: 700;
+          color: #2c5aa0;
+          margin-bottom: 10px;
           text-transform: uppercase;
         }
-        .invoice-meta-value {
-          font-size: 14px;
-          font-weight: 700;
-          color: #1f2937;
-        }
-        
-        /* Info Grid */
-        .info-section {
+        .client-grid {
           display: grid;
           grid-template-columns: 1fr 1fr;
-          gap: 12px;
-          margin-bottom: 25px;
+          gap: 8px;
         }
-        .info-box {
-          padding: 12px;
-          background: #f3f4f6;
-          border-radius: 6px;
-          border-left: 4px solid #1e40af;
-        }
-        .info-box.full {
-          grid-column: 1 / -1;
-        }
-        .info-label {
-          font-size: 10px;
-          font-weight: 600;
-          color: #6b7280;
-          text-transform: uppercase;
+        .client-item {
           margin-bottom: 4px;
         }
-        .info-value {
-          font-size: 13px;
-          font-weight: 500;
-          color: #1f2937;
+        .client-item .label {
+          font-weight: 600;
+          color: #666;
+          font-size: 9px;
+          text-transform: uppercase;
         }
-        
-        /* Table */
+        .client-item .value {
+          font-weight: 500;
+          color: #333;
+          font-size: 11px;
+        }
+
+        /* Products Table */
+        .table-container {
+          margin: 25px 0;
+        }
         .table {
           width: 100%;
           border-collapse: collapse;
-          margin: 25px 0;
         }
         .table thead {
-          background: #1e40af;
+          background: #2c5aa0;
           color: white;
         }
         .table th {
-          padding: 10px 12px;
+          padding: 12px 15px;
           text-align: left;
-          font-size: 11px;
-          font-weight: 600;
+          font-size: 10px;
+          font-weight: 700;
           text-transform: uppercase;
+          letter-spacing: 0.5px;
         }
         .table th.text-right {
           text-align: right;
         }
         .table tbody tr {
-          border-bottom: 1px solid #e5e7eb;
+          border-bottom: 1px solid #e0e0e0;
+        }
+        .table tbody tr:nth-child(even) {
+          background: #fafafa;
         }
         .table td {
-          padding: 12px;
-          font-size: 12px;
-          color: #374151;
+          padding: 12px 15px;
+          font-size: 10px;
+          color: #333;
         }
         .table td.text-right {
           text-align: right;
@@ -221,138 +256,179 @@ function generarHTMLFactura(data: FacturaData): string {
         .table td.text-bold {
           font-weight: 600;
         }
-        
-        /* Totals */
+
+        /* Totals Section */
         .totals-section {
           display: flex;
           justify-content: flex-end;
-          margin: 25px 0;
+          margin: 30px 0 20px;
         }
         .totals-box {
-          width: 280px;
+          width: 300px;
+          border: 2px solid #2c5aa0;
+          border-radius: 4px;
+          overflow: hidden;
         }
         .totals-row {
           display: flex;
           justify-content: space-between;
-          padding: 12px 15px;
-          border-bottom: 1px solid #e5e7eb;
-          font-size: 13px;
+          padding: 10px 15px;
+          border-bottom: 1px solid #e0e0e0;
+          font-size: 11px;
+        }
+        .totals-row:last-child {
+          border-bottom: none;
         }
         .totals-row.subtotal {
-          background: #f9fafb;
+          background: #f8f9fa;
         }
         .totals-row.discount {
-          background: #fef3c7;
-          color: #92400e;
+          background: #fff3cd;
+          color: #856404;
         }
-        .totals-row.discount .label {
-          font-weight: 600;
+        .totals-row.iva {
+          background: #f8f9fa;
         }
         .totals-row.total {
-          background: #1e40af;
+          background: #2c5aa0;
           color: white;
           padding: 15px;
-          border: none;
-          border-radius: 6px;
-          margin-top: 5px;
         }
         .totals-row.total .label {
           font-weight: 700;
-          font-size: 15px;
+          font-size: 13px;
         }
         .totals-row.total .value {
           font-size: 16px;
           font-weight: 700;
         }
-        .label {
+        .totals-row .label {
+          font-weight: 600;
+        }
+        .totals-row .value {
           font-weight: 500;
         }
-        .value {
-          font-weight: 600;
-          color: #1f2937;
-        }
-        
+
         /* Footer */
         .footer {
-          margin-top: 30px;
-          padding-top: 15px;
-          border-top: 1px solid #e5e7eb;
+          margin-top: 40px;
+          padding-top: 20px;
+          border-top: 2px solid #e0e0e0;
           text-align: center;
+        }
+        .footer p {
+          font-size: 10px;
+          color: #666;
+          margin: 3px 0;
+        }
+        .footer .thanks {
+          font-weight: 700;
+          color: #2c5aa0;
+          font-size: 12px;
+          margin-bottom: 5px;
+        }
+        .footer .legal {
+          font-size: 9px;
+          color: #999;
+        }
+
+        /* Additional Info */
+        .additional-info {
+          margin: 25px 0;
+          padding: 15px;
+          background: #f8f9fa;
+          border-radius: 4px;
+          border: 1px solid #e0e0e0;
+        }
+        .additional-info h4 {
           font-size: 11px;
-          color: #6b7280;
+          font-weight: 700;
+          color: #2c5aa0;
+          margin-bottom: 8px;
+        }
+        .additional-info p {
+          font-size: 10px;
+          color: #666;
+          margin: 2px 0;
         }
       </style>
     </head>
     <body>
       <div class="factura">
+        <!-- Header -->
         <div class="header">
-          <div class="company-info">
+          <div class="company-section">
             <h1>${empresa}</h1>
-            <p>NIT: ${nit}</p>
-            <p style="margin-top: 8px; font-size: 13px;">Soluciones integrales para tu negocio</p>
+            <p class="nit">NIT: ${nit}</p>
+            <p>${direccion}</p>
+            <p>Tel: ${telefono}</p>
+            <p>${email}</p>
           </div>
-          <div class="invoice-meta">
-            <div class="invoice-meta-item">
-              <div class="invoice-meta-label">Número de Factura</div>
-              <div class="invoice-meta-value">${data.noFactura}</div>
+          <div class="invoice-number-section">
+            <div class="label">FACTURA DE VENTA</div>
+            <div class="value">${data.noFactura}</div>
+            <div class="date">Fecha: ${fechaFormateada}</div>
+          </div>
+        </div>
+
+        <!-- Client Information -->
+        <div class="client-section">
+          <h3>Información del Cliente</h3>
+          <div class="client-grid">
+            <div class="client-item">
+              <div class="label">Cliente</div>
+              <div class="value">${data.nombreCliente}</div>
             </div>
-            <div class="invoice-meta-item">
-              <div class="invoice-meta-label">Fecha</div>
-              <div class="invoice-meta-value">${data.fecha}</div>
+            ${data.razonSocial ? `
+              <div class="client-item">
+                <div class="label">Razón Social</div>
+                <div class="value">${data.razonSocial}</div>
+              </div>
+            ` : ''}
+            ${data.poblacion ? `
+              <div class="client-item">
+                <div class="label">Población</div>
+                <div class="value">${data.poblacion}</div>
+              </div>
+            ` : ''}
+            ${data.direccion ? `
+              <div class="client-item">
+                <div class="label">Dirección</div>
+                <div class="value">${data.direccion}</div>
+              </div>
+            ` : ''}
+            <div class="client-item">
+              <div class="label">Vendedor</div>
+              <div class="value">${data.vendedor}</div>
             </div>
           </div>
         </div>
 
-        <div class="info-section">
-          <div class="info-box">
-            <div class="info-label">Cliente</div>
-            <div class="info-value">${data.nombreCliente}</div>
-          </div>
-          ${data.razonSocial ? `
-            <div class="info-box">
-              <div class="info-label">Razón Social</div>
-              <div class="info-value">${data.razonSocial}</div>
-            </div>
-          ` : ''}
-          ${data.poblacion ? `
-            <div class="info-box">
-              <div class="info-label">Población</div>
-              <div class="info-value">${data.poblacion}</div>
-            </div>
-          ` : ''}
-          <div class="info-box">
-            <div class="info-label">Vendedor</div>
-            <div class="info-value">${data.vendedor}</div>
-          </div>
-          ${data.direccion ? `
-            <div class="info-box full">
-              <div class="info-label">Dirección</div>
-              <div class="info-value">${data.direccion}</div>
-            </div>
-          ` : ''}
-        </div>
-
-        <table class="table">
-          <thead>
-            <tr>
-              <th>Descripción</th>
-              <th class="text-right" style="width: 80px;">Cantidad</th>
-              <th class="text-right" style="width: 100px;">Valor Unit.</th>
-              <th class="text-right" style="width: 100px;">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${data.productos.map(p => `
+        <!-- Products Table -->
+        <div class="table-container">
+          <table class="table">
+            <thead>
               <tr>
-                <td>${p.nombre || p.descripcion || 'Producto sin nombre'}</td>
-                <td class="text-right">${p.cantidad || 0}</td>
-                <td class="text-right">$${((p.precioUnitario || p.vrVenta || 0) || 0).toLocaleString('es-CO')}</td>
-                <td class="text-right text-bold">$${((p.subtotal || p.total || 0) || 0).toLocaleString('es-CO')}</td>
+                <th style="width: 50%;">Descripción</th>
+                <th class="text-right" style="width: 10%;">Cant.</th>
+                <th class="text-right" style="width: 20%;">Valor Unit.</th>
+                <th class="text-right" style="width: 20%;">Total</th>
               </tr>
-            `).join('')}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              ${data.productos.map(p => `
+                <tr>
+                  <td>${p.nombre || p.descripcion || 'Producto sin nombre'}</td>
+                  <td class="text-right">${p.cantidad || 0}</td>
+                  <td class="text-right">$${((p.precioUnitario || p.vrVenta || 0) || 0).toLocaleString('es-CO')}</td>
+                  <td class="text-right text-bold">$${((p.subtotal || p.total || 0) || 0).toLocaleString('es-CO')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
 
+        <!-- Totals -->
         <div class="totals-section">
           <div class="totals-box">
             <div class="totals-row subtotal">
@@ -365,8 +441,8 @@ function generarHTMLFactura(data: FacturaData): string {
                 <span class="value">-$${(data.descuentoGlobal || 0).toLocaleString('es-CO')}</span>
               </div>
             ` : ''}
-            <div class="totals-row subtotal">
-              <span class="label">IVA ${data.ivaAplicable ? '(Aplicado)' : '(0%)'}:</span>
+            <div class="totals-row iva">
+              <span class="label">IVA ${data.ivaAplicable ? '(19%)' : '(0%)'}:</span>
               <span class="value">$${(data.iva || 0).toLocaleString('es-CO')}</span>
             </div>
             <div class="totals-row total">
@@ -376,9 +452,17 @@ function generarHTMLFactura(data: FacturaData): string {
           </div>
         </div>
 
+        <!-- Additional Info -->
+        <div class="additional-info">
+          <h4>Información Adicional</h4>
+          <p>Este documento es válido como comprobante de pago</p>
+          <p>Factura generada el ${fechaFormateada}</p>
+        </div>
+
+        <!-- Footer -->
         <div class="footer">
-          <p>Gracias por su confianza y preferencia</p>
-          <p style="margin-top: 4px; font-size: 11px;">Este documento es válido como comprobante de pago</p>
+          <p class="thanks">¡Gracias por su confianza y preferencia!</p>
+          <p class="legal">${empresa} - NIT: ${nit} - ${direccion} - Tel: ${telefono}</p>
         </div>
       </div>
     </body>

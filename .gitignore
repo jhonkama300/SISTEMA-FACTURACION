@@ -8,3 +8,17 @@ node_modules/
 .next/
 .env*.local
 .DS_Store
+# InsForge & AI agent skills
+.insforge
+.agent
+.agents
+.augment
+.claude
+.cline
+.github/copilot*
+.kilocode
+.qoder
+.qwen
+.roo
+.trae
+.windsurf

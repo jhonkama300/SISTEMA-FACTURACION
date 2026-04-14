@@ -35,18 +35,9 @@ import {
 } from "@/components/ui/select"
 import { PageHeader } from "@/components/ui/page-header"
 import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard, Truck } from "lucide-react"
-import { 
-  collection, 
-  getDocs, 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
-  doc,
-  query,
-  where,
-  onSnapshot
-} from "firebase/firestore"
-import { db, getDb } from "@/lib/firebase"
+import { getInsforge, uploadToStorage, deleteFromStorage } from "@/lib/insforge"
+import { useRealtimeData } from "@/hooks/use-realtime-data"
+import bcrypt from "bcryptjs"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
@@ -59,14 +50,9 @@ interface Usuario {
   telefono: string
   rol: UserRole
   estado: "Activo" | "Inactivo"
-  ultimoAcceso: string
+  ultimo_acceso: string
   foto?: string
   password?: string
-  isVisible?: boolean
-}
-
-function loadUsers() {
-  // Function to load users from the database
 }
 
 export default function UsuariosPage() {
@@ -80,11 +66,13 @@ export default function UsuariosPage() {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [selectedUser, setSelectedUser] = useState<Usuario | null>(null)
   const [fotoPreview, setFotoPreview] = useState<string>("")
-  const [loading, setLoading] = useState(true)
+  const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [saving, setSaving] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showChangeRoleConfirm, setShowChangeRoleConfirm] = useState(false)
   const [selectedUserForRoleChange, setSelectedUserForRoleChange] = useState<{ usuario: Usuario; nuevoRol: UserRole } | null>(null)
+  const [showCreateConfirm, setShowCreateConfirm] = useState(false)
+  const [showEditConfirm, setShowEditConfirm] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   
   const [formData, setFormData] = useState({
@@ -98,57 +86,35 @@ export default function UsuariosPage() {
     password: ""
   })
 
-  // Real-time listener for users
-  useEffect(() => {
-    if (typeof window === "undefined" || !db) {
-      toast({
-        title: "Error",
-        description: "Error de conexión con la base de datos",
-        variant: "destructive"
-      })
-      return
-    }
-
-    setLoading(true)
-    const usersRef = collection(db, "usuarios")
-    
-    const unsubscribe = onSnapshot(usersRef, (snapshot) => {
-      const usersData: Usuario[] = []
-      snapshot.forEach((doc) => {
-        const data = doc.data()
-        // Only show users with isVisible === true (or undefined for backwards compatibility)
-        if (data.isVisible === false) {
-          return
-        }
-        usersData.push({
-          id: doc.id,
-          identificacion: data.identificacion || "",
-          nombre: data.nombre || "",
-          email: data.email || "",
-          telefono: data.telefono || "",
-          rol: data.rol || "Vendedor",
-          estado: data.estado || "Activo",
-          ultimoAcceso: data.ultimoAcceso || "-",
-          foto: data.foto || "",
-          isVisible: data.isVisible !== false,
-        })
-      })
-      
-      setUsuarios(usersData)
-      setLoading(false)
-    }, (error) => {
+  const loadUsuariosData = useCallback(async () => {
+    const insforge = getInsforge()
+    const { data, error } = await insforge.database.from("usuarios").select()
+    if (error) {
       console.error("Error loading users:", error)
-      toast({
-        title: "Error",
-        description: "Error al cargar los usuarios",
-        variant: "destructive"
-      })
-      setLoading(false)
-    })
-
-    // Cleanup subscription on unmount
-    return () => unsubscribe()
+      toast({ title: "Error", description: "Error al cargar los usuarios", variant: "destructive" })
+      return []
+    }
+    return (data as any[]).map(u => ({
+      id: u.id,
+      identificacion: u.identificacion || "",
+      nombre: u.nombre || "",
+      email: u.email || "",
+      telefono: u.telefono || "",
+      rol: u.rol || "Vendedor",
+      estado: u.estado || "Activo",
+      ultimo_acceso: u.ultimo_acceso || "-",
+      foto: u.foto || "",
+    })) as Usuario[]
   }, [toast])
+
+  const { data: realtimeUsuarios, loading, refetch } = useRealtimeData(loadUsuariosData, ["usuarios"])
+
+  // Sync realtime data to local state
+  useEffect(() => {
+    if (realtimeUsuarios) {
+      setUsuarios(realtimeUsuarios)
+    }
+  }, [realtimeUsuarios])
 
   const totalUsuarios = usuarios.length
   const administradores = usuarios.filter(u => u.rol === "Administrador").length
@@ -164,7 +130,7 @@ export default function UsuariosPage() {
     return matchBusqueda && matchRol
   })
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
       if (file.size > 2 * 1024 * 1024) {
@@ -175,17 +141,45 @@ export default function UsuariosPage() {
         })
         return
       }
-      const reader = new FileReader()
-      reader.onloadend = () => {
-        const result = reader.result as string
-        setFotoPreview(result)
-        setFormData(prev => ({ ...prev, foto: result }))
+
+      try {
+        setUploadingPhoto(true)
+        // Upload to InsForge storage bucket "usuarios-fotos"
+        const photoUrl = await uploadToStorage(file, "usuarios-fotos", formData.identificacion || "temp")
+        setFotoPreview(photoUrl)
+        setFormData(prev => ({ ...prev, foto: photoUrl }))
+      } catch (error) {
+        console.error("Error uploading photo:", error)
+        toast({
+          title: "Error al subir imagen",
+          description: "No se pudo subir la imagen. Verifica la configuración del bucket en InsForge.",
+          variant: "destructive"
+        })
+      } finally {
+        setUploadingPhoto(false)
       }
-      reader.readAsDataURL(file)
     }
   }
 
-  const removeFoto = () => {
+  const removeFoto = async () => {
+    const currentFoto = formData.foto
+
+    // Delete from storage bucket if it's a URL
+    if (currentFoto && currentFoto.startsWith("http")) {
+      try {
+        // Extract file key from URL: .../objects/KEY
+        const keyMatch = currentFoto.match(/\/objects\/(.+)$/)
+        if (keyMatch) {
+          const key = decodeURIComponent(keyMatch[1])
+          await deleteFromStorage("usuarios-fotos", key)
+          console.log("[Storage] Deleted file from bucket:", key)
+        }
+      } catch (error) {
+        console.error("[Storage] Failed to delete file:", error)
+        // Continue anyway - just clear the local state
+      }
+    }
+
     setFotoPreview("")
     setFormData(prev => ({ ...prev, foto: "" }))
     if (fileInputRef.current) {
@@ -208,10 +202,17 @@ export default function UsuariosPage() {
     setShowPassword(false)
   }
 
+  // Helper to normalize photo URL for display
+  const getPhotoUrl = (photo: string | undefined): string => {
+    if (!photo) return ""
+    // Already a full URL from upload
+    if (photo.startsWith("http")) return photo
+    // Relative path - construct full URL
+    return `${process.env.NEXT_PUBLIC_INSFORGE_URL}/api/storage/buckets/usuarios-fotos/objects/${photo}`
+  }
+
   const handleCreate = async () => {
     try {
-      setSaving(true)
-
       // Validación de campos requeridos
       if (!formData.identificacion || !formData.nombre || !formData.password) {
         toast({
@@ -219,7 +220,6 @@ export default function UsuariosPage() {
           description: "Identificación, nombre y contraseña son obligatorios",
           variant: "destructive"
         })
-        setSaving(false)
         return
       }
 
@@ -230,7 +230,6 @@ export default function UsuariosPage() {
           description: "El formato del email no es válido",
           variant: "destructive"
         })
-        setSaving(false)
         return
       }
 
@@ -241,7 +240,6 @@ export default function UsuariosPage() {
           description: "El teléfono debe contener solo números",
           variant: "destructive"
         })
-        setSaving(false)
         return
       }
 
@@ -252,26 +250,28 @@ export default function UsuariosPage() {
           description: "La contraseña debe tener al menos 6 caracteres",
           variant: "destructive"
         })
-        setSaving(false)
         return
       }
 
-      if (!db) {
-        toast({
-          title: "Error",
-          description: "Error de conexión con la base de datos",
-          variant: "destructive"
-        })
-        setSaving(false)
-        return
-      }
+      setShowCreateConfirm(true)
+    } catch (error) {
+      console.error("Error in handleCreate:", error)
+    }
+  }
+
+  const confirmCreate = async () => {
+    try {
+      setSaving(true)
+
+      const insforge = getInsforge()
 
       // Check if identification already exists
-      const usersRef = collection(db, "usuarios")
-      const q = query(usersRef, where("identificacion", "==", formData.identificacion))
-      const existingUsers = await getDocs(q)
-      
-      if (!existingUsers.empty) {
+      const { data: existingUsers } = await insforge.database
+        .from("usuarios")
+        .select()
+        .eq("identificacion", formData.identificacion)
+
+      if (existingUsers && existingUsers.length > 0) {
         toast({
           title: "Usuario Duplicado",
           description: `Ya existe un usuario con la identificación ${formData.identificacion}. Por favor usa otra identificación.`,
@@ -284,10 +284,12 @@ export default function UsuariosPage() {
 
       // Check if email already exists (if provided)
       if (formData.email) {
-        const emailQuery = query(usersRef, where("email", "==", formData.email))
-        const existingEmails = await getDocs(emailQuery)
-        
-        if (!existingEmails.empty) {
+        const { data: existingEmails } = await insforge.database
+          .from("usuarios")
+          .select()
+          .eq("email", formData.email)
+
+        if (existingEmails && existingEmails.length > 0) {
           toast({
             title: "Email Duplicado",
             description: `El email ${formData.email} ya está registrado. Por favor usa otro email.`,
@@ -299,7 +301,9 @@ export default function UsuariosPage() {
         }
       }
 
-      const nuevoUsuario = {
+      const hashedPassword = await bcrypt.hash(formData.password, 10)
+
+      const { error } = await insforge.database.from("usuarios").insert({
         identificacion: formData.identificacion,
         nombre: formData.nombre,
         email: formData.email,
@@ -307,22 +311,20 @@ export default function UsuariosPage() {
         rol: formData.rol,
         estado: formData.estado,
         foto: formData.foto,
-        password: formData.password,
-        ultimoAcceso: "-",
-        isVisible: true,
-        createdAt: new Date().toISOString(),
-        createdBy: currentUser?.id || "unknown"
-      }
+        password: hashedPassword,
+        ultimo_acceso: "-",
+      })
 
-      await addDoc(collection(db, "usuarios"), nuevoUsuario)
-      
+      if (error) throw error
+
       toast({
         title: "Usuario creado",
         description: "El usuario se ha creado exitosamente"
       })
+      setShowCreateConfirm(false)
       setIsCreateOpen(false)
       resetForm()
-      loadUsers()
+      refetch()
     } catch (error) {
       console.error("Error creating user:", error)
       toast({
@@ -337,37 +339,39 @@ export default function UsuariosPage() {
 
   const handleEdit = async () => {
     if (!selectedUser) return
-    
-    try {
-      setSaving(true)
 
+    try {
       if (!formData.identificacion || !formData.nombre) {
         toast({
           title: "Error",
           description: "Identificación y nombre son obligatorios",
           variant: "destructive"
         })
-        setSaving(false)
         return
       }
 
-      if (!db) {
-        toast({
-          title: "Error",
-          description: "Error de conexión con la base de datos",
-          variant: "destructive"
-        })
-        setSaving(false)
-        return
-      }
+      setShowEditConfirm(true)
+    } catch (error) {
+      console.error("Error in handleEdit:", error)
+    }
+  }
+
+  const confirmEdit = async () => {
+    if (!selectedUser) return
+
+    try {
+      setSaving(true)
+
+      const insforge = getInsforge()
 
       // Check if identification already exists (excluding current user)
       if (formData.identificacion !== selectedUser.identificacion) {
-        const usersRef = collection(db, "usuarios")
-        const q = query(usersRef, where("identificacion", "==", formData.identificacion))
-        const existingUsers = await getDocs(q)
-        
-        if (!existingUsers.empty) {
+        const { data: existingUsers } = await insforge.database
+          .from("usuarios")
+          .select()
+          .eq("identificacion", formData.identificacion)
+
+        if (existingUsers && existingUsers.length > 0) {
           toast({
             title: "Error",
             description: "Ya existe un usuario con este número de identificación",
@@ -386,44 +390,59 @@ export default function UsuariosPage() {
         rol: formData.rol,
         estado: formData.estado,
         foto: formData.foto,
-        updatedAt: new Date().toISOString(),
-        updatedBy: currentUser?.id || "unknown"
       }
 
       // Only update password if a new one is provided
       if (formData.password) {
-        updateData.password = formData.password
+        updateData.password = await bcrypt.hash(formData.password, 10)
       }
 
-      const userRef = doc(getDb(), "usuarios", selectedUser.id)
-      await updateDoc(userRef, updateData)
+      console.log("[Usuarios] Updating user:", selectedUser.id, "with data:", updateData)
+
+      const { error: updateError } = await insforge.database
+        .from("usuarios")
+        .update(updateData)
+        .eq("id", selectedUser.id)
+
+      if (updateError) {
+        console.error("[Usuarios] Update error:", updateError)
+        throw new Error(`Failed to update user: ${updateError}`)
+      }
+
+      // If the user updated their own profile photo, update the auth context
+      if (currentUser?.id === selectedUser.id && formData.foto) {
+        const storedUser = JSON.parse(localStorage.getItem("currentUser") || "{}")
+        storedUser.foto = formData.foto
+        localStorage.setItem("currentUser", JSON.stringify(storedUser))
+        // Force a page reload to update the sidebar
+        window.location.reload()
+      }
 
       // If the user is a Vendedor and name changed, update all clients assigned to this vendor
-      if ((selectedUser.rol === "Vendedor" || formData.rol === "Vendedor") && 
+      if ((selectedUser.rol === "Vendedor" || formData.rol === "Vendedor") &&
           formData.nombre !== selectedUser.nombre) {
         try {
-          const clientesRef = collection(db, "clientes")
-          const q = query(clientesRef, where("vendedorId", "==", selectedUser.id))
-          const clientesSnapshot = await getDocs(q)
-          
-          const updatePromises = clientesSnapshot.docs.map(clienteDoc => {
-            return updateDoc(doc(getDb(), "clientes", clienteDoc.id), {
-              vendedor: formData.nombre,
-              updatedAt: new Date().toISOString()
-            })
-          })
-          
-          await Promise.all(updatePromises)
-          
-          if (clientesSnapshot.docs.length > 0) {
+          const { data: clientesData } = await insforge.database
+            .from("clientes")
+            .select()
+            .eq("vendedor_id", selectedUser.id)
+
+          if (clientesData && clientesData.length > 0) {
+            await Promise.all(
+              (clientesData as any[]).map(c =>
+                insforge.database.from("clientes").update({
+                  vendedor: formData.nombre,
+                  updated_at: new Date().toISOString()
+                }).eq("id", c.id)
+              )
+            )
             toast({
               title: "Clientes actualizados",
-              description: `Se actualizaron ${clientesSnapshot.docs.length} clientes con el nuevo nombre del vendedor`
+              description: `Se actualizaron ${clientesData.length} clientes con el nuevo nombre del vendedor`
             })
           }
         } catch (clientError) {
           console.error("Error updating clients:", clientError)
-          // Don't fail the entire operation, just log the error
         }
       }
       
@@ -431,9 +450,11 @@ export default function UsuariosPage() {
         title: "Usuario actualizado",
         description: "El usuario se ha actualizado exitosamente"
       })
+      setShowEditConfirm(false)
       setIsEditOpen(false)
       setSelectedUser(null)
       resetForm()
+      refetch()
     } catch (error) {
       console.error("Error updating user:", error)
       toast({
@@ -448,10 +469,10 @@ export default function UsuariosPage() {
 
   const handleDelete = async () => {
     if (!selectedUser) return
-    
+
     try {
       setSaving(true)
-      
+
       // Prevent deleting yourself
       if (selectedUser.id === currentUser?.id) {
         toast({
@@ -463,26 +484,16 @@ export default function UsuariosPage() {
         return
       }
 
-      if (!db) {
-        toast({
-          title: "Error",
-          description: "Error de conexión con la base de datos",
-          variant: "destructive"
-        })
-        setSaving(false)
-        return
-      }
+      const insforge = getInsforge()
+      await insforge.database.from("usuarios").delete().eq("id", selectedUser.id)
 
-      const userRef = doc(getDb(), "usuarios", selectedUser.id)
-      await deleteDoc(userRef)
-      
       toast({
         title: "Usuario eliminado",
         description: "El usuario se ha eliminado exitosamente"
       })
       setIsDeleteOpen(false)
       setSelectedUser(null)
-      loadUsers()
+      refetch()
     } catch (error) {
       console.error("Error deleting user:", error)
       toast({
@@ -514,29 +525,19 @@ export default function UsuariosPage() {
 
       setSaving(true)
 
-      if (!db) {
-        toast({
-          title: "Error",
-          description: "Error de conexión con la base de datos",
-          variant: "destructive"
-        })
-        setSaving(false)
-        return
-      }
-
-      const userRef = doc(getDb(), "usuarios", usuario.id)
-      await updateDoc(userRef, {
+      const insforge = getInsforge()
+      await insforge.database.from("usuarios").update({
         rol: nuevoRol,
-        updatedAt: new Date().toISOString(),
-        updatedBy: currentUser?.id || "unknown"
-      })
+        updated_at: new Date().toISOString(),
+        updated_by: currentUser?.id || "unknown"
+      }).eq("id", usuario.id)
 
       toast({
         title: "Rol actualizado",
         description: `El rol de ${usuario.nombre} ha sido cambiado a ${nuevoRol}`,
       })
 
-      // The real-time listener will update the state automatically
+      refetch()
     } catch (error) {
       console.error("Error updating role:", error)
       toast({
@@ -561,7 +562,8 @@ export default function UsuariosPage() {
       foto: usuario.foto || "",
       password: ""
     })
-    setFotoPreview(usuario.foto || "")
+    // Normalize photo URL
+    setFotoPreview(getPhotoUrl(usuario.foto))
     setIsEditOpen(true)
   }
 
@@ -744,7 +746,7 @@ export default function UsuariosPage() {
                         <div className="flex flex-col items-center text-center gap-4">
                           <Avatar className="h-20 w-20 border-4 border-background shadow-lg group-hover:scale-110 transition-transform duration-300">
                             {usuario.foto ? (
-                              <AvatarImage src={usuario.foto || "/placeholder.svg"} alt={usuario.nombre} />
+                              <AvatarImage src={getPhotoUrl(usuario.foto) || "/placeholder.svg"} alt={usuario.nombre} />
                             ) : (
                               <AvatarFallback className="text-lg bg-primary/10 text-primary">
                                 {getInitials(usuario.nombre)}
@@ -802,7 +804,7 @@ export default function UsuariosPage() {
 
                           <div className="flex items-center gap-2 text-xs text-muted-foreground">
                             <Calendar className="h-3 w-3" />
-                            <span>Último acceso: {usuario.ultimoAcceso}</span>
+                            <span>Último acceso: {usuario.ultimo_acceso}</span>
                           </div>
 
                           <div className="flex gap-2 w-full pt-4 border-t">
@@ -875,7 +877,7 @@ export default function UsuariosPage() {
                       variant="destructive"
                       size="icon"
                       className="absolute -top-2 -right-2 h-8 w-8 rounded-full shadow-lg"
-                      onClick={removeFoto}
+                      onClick={() => removeFoto()}
                     >
                       <X className="h-4 w-4" />
                     </Button>
@@ -887,10 +889,15 @@ export default function UsuariosPage() {
                     variant="outline"
                     size="sm"
                     onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingPhoto}
                     className="gap-2"
                   >
-                    <Upload className="h-4 w-4" />
-                    Subir foto
+                    {uploadingPhoto ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    {uploadingPhoto ? "Subiendo..." : "Subir foto"}
                   </Button>
                   <input
                     ref={fileInputRef}
@@ -898,6 +905,7 @@ export default function UsuariosPage() {
                     accept="image/*"
                     className="hidden"
                     onChange={handleFileChange}
+                    disabled={uploadingPhoto}
                   />
                 </div>
               </div>
@@ -1063,7 +1071,7 @@ export default function UsuariosPage() {
                       variant="destructive"
                       size="icon"
                       className="absolute -top-2 -right-2 h-8 w-8 rounded-full shadow-lg"
-                      onClick={removeFoto}
+                      onClick={() => removeFoto()}
                     >
                       <X className="h-4 w-4" />
                     </Button>
@@ -1075,10 +1083,15 @@ export default function UsuariosPage() {
                     variant="outline"
                     size="sm"
                     onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingPhoto}
                     className="gap-2"
                   >
-                    <Upload className="h-4 w-4" />
-                    Subir foto
+                    {uploadingPhoto ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    {uploadingPhoto ? "Subiendo..." : "Subir foto"}
                   </Button>
                   <input
                     ref={fileInputRef}
@@ -1086,6 +1099,7 @@ export default function UsuariosPage() {
                     accept="image/*"
                     className="hidden"
                     onChange={handleFileChange}
+                    disabled={uploadingPhoto}
                   />
                 </div>
               </div>
@@ -1261,12 +1275,83 @@ export default function UsuariosPage() {
                     setShowChangeRoleConfirm(false)
                     setSelectedUserForRoleChange(null)
                   }
-                }} 
-                disabled={saving} 
+                }}
+                disabled={saving}
                 className="bg-blue-600 hover:bg-blue-700 text-white"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Cambiar Rol
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* AlertDialog - Confirmar Creación de Usuario */}
+        <AlertDialog open={showCreateConfirm} onOpenChange={setShowCreateConfirm}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>¿Confirmar registro de usuario?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Estás por registrar un nuevo usuario con los siguientes datos:
+                <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
+                    <span className="font-semibold">{formData.nombre}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-600 dark:text-slate-400">Identificación:</span>
+                    <span className="font-semibold">{formData.identificacion}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-600 dark:text-slate-400">Rol:</span>
+                    <span className="font-semibold">{formData.rol}</span>
+                  </div>
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={confirmCreate} disabled={saving} className="bg-emerald-600 hover:bg-emerald-700">
+                {saving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Creando...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Registro
+                  </>
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* AlertDialog - Confirmar Edición de Usuario */}
+        <AlertDialog open={showEditConfirm} onOpenChange={setShowEditConfirm}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Estás por actualizar la información del usuario{" "}
+                <span className="font-semibold text-slate-900">{selectedUser?.nombre}</span>.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={confirmEdit} disabled={saving} className="bg-blue-600 hover:bg-blue-700">
+                {saving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Guardando...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Cambios
+                  </>
+                )}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -59,11 +59,11 @@ import { CardHeader } from "@/components/ui/card"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
-import { useState, useEffect } from "react"
-import { doc, getDoc, updateDoc, collection, addDoc, getDocs, query, where, Timestamp } from "firebase/firestore"
-import { getDb } from "@/lib/firebase"
+import { useState, useEffect, useCallback } from "react"
+import { getInsforge } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
+import { useRealtimeData } from "@/hooks/use-realtime-data"
 import {
   FileText,
   User,
@@ -78,7 +78,7 @@ import {
 
 // Types
 interface Cliente {
-  id: number
+  id: string
   codigo: string
   poblacion: string
   nombre: string
@@ -90,7 +90,7 @@ interface Cliente {
 }
 
 interface Producto {
-  id: number
+  id: string
   codigo: string
   nombre: string
   descripcion: string
@@ -110,7 +110,7 @@ interface ItemVenta {
 }
 
 interface Venta {
-  id: number
+  id: string
   fecha: string
   cliente?: Cliente
   items: ItemVenta[]
@@ -122,8 +122,6 @@ interface Venta {
   estado: "completada" | "pendiente" | "anulada"
   noAfectaInventario?: boolean
 }
-
-// Mock data removed - using Firebase instead
 
 export default function VentasPage() {
   // State
@@ -144,13 +142,6 @@ export default function VentasPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [noAfectaInventario, setNoAfectaInventario] = useState(false)
 
-  // Firebase data
-  const [clientes, setClientes] = useState<Cliente[]>([])
-  const [productos, setProductos] = useState<Producto[]>([])
-  const [vendedores, setVendedores] = useState<string[]>([])
-  const [distribuidores, setDistribuidores] = useState<{ id: string, nombre: string }[]>([])
-  const [dataLoading, setDataLoading] = useState(true)
-
   // Auto-fill vendedor if user is Vendedor and disable editing
   useEffect(() => {
     if (user && user.rol === "Vendedor") {
@@ -158,63 +149,58 @@ export default function VentasPage() {
     }
   }, [user])
 
-  // Load data from Firebase
-  useEffect(() => {
-    const loadData = async () => {
-      try {
-        const db = getDb()
+  // Realtime data loading for ventas
+  const loadVentasData = useCallback(async () => {
+    const insforge = getInsforge()
+    const [{ data: clientesData }, { data: productosData }, { data: usuariosData }] = await Promise.all([
+      insforge.database.from("clientes").select(),
+      insforge.database.from("productos").select(),
+      insforge.database.from("usuarios").select(),
+    ])
 
-        // Load clientes
-        const clientesSnapshot = await getDocs(collection(db, "clientes"))
-        const clientesData: Cliente[] = clientesSnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        } as unknown as Cliente))
-        setClientes(clientesData)
+    const clientesMapped = (clientesData as any[] || []).map(d => ({
+      id: d.id as string,
+      codigo: d.codigo || "",
+      poblacion: d.poblacion || "",
+      nombre: d.nombre || "",
+      negocio: d.negocio || "",
+      direccion: d.direccion || "",
+      telefono: d.telefono || "",
+      nit: d.nit || "",
+      vendedor: d.vendedor || "",
+    }))
 
-        // Load productos
-        const productosSnapshot = await getDocs(collection(db, "productos"))
-        const productosData: Producto[] = productosSnapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        } as unknown as Producto))
-        setProductos(productosData)
+    const productosMapped = (productosData as any[] || []).map(d => ({
+      id: d.id,
+      codigo: d.codigo || "",
+      nombre: d.nombre || "",
+      descripcion: d.descripcion || "",
+      precioVenta: d.precio_venta || 0,
+      precioCompra: d.precio_compra || 0,
+      stock: d.stock || 0,
+      categoria: d.categoria || "",
+    }))
 
-        // Load vendedores y distribuidores (unique user names with role Vendedor/Distribuidor)
-        const usuariosSnapshot = await getDocs(collection(db, "usuarios"))
-        const vendedoresData: string[] = []
-        const distribuidoresData: { id: string, nombre: string }[] = []
-        usuariosSnapshot.docs.forEach(doc => {
-          const userData = doc.data()
-          if (userData.rol === "Vendedor" && userData.nombre) {
-            if (!vendedoresData.includes(userData.nombre)) {
-              vendedoresData.push(userData.nombre)
-            }
-          }
-          if (userData.rol === "Distribuidor" && userData.nombre) {
-            distribuidoresData.push({
-              id: doc.id,
-              nombre: userData.nombre
-            })
-          }
-        })
-        setVendedores(vendedoresData)
-        setDistribuidores(distribuidoresData)
-
-        setDataLoading(false)
-      } catch (error) {
-        console.error("Error loading data:", error)
-        toast({
-          title: "Error",
-          description: "No se pudieron cargar los datos",
-          variant: "destructive",
-        })
-        setDataLoading(false)
+    const vendedoresData: string[] = []
+    const distribuidoresData: { id: string; nombre: string }[] = []
+    ;(usuariosData as any[] || []).forEach(u => {
+      if (u.rol === "Vendedor" && u.nombre && !vendedoresData.includes(u.nombre)) {
+        vendedoresData.push(u.nombre)
       }
-    }
+      if (u.rol === "Distribuidor" && u.nombre) {
+        distribuidoresData.push({ id: u.id, nombre: u.nombre })
+      }
+    })
 
-    loadData()
+    return { clientes: clientesMapped, productos: productosMapped, vendedores: vendedoresData, distribuidores: distribuidoresData }
   }, [])
+
+  const { data: ventasData, loading: dataLoading } = useRealtimeData(loadVentasData, ["clientes", "productos", "usuarios"])
+
+  const clientes = ventasData?.clientes || []
+  const productos = ventasData?.productos || []
+  const vendedores = ventasData?.vendedores || []
+  const distribuidores = ventasData?.distribuidores || []
 
   // Calculated values
   const precioTotalBase = items.reduce((acc, item) => acc + (item.cantidad * item.precioUnitario), 0)
@@ -356,12 +342,13 @@ export default function VentasPage() {
 
     setIsLoading(true)
     try {
-      const db = getDb()
+      const insforge = getInsforge()
       const noFactura = `FAC-${String(Date.now()).slice(-6)}`
+      const fechaISO = new Date().toISOString()
 
       const nuevaVenta: Venta = {
-        id: Date.now(),
-        fecha: new Date().toISOString(),
+        id: String(Date.now()),
+        fecha: fechaISO,
         cliente: clienteSeleccionado || undefined,
         items: items,
         subtotal: subtotal,
@@ -372,34 +359,55 @@ export default function VentasPage() {
         estado: "completada"
       }
 
-      // Save sale to Firebase
-      const ventaRef = await addDoc(collection(db, "ventas"), {
-        ...nuevaVenta,
-        vendedorId: user.id,
-        vendedorNombre: user.nombre,
-        noAfectaInventario: noAfectaInventario,
-        createdAt: Timestamp.now(),
-      })
+      // Save sale
+      const { data: ventaInserted } = await insforge.database.from("ventas").insert({
+        no_factura: noFactura,
+        fecha: fechaISO,
+        cliente_id: clienteSeleccionado?.id || "",
+        cliente_nombre: clienteSeleccionado?.nombre || "Cliente Mostrador",
+        poblacion: clienteSeleccionado?.poblacion || "",
+        items: items.map(item => ({
+          producto_id: item.producto.id,
+          codigo: item.producto.codigo,
+          nombre: item.producto.nombre,
+          cantidad: item.cantidad,
+          precio_unitario: item.precioUnitario,
+          descuento_porcentaje: item.descuentoPorcentaje || 0,
+          descuento_bruto: item.descuentoBruto || 0,
+          subtotal: item.subtotal,
+        })),
+        subtotal: subtotal,
+        descuento_global: descuentoGlobalMonto,
+        descuento_total: descuentoGlobalMonto + descuentoTotalItems,
+        total: total,
+        vendedor: vendedorSeleccionado,
+        vendedor_id: user.id,
+        vendedor_nombre: user.nombre,
+        no_afecta_inventario: noAfectaInventario,
+        estado: "completada",
+        created_at: fechaISO,
+      }).select()
+      const ventaId = (ventaInserted && ventaInserted.length > 0) ? (ventaInserted[0] as any).id : `v-${Date.now()}`
 
-      // Create corresponding invoice in facturas collection
-      await addDoc(collection(db, "facturas"), {
-        ventaId: ventaRef.id,
-        noFactura: noFactura,
+      // Create corresponding invoice
+      await insforge.database.from("facturas").insert({
+        venta_id: ventaId,
+        no_factura: noFactura,
         fecha: nuevaVenta.fecha,
         poblacion: clienteSeleccionado?.poblacion || "N/A",
-        nombreCliente: clienteSeleccionado?.nombre || "Cliente Mostrador",
-        razonSocial: clienteSeleccionado?.negocio || "N/A",
+        nombre_cliente: clienteSeleccionado?.nombre || "Cliente Mostrador",
+        razon_social: clienteSeleccionado?.negocio || "N/A",
         nit: clienteSeleccionado?.nit || "0",
         telefono: clienteSeleccionado?.telefono || "",
         direccion: clienteSeleccionado?.direccion || "",
         vendedor: vendedorSeleccionado,
-        vrFactura: nuevaVenta.total,
+        vr_factura: nuevaVenta.total,
         estado: "Pendiente",
-        vrDevolucion: 0,
+        vr_devolucion: 0,
         abono: 0,
         total: nuevaVenta.total,
         tipo: "venta",
-        noAfectaInventario: noAfectaInventario,
+        no_afecta_inventario: noAfectaInventario,
         productos: items.map(item => ({
           referencia: item.producto.codigo,
           cantidad: item.cantidad,
@@ -407,35 +415,26 @@ export default function VentasPage() {
           vrVenta: item.precioUnitario,
           total: item.subtotal
         })),
-        createdAt: Timestamp.now(),
+        created_at: fechaISO,
       })
 
-      // Update inventory for each product (only if "No Afecta Inventario" is NOT checked)
+      // Update inventory if needed
       if (!noAfectaInventario) {
         for (const item of items) {
-          const productRef = doc(db, "productos", String(item.producto.id))
-          const productDoc = await getDoc(productRef)
-
-          if (productDoc.exists()) {
-            const currentStock = productDoc.data().stock || 0
-            const newStock = Math.max(0, currentStock - item.cantidad)
-
-            await updateDoc(productRef, {
-              stock: newStock,
-              ultimaActualizacion: Timestamp.now(),
-            })
+          const { data: prodData } = await insforge.database.from("productos").select().eq("id", String(item.producto.id)).limit(1)
+          if (prodData && prodData.length > 0) {
+            const prod = prodData[0] as any
+            const newStock = Math.max(0, (prod.stock || 0) - item.cantidad)
+            await insforge.database.from("productos").update({ stock: newStock }).eq("id", String(item.producto.id))
           }
         }
       }
 
-      // Create delivery (entrega) if distribuidor is assigned and there's a client
+      // Create entrega if distribuidor assigned
       if (distribuidorSeleccionado && clienteSeleccionado) {
         const distribuidorData = distribuidores.find(d => d.id === distribuidorSeleccionado)
-
         const productosList = items.map(item => {
-          if (!item.producto?.nombre) {
-            throw new Error(`Producto sin nombre en el carrito`)
-          }
+          if (!item.producto?.nombre) throw new Error(`Producto sin nombre en el carrito`)
           return {
             nombre: item.producto.nombre,
             codigo: item.producto.codigo,
@@ -446,35 +445,27 @@ export default function VentasPage() {
           }
         })
 
-        // Get next consecutivo for entrega
-        const entregasRef = collection(db, "entregas")
-        const allEntregas = await getDocs(entregasRef)
-        const existingNumbers = allEntregas.docs
-          .map(d => {
-            const cons = d.data().consecutivo
-            if (!cons) return 0
-            const match = cons.match(/ENT-(\d+)/)
-            return match ? parseInt(match[1]) : 0
-          })
+        const { data: allEntregas } = await insforge.database.from("entregas").select()
+        const existingNumbers = (allEntregas as any[] || [])
+          .map(d => { const m = (d.consecutivo || "").match(/ENT-(\d+)/); return m ? parseInt(m[1]) : 0 })
           .sort((a, b) => b - a)
-        const nextNumber = (existingNumbers[0] || 0) + 1
-        const consecutivo = `ENT-${String(nextNumber).padStart(3, '0')}`
+        const consecutivo = `ENT-${String((existingNumbers[0] || 0) + 1).padStart(3, '0')}`
 
-        await addDoc(collection(db, "entregas"), {
-          consecutivo: consecutivo,
-          ventaId: ventaRef.id,
-          clienteId: clienteSeleccionado.id,
-          clienteNombre: clienteSeleccionado.nombre,
-          clientePoblacion: clienteSeleccionado.poblacion,
-          clienteDireccion: clienteSeleccionado.direccion,
-          clienteTelefono: clienteSeleccionado.telefono,
-          clienteNegocio: clienteSeleccionado.negocio,
+        await insforge.database.from("entregas").insert({
+          consecutivo,
+          venta_id: ventaId,
+          cliente_id: clienteSeleccionado.id,
+          cliente_nombre: clienteSeleccionado.nombre,
+          cliente_poblacion: clienteSeleccionado.poblacion,
+          cliente_direccion: clienteSeleccionado.direccion,
+          cliente_telefono: clienteSeleccionado.telefono,
+          cliente_negocio: clienteSeleccionado.negocio,
           productos: productosList,
           total: total,
           estado: "Pendiente",
-          fechaCreacion: Timestamp.now(),
-          distribuidorId: distribuidorSeleccionado,
-          distribuidorNombre: distribuidorData?.nombre || "No asignado",
+          fecha_creacion: fechaISO,
+          distribuidor_id: distribuidorSeleccionado,
+          distribuidor_nombre: distribuidorData?.nombre || "No asignado",
         })
       }
 
@@ -1156,7 +1147,7 @@ export default function VentasPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Cliente:</span>
-                  <span className="font-medium">{ultimaVenta.cliente.nombre}</span>
+                  <span className="font-medium">{ultimaVenta.cliente?.nombre}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Total:</span>

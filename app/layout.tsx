@@ -4,6 +4,7 @@ import { Geist, Geist_Mono } from 'next/font/google'
 import { ThemeProvider } from '@/components/theme-provider'
 import { AuthProvider } from '@/contexts/auth-context'
 import { CompanyConfigProvider } from '@/contexts/company-config-context'
+import { RealtimeProvider } from '@/contexts/realtime-provider'
 import './globals.css'
 
 const _geist = Geist({ subsets: ["latin"] });
@@ -59,7 +60,9 @@ export default function RootLayout({
         >
           <AuthProvider>
             <CompanyConfigProvider>
-              {children}
+              <RealtimeProvider>
+                {children}
+              </RealtimeProvider>
             </CompanyConfigProvider>
           </AuthProvider>
         </ThemeProvider>
