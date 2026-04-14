@@ -347,6 +347,7 @@ function DistribuidorEntregaCard({
               <p key={i} className="text-xs text-foreground truncate">
                 <span className="font-semibold">{p.cantidad}x</span>{" "}
                 <span>{p.nombre}</span>
+                {p.codigo && <span className="text-muted-foreground text-[10px] ml-1">({p.codigo})</span>}
               </p>
             ))}
             {entrega.productos.length > 3 && (
@@ -1175,7 +1176,9 @@ export default function EntregasPage() {
                       <div key={idx} className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5 hover:border-border/80 transition-colors">
                         <div className="min-w-0 flex-1 mr-4">
                           <p className="text-sm font-semibold text-foreground truncate">{producto.nombre}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5">{producto.codigo} · {producto.cantidad} un.</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {producto.codigo ? `${producto.codigo} · ` : ""}{producto.cantidad} un.
+                          </p>
                         </div>
                         <div className="text-right flex-shrink-0">
                           <p className="text-sm font-bold text-foreground">${(producto.precioUnitario * producto.cantidad).toLocaleString()}</p>

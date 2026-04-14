@@ -49,10 +49,13 @@ import {
   Table,
   Eye,
   Settings,
+  Database,
+  Trash2,
+  ShoppingCart,
 } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Image from "next/image"
-import { getInsforge, nowISO } from "@/lib/insforge"
+import { getInsforge, nowISO, deleteAllBucketFiles } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import * as XLSX from "xlsx"
@@ -117,6 +120,14 @@ export default function ConfiguracionPage() {
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
 
+  // ─── Database Management State ───────────────────────────────────────
+  const [dbTables, setDbTables] = useState<{ name: string; count: number }[]>([])
+  const [dbLoading, setDbLoading] = useState(false)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+  const [tableToDelete, setTableToDelete] = useState<string>("")
+  const [deleting, setDeleting] = useState(false)
+  const [dbResult, setDbResult] = useState<{ success: boolean; message: string; deletedCount: number; deletedFiles: number } | null>(null)
+
   // Load config data function for realtime
   const loadConfigData = useCallback(async () => {
     const insforge = getInsforge()
@@ -162,6 +173,13 @@ export default function ConfiguracionPage() {
       setLoading(false)
     }
   }, [realtimeLoading, loading])
+
+  // Load database tables when database tab is active
+  useEffect(() => {
+    if (mainTab === "database") {
+      loadDbTables()
+    }
+  }, [mainTab])
 
   const handleInputChange = useCallback((field: keyof CompanyData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
@@ -436,6 +454,110 @@ export default function ConfiguracionPage() {
     }
   }
 
+  // ─── Database Management Functions ───────────────────────────────────
+
+  // Tables that CAN be deleted (excluding usuarios and system tables)
+  // Each table maps to its associated storage bucket (if any)
+  const DELETABLE_TABLES = [
+    { name: "clientes", label: "Clientes", icon: Users, bucket: null as string | null },
+    { name: "productos", label: "Productos", icon: Package, bucket: "inventario-fotos" as string | null },
+    { name: "proveedores", label: "Proveedores", icon: Truck, bucket: null as string | null },
+    { name: "compras", label: "Compras", icon: ShoppingCart, bucket: null as string | null },
+    { name: "facturas", label: "Facturas", icon: FileText, bucket: null as string | null },
+    { name: "ventas", label: "Ventas", icon: FileSpreadsheet, bucket: null as string | null },
+    { name: "pedidos", label: "Pedidos", icon: Package, bucket: null as string | null },
+    { name: "entregas", label: "Entregas", icon: Truck, bucket: null as string | null },
+    { name: "devoluciones", label: "Devoluciones", icon: RotateCcw, bucket: null as string | null },
+    { name: "gastos", label: "Gastos / Deudas", icon: FileText, bucket: "comprobantes-pago" as string | null },
+    { name: "configuracion", label: "Configuracion", icon: Settings, bucket: null as string | null },
+  ]
+
+  const loadDbTables = useCallback(async () => {
+    setDbLoading(true)
+    try {
+      const insforge = getInsforge()
+      const tables = await Promise.all(
+        DELETABLE_TABLES.map(async (t) => {
+          const { data } = await insforge.database.from(t.name).select("id")
+          return { name: t.name, count: data?.length || 0 }
+        })
+      )
+      setDbTables(tables)
+    } catch (error) {
+      console.error("Error loading tables:", error)
+    } finally {
+      setDbLoading(false)
+    }
+  }, [])
+
+  const handleDeleteTable = async () => {
+    if (!tableToDelete) return
+    setDeleting(true)
+    setDbResult(null)
+    try {
+      const insforge = getInsforge()
+      const tableInfo = DELETABLE_TABLES.find((t) => t.name === tableToDelete)
+      const bucket = tableInfo?.bucket
+
+      // Step 1: Count records
+      const { data } = await insforge.database.from(tableToDelete).select("id")
+      const count = data?.length || 0
+
+      // Step 2: Delete files from associated bucket (if any)
+      let deletedFiles = 0
+      if (bucket) {
+        deletedFiles = await deleteAllBucketFiles(bucket)
+      }
+
+      // Step 3: Delete all records in the table
+      if (count === 0 && deletedFiles === 0) {
+        setDbResult({ success: true, message: `La tabla "${tableToDelete}" y su bucket ya estan vacios`, deletedCount: 0, deletedFiles: 0 })
+        setDeleteConfirmOpen(false)
+        setTableToDelete("")
+        setDeleting(false)
+        return
+      }
+
+      if (count > 0) {
+        await insforge.database.from(tableToDelete).delete().neq("id", "00000000-0000-0000-0000-000000000000")
+      }
+
+      let message = `Se eliminaron ${count} registros de "${tableToDelete}" exitosamente`
+      if (deletedFiles > 0) {
+        message += ` y ${deletedFiles} archivos del bucket "${bucket}"`
+      }
+
+      setDbResult({
+        success: true,
+        message,
+        deletedCount: count,
+        deletedFiles,
+      })
+      setDeleteConfirmOpen(false)
+      setTableToDelete("")
+      await loadDbTables()
+
+      toast({
+        title: "Eliminacion completada",
+        description: message,
+      })
+    } catch (error: any) {
+      setDbResult({
+        success: false,
+        message: `Error al eliminar: ${error.message || "Error desconocido"}`,
+        deletedCount: 0,
+        deletedFiles: 0,
+      })
+      toast({
+        title: "Error en la eliminacion",
+        description: `No se pudo completar la operacion: ${error.message || "Error desconocido"}`,
+        variant: "destructive",
+      })
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   const hasChanges = 
     JSON.stringify(formData) !== JSON.stringify(originalData) ||
     JSON.stringify(inventoryConfig) !== JSON.stringify(originalInventoryConfig)
@@ -490,7 +612,7 @@ export default function ConfiguracionPage() {
 
         {/* Main Tabs: Configuracion | Importacion Masiva */}
         <Tabs value={mainTab} onValueChange={setMainTab} className="space-y-6">
-          <TabsList className="grid w-full max-w-md grid-cols-2 h-11">
+          <TabsList className="grid w-full max-w-lg grid-cols-3 h-11">
             <TabsTrigger value="config" className="gap-2 text-sm">
               <Settings className="h-4 w-4" />
               Configuracion
@@ -498,6 +620,10 @@ export default function ConfiguracionPage() {
             <TabsTrigger value="import" className="gap-2 text-sm">
               <FileSpreadsheet className="h-4 w-4" />
               Importacion Masiva
+            </TabsTrigger>
+            <TabsTrigger value="database" className="gap-2 text-sm">
+              <Database className="h-4 w-4" />
+              Gestion BD
             </TabsTrigger>
           </TabsList>
 
@@ -1014,6 +1140,124 @@ export default function ConfiguracionPage() {
               </CardContent>
             </Card>
           </TabsContent>
+
+          {/* ─── TAB: Gestion de Base de Datos ────────────────────────── */}
+          <TabsContent value="database" className="space-y-6">
+            <Card className="border-0 shadow-lg">
+              <CardHeader className="bg-gradient-to-r from-red-600 to-red-700 text-white rounded-t-lg">
+                <CardTitle className="flex items-center gap-3">
+                  <Database className="h-6 w-6" />
+                  Gestion de Base de Datos
+                </CardTitle>
+                <CardDescription className="text-red-100">
+                  Elimina registros de las tablas de la base de datos. La tabla de usuarios no puede ser eliminada.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-6">
+                {/* Warning */}
+                <Alert className="mb-6 bg-amber-50 border-amber-200 dark:bg-amber-950/30 dark:border-amber-800">
+                  <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  <AlertDescription className="text-amber-800 dark:text-amber-400 text-sm">
+                    <strong>Advertencia:</strong> Esta accion eliminara permanentemente todos los registros de la tabla seleccionada. Esta accion no se puede deshacer.
+                  </AlertDescription>
+                </Alert>
+
+                {/* Result Message */}
+                {dbResult && (
+                  <Alert className={`mb-6 ${
+                    dbResult.success
+                      ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800"
+                      : "bg-red-50 border-red-200 dark:bg-red-950/30 dark:border-red-800"
+                  }`}>
+                    {dbResult.success ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    ) : (
+                      <X className="h-4 w-4 text-red-600" />
+                    )}
+                    <AlertDescription className={dbResult.success ? "text-emerald-800 dark:text-emerald-400" : "text-red-800 dark:text-red-400"}>
+                      {dbResult.message}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {/* Tables Grid */}
+                {dbLoading ? (
+                  <div className="flex items-center justify-center py-12">
+                    <Loader2 className="h-8 w-8 text-primary animate-spin" />
+                  </div>
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {DELETABLE_TABLES.map((table) => {
+                      const tableData = dbTables.find((t) => t.name === table.name)
+                      const count = tableData?.count || 0
+                      const Icon = table.icon
+                      const hasBucket = !!table.bucket
+                      return (
+                        <Card key={table.name} className={`border hover:shadow-md transition-all ${
+                          hasBucket
+                            ? "border-amber-200 dark:border-amber-800"
+                            : "border-slate-200 dark:border-slate-700"
+                        }`}>
+                          <CardContent className="pt-6">
+                            <div className="flex items-center justify-between mb-3">
+                              <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800">
+                                  <Icon className="h-5 w-5 text-slate-600 dark:text-slate-400" />
+                                </div>
+                                <div>
+                                  <h4 className="font-semibold text-slate-900 dark:text-white text-sm">{table.label}</h4>
+                                  <p className="text-xs text-slate-500">{table.name}</p>
+                                </div>
+                              </div>
+                              <div className="flex flex-col items-end gap-1">
+                                <span className={`px-2 py-1 rounded-full text-xs font-bold ${
+                                  count === 0
+                                    ? "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                                    : "bg-red-100 text-red-700 dark:bg-red-950/30 dark:text-red-400"
+                                }`}>
+                                  {count} registros
+                                </span>
+                                {hasBucket && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 flex items-center gap-1">
+                                    <Database className="h-3 w-3" />
+                                    {table.bucket}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setTableToDelete(table.name)
+                                setDeleteConfirmOpen(true)
+                              }}
+                              disabled={count === 0}
+                              className="w-full gap-2 text-red-600 border-red-200 hover:bg-red-50 dark:border-red-800 dark:hover:bg-red-950/30 dark:text-red-400"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              {count === 0 ? "Vacia" : "Eliminar todo"}
+                            </Button>
+                          </CardContent>
+                        </Card>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {/* Protected Tables Info */}
+                <div className="mt-8 p-4 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700">
+                  <h4 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2 mb-2">
+                    <Users className="h-4 w-4 text-blue-600" />
+                    Tablas Protegidas
+                  </h4>
+                  <p className="text-sm text-slate-600 dark:text-slate-400">
+                    La tabla de <strong>usuarios</strong> esta protegida y no puede ser eliminada desde esta interfaz para evitar perdidas accidentales de datos del sistema.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
         </Tabs>
 
         {/* ─── Preview Modal ─────────────────────────────────────────────── */}
@@ -1063,6 +1307,53 @@ export default function ConfiguracionPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* ─── Delete Confirmation Dialog ─────────────────────────────── */}
+        <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2 text-red-700 dark:text-red-400">
+                <Trash2 className="h-5 w-5" />
+                ¿Eliminar todos los registros?
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Estas a punto de eliminar <strong>TODOS</strong> los registros de la tabla{" "}
+                <span className="font-mono font-bold text-red-600 dark:text-red-400">"{tableToDelete}"</span>.
+                {(() => {
+                  const tableInfo = DELETABLE_TABLES.find((t) => t.name === tableToDelete)
+                  if (tableInfo?.bucket) {
+                    return (
+                      <>
+                        <br /><br />
+                        <span className="text-amber-600 dark:text-amber-400">
+                          Tambien se eliminaran todos los archivos del bucket{" "}
+                          <span className="font-mono">"{tableInfo.bucket}"</span>.
+                        </span>
+                      </>
+                    )
+                  }
+                  return null
+                })()}
+                <br /><br />
+                Esta accion no se puede deshacer. ¿Deseas continuar?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleting}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleDeleteTable}
+                disabled={deleting}
+                className="bg-red-600 hover:bg-red-700 text-white"
+              >
+                {deleting ? (
+                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Eliminando...</>
+                ) : (
+                  <><Trash2 className="h-4 w-4 mr-2" />Eliminar Todo</>
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </ProtectedRoute>
   )

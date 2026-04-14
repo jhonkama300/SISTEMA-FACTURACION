@@ -323,7 +323,7 @@ export default function ComprasPage() {
         created_by: user?.id || "unknown",
         created_at: new Date().toISOString(),
         es_compra: true,
-        compra_id: compraResult.data?.[0]?.id || "",
+        compra_id: (compraResult.data?.[0] as any)?.id || "",
         numero_compra: numeroCompra,
       })
 

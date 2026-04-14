@@ -84,6 +84,58 @@ export async function deleteFromStorage(bucket: string, fileName: string): Promi
 }
 
 /**
+ * List all files in a storage bucket.
+ * Returns array of file keys (paths).
+ */
+export async function listStorageFiles(bucket: string): Promise<string[]> {
+  const insforge = getInsforge()
+  const allFiles: string[] = []
+  let offset = 0
+  const limit = 100
+
+  while (true) {
+    const { data, error } = await insforge.storage.from(bucket).list({
+      offset,
+      limit,
+    })
+
+    if (error || !data?.objects || data.objects.length === 0) break
+
+    allFiles.push(...data.objects.map((obj: any) => obj.key || obj.name))
+    offset += limit
+
+    if (data.objects.length < limit) break
+  }
+
+  return allFiles
+}
+
+/**
+ * Delete all files from a storage bucket.
+ * Returns the number of files deleted.
+ */
+export async function deleteAllBucketFiles(bucket: string): Promise<number> {
+  const files = await listStorageFiles(bucket)
+  if (files.length === 0) return 0
+
+  const insforge = getInsforge()
+
+  // Delete files one by one (API only accepts single file deletion)
+  let deletedCount = 0
+
+  for (const file of files) {
+    try {
+      await insforge.storage.from(bucket).remove(file)
+      deletedCount++
+    } catch (err) {
+      console.error(`[Storage] Failed to delete ${file}:`, err)
+    }
+  }
+
+  return deletedCount
+}
+
+/**
  * Generate a unique sequential number (consecutivo) for a given field.
  * Usage: const next = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
  */
