@@ -16,7 +16,8 @@ export interface Usuario {
   estado: "Activo" | "Inactivo"
   ultimoAcceso: string
   foto?: string
-  password: string
+  // Solo existe en memoria (no se persiste en localStorage)
+  password?: string
 }
 
 interface AuthContextType {
@@ -49,15 +50,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const storedUser = localStorage.getItem("currentUser")
-    if (storedUser) {
-      try {
-        setUser(JSON.parse(storedUser))
-      } catch {
-        localStorage.removeItem("currentUser")
+    try {
+      const storedUser = localStorage.getItem("currentUser")
+      if (!storedUser) return
+
+      const parsed: unknown = JSON.parse(storedUser)
+      if (!parsed || typeof parsed !== "object") throw new Error("Formato invalido")
+
+      const u = parsed as Record<string, unknown>
+      // Validacion minima para evitar crashes aguas abajo.
+      if (typeof u.id !== "string" || typeof u.rol !== "string" || typeof u.nombre !== "string") {
+        throw new Error("Datos incompletos")
       }
+
+      setUser(parsed as Usuario)
+    } catch (err) {
+      console.warn("[Auth] currentUser invalido en localStorage, limpiando:", err)
+      localStorage.removeItem("currentUser")
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }, [])
 
   const login = useCallback(async (identificacion: string, password: string): Promise<{ success: boolean; error?: string }> => {

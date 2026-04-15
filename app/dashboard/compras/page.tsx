@@ -287,7 +287,7 @@ export default function ComprasPage() {
       const numeroCompra = `COM-${Date.now().toString().slice(-8)}`
 
       const insforge = getInsforge()
-      const compraResult = await insforge.database.from("compras").insert({
+      const { data: compraData, error: compraError } = await insforge.database.from("compras").insert({
         numero_compra: numeroCompra,
         proveedor_id: proveedor.id,
         proveedor_nombre: proveedor.nombre,
@@ -301,13 +301,17 @@ export default function ComprasPage() {
         estado: "Pendiente",
         created_by: user?.id || "unknown",
         created_at: new Date().toISOString(),
-      })
+      }).select("id")
+
+      if (compraError) throw new Error(`No se pudo crear la compra: ${compraError}`)
+      const compraId = (compraData?.[0] as any)?.id as string | undefined
+      if (!compraId) throw new Error("No se pudo obtener el ID de la compra creada")
 
       // Create automatic expense (Deuda) for the purchase
       const numeroComprobante = `Gas-${Date.now().toString().slice(-8)}`
       const itemsList = items.map(item => `${item.cantidad}x ${item.productoNombre}`).join(', ')
       
-      await insforge.database.from("gastos").insert({
+      const { error: gastoError } = await insforge.database.from("gastos").insert({
         nombre: `Compra a ${proveedor.nombre} - ${numeroCompra}`,
         descripcion: `Pedido: ${itemsList}`,
         categoria: "Deuda",
@@ -323,19 +327,35 @@ export default function ComprasPage() {
         created_by: user?.id || "unknown",
         created_at: new Date().toISOString(),
         es_compra: true,
-        compra_id: (compraResult.data?.[0] as any)?.id || "",
+        compra_id: compraId,
         numero_compra: numeroCompra,
       })
 
+      if (gastoError) {
+        // Intentar rollback para no dejar compras sin gasto asociado.
+        try {
+          await insforge.database.from("compras").delete().eq("id", compraId)
+        } catch (rollbackError) {
+          console.warn("[Compras] Compra creada pero fallo rollback:", rollbackError)
+        }
+        throw new Error(`No se pudo crear el gasto asociado: ${gastoError}`)
+      }
+
       // Actualizar contador de pedidos y deuda del proveedor (fetch current, then update)
-      const { data: provData } = await insforge.database.from("proveedores").select().eq("id", proveedor.id).limit(1)
-      if (provData && provData.length > 0) {
-        const p = provData[0] as any
-        const totalItems = items.reduce((sum, item) => sum + item.cantidad, 0)
-        await insforge.database.from("proveedores").update({
-          pedidos: (p.pedidos || 0) + totalItems,
-          deuda: (p.deuda || 0) + total,
-        }).eq("id", proveedor.id)
+      const totalItems = items.reduce((sum, item) => sum + item.cantidad, 0)
+      try {
+        const { data: provData, error: provSelectError } = await insforge.database.from("proveedores").select().eq("id", proveedor.id).limit(1)
+        if (provSelectError) throw provSelectError
+        if (provData && provData.length > 0) {
+          const p = provData[0] as any
+          const { error: provUpdateError } = await insforge.database.from("proveedores").update({
+            pedidos: (p.pedidos || 0) + totalItems,
+            deuda: (p.deuda || 0) + total,
+          }).eq("id", proveedor.id)
+          if (provUpdateError) throw provUpdateError
+        }
+      } catch (provError) {
+        console.warn("[Compras] No se pudo actualizar el proveedor:", provError)
       }
 
       toast({

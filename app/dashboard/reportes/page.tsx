@@ -33,6 +33,7 @@ import {
 } from "recharts"
 import { getInsforge, nowISO } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
+import { useCompanyConfig } from "@/contexts/company-config-context"
 import { useToast } from "@/hooks/use-toast"
 import {
   Download,
@@ -222,6 +223,7 @@ const isWithinRange = (value: any, start: Date, end: Date) => {
 
 export default function ReportesPage() {
   const { user } = useAuth()
+  const { config: companyConfig } = useCompanyConfig()
   const { toast } = useToast()
 
   const [activeTab, setActiveTab] = useState("dashboard")
@@ -714,7 +716,881 @@ export default function ReportesPage() {
   // ═══════════════════════════════════════════════════════════════════════════
   // EXPORT PDF — MEJORADO
   // ═══════════════════════════════════════════════════════════════════════════
-  const exportPDF = useCallback(() => {
+  const exportPDF = useCallback(async () => {
+    // Reportes con plantilla tipo HTML (jsPDF + autoTable)
+    const formatDMY = (d: Date) =>
+      d.toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric" })
+
+    const toDMY = (v: any) => {
+      const d = toDateValue(v)
+      return d ? formatDMY(d) : "-"
+    }
+
+    const formatMoney = (v: unknown) =>
+      safeNumber(v).toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+    const formatCount = (v: unknown) =>
+      Math.round(safeNumber(v)).toLocaleString("es-CO")
+
+    const period = `${formatDMY(dateRange.start)} - ${formatDMY(dateRange.end)}`
+    const filePeriod = `${formatDMY(dateRange.start).replace(/\//g, "-")}_${formatDMY(dateRange.end).replace(/\//g, "-")}`
+    const empresa = companyConfig?.nombre || ""
+    const direccion = companyConfig?.direccion || ""
+    const usuario = user?.nombre || "-"
+    const generatedAt = new Date().toLocaleString("es-CO").replace(",", "")
+
+    type Align = "left" | "center" | "right"
+    type ColumnDef = { header: string; align?: Align }
+    type FilterDef = { label: string; value: string }
+    type SummaryDef = { label: string; value: string }
+
+    const emptyRow = (cols: number, message: string) => {
+      const row = Array.from({ length: cols }, () => "")
+      row[Math.min(1, Math.max(0, cols - 1))] = message
+      return [row]
+    }
+
+    const buildFilters = (clienteValue: string, detailLabel: string, detailValue: string): FilterDef[] => [
+      { label: "Cliente:", value: clienteValue },
+      { label: "Usuario:", value: usuario },
+      { label: "Empresa:", value: empresa },
+      { label: "Dirección:", value: direccion },
+      { label: detailLabel, value: detailValue },
+      { label: "Periodo:", value: period },
+    ]
+
+    const exportHtmlLikeReport = async (opts: {
+      title: string
+      fileBase: string
+      orientation?: "p" | "l"
+      filters: FilterDef[]
+      columns: ColumnDef[]
+      rows: (string | number)[][]
+      foot?: any[][]
+      summary?: SummaryDef[]
+    }) => {
+      const orientation = opts.orientation ?? "p"
+      const doc = new jsPDF(orientation, "mm", "a4")
+      const pw = doc.internal.pageSize.getWidth()
+      const ph = doc.internal.pageSize.getHeight()
+
+      const outer = 8
+      const pad = 5
+      const x0 = outer
+      const y0 = outer
+      const w0 = pw - outer * 2
+      const h0 = ph - outer * 2
+
+      const cx = x0 + pad
+      const cy = y0 + pad
+      const cw = w0 - pad * 2
+
+      const footerH = 9
+      const footerY = y0 + h0 - pad - footerH
+      const bottomMargin = ph - footerY + 2
+
+      // Marco externo
+      doc.setDrawColor(0, 0, 0)
+      doc.setLineWidth(0.8)
+      doc.rect(x0, y0, w0, h0)
+
+      // Header (periodo + titulo)
+      const periodH = 7
+      const titleH = 12
+      doc.setLineWidth(0.4)
+      doc.rect(cx, cy, cw, periodH + titleH)
+      doc.line(cx, cy + periodH, cx + cw, cy + periodH)
+
+      doc.setFont("helvetica", "normal")
+      doc.setFontSize(10)
+      doc.text(period, cx + 2, cy + periodH - 2)
+
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(16)
+      doc.text(opts.title.toUpperCase(), cx + cw / 2, cy + periodH + titleH / 2 + 1, {
+        align: "center",
+        baseline: "middle",
+      })
+
+      let y = cy + periodH + titleH + 4
+
+      const rightMargin = pw - (cx + cw)
+      const labelW = 32
+      const valueW = cw / 2 - labelW
+
+      const f = opts.filters
+      const filterRows = [
+        [
+          { content: f[0]?.label || "", styles: { fontStyle: "bold" as const } },
+          { content: f[0]?.value || "" },
+          { content: f[1]?.label || "", styles: { fontStyle: "bold" as const } },
+          { content: f[1]?.value || "" },
+        ],
+        [
+          { content: f[2]?.label || "", styles: { fontStyle: "bold" as const } },
+          { content: f[2]?.value || "" },
+          { content: f[3]?.label || "", styles: { fontStyle: "bold" as const } },
+          { content: f[3]?.value || "" },
+        ],
+        [
+          { content: f[4]?.label || "", styles: { fontStyle: "bold" as const } },
+          { content: f[4]?.value || "" },
+          { content: f[5]?.label || "", styles: { fontStyle: "bold" as const } },
+          { content: f[5]?.value || "" },
+        ],
+      ]
+
+      // Filtros (cuadricula 2 columnas)
+      autoTable(doc, {
+        startY: y,
+        theme: "grid",
+        tableWidth: cw,
+        margin: { left: cx, right: rightMargin, bottom: bottomMargin },
+        body: filterRows,
+        styles: {
+          font: "helvetica",
+          fontSize: 9.5,
+          textColor: [0, 0, 0],
+          lineColor: [0, 0, 0],
+          lineWidth: 0.2,
+          cellPadding: 2,
+          valign: "middle",
+          overflow: "linebreak",
+        },
+        bodyStyles: { fillColor: [255, 255, 255] },
+        alternateRowStyles: { fillColor: [255, 255, 255] },
+        columnStyles: {
+          0: { cellWidth: labelW },
+          1: { cellWidth: valueW },
+          2: { cellWidth: labelW },
+          3: { cellWidth: valueW },
+        },
+      })
+
+      y = ((doc as any).lastAutoTable?.finalY ?? y) + 4
+
+      const columnStyles: Record<number, any> = {}
+      opts.columns.forEach((c, idx) => {
+        if (c.align) columnStyles[idx] = { halign: c.align }
+      })
+
+      autoTable(doc, {
+        startY: y,
+        theme: "grid",
+        tableWidth: cw,
+        margin: { left: cx, right: rightMargin, top: cy, bottom: bottomMargin },
+        head: [opts.columns.map((c) => c.header)],
+        body: opts.rows,
+        ...(opts.foot ? { foot: opts.foot } : {}),
+        styles: {
+          font: "helvetica",
+          fontSize: 9.5,
+          textColor: [0, 0, 0],
+          lineColor: [0, 0, 0],
+          lineWidth: 0.2,
+          cellPadding: 2,
+          valign: "middle",
+          overflow: "linebreak",
+        },
+        bodyStyles: { fillColor: [255, 255, 255] },
+        alternateRowStyles: { fillColor: [255, 255, 255] },
+        headStyles: {
+          fillColor: [255, 255, 255],
+          textColor: [0, 0, 0],
+          fontStyle: "bold",
+          lineColor: [0, 0, 0],
+          lineWidth: 0.3,
+        },
+        footStyles: {
+          fillColor: [255, 255, 255],
+          textColor: [0, 0, 0],
+          lineColor: [0, 0, 0],
+          lineWidth: 0.2,
+        },
+        columnStyles,
+      })
+
+      y = ((doc as any).lastAutoTable?.finalY ?? y) + 6
+
+      const summary = (opts.summary || []).filter((s) => (s.label || "").trim() !== "")
+      if (summary.length > 0) {
+        const summaryW = orientation === "l" ? 110 : 90
+        const valueColW = orientation === "l" ? 45 : 35
+        const summaryRowH = 8
+        const summaryH = summaryRowH * summary.length
+
+        if (y + summaryH > footerY - 2) {
+          doc.addPage()
+          y = cy
+        }
+
+        const pageCountNow = doc.getNumberOfPages()
+        doc.setPage(pageCountNow)
+
+        const sx = cx + cw - summaryW
+        const sy = y
+        const splitX = sx + summaryW - valueColW
+
+        doc.setDrawColor(0, 0, 0)
+        doc.setLineWidth(0.4)
+        doc.rect(sx, sy, summaryW, summaryH)
+        doc.line(splitX, sy, splitX, sy + summaryH)
+        for (let i = 1; i < summary.length; i++) {
+          doc.line(sx, sy + summaryRowH * i, sx + summaryW, sy + summaryRowH * i)
+        }
+
+        doc.setFont("helvetica", "bold")
+        doc.setFontSize(9.5)
+        summary.forEach((row, i) => {
+          const yMid = sy + summaryRowH * i + summaryRowH / 2 + 1
+          doc.text(String(row.label).toUpperCase(), sx + 2, yMid, { baseline: "middle" })
+          doc.text(String(row.value), sx + summaryW - 2, yMid, { align: "right", baseline: "middle" })
+        })
+      }
+
+      // Marco + footer por pagina
+      const pages = doc.getNumberOfPages()
+      for (let i = 1; i <= pages; i++) {
+        doc.setPage(i)
+        doc.setDrawColor(0, 0, 0)
+        doc.setLineWidth(0.8)
+        doc.rect(x0, y0, w0, h0)
+
+        const fy = y0 + h0 - pad - footerH
+        doc.setLineWidth(0.4)
+        doc.rect(cx, fy, cw, footerH)
+
+        doc.setFont("helvetica", "normal")
+        doc.setFontSize(9)
+        doc.text(generatedAt, cx + 2, fy + footerH / 2 + 1, { baseline: "middle" })
+        doc.text(`Página ${i}`, cx + cw - 2, fy + footerH / 2 + 1, { align: "right", baseline: "middle" })
+      }
+
+      doc.save(`${opts.fileBase}_${filePeriod}.pdf`)
+    }
+
+    // ── Templates por pestaña ─────────────────────────────────────────────
+    if (activeTab === "dashboard") {
+      await exportHtmlLikeReport({
+        title: "Dashboard",
+        fileBase: "reporte-dashboard",
+        filters: buildFilters("Todos", "Detalle:", "KPIs generales"),
+        columns: [
+          { header: "Métrica", align: "left" },
+          { header: "Valor", align: "right" },
+        ],
+        rows: [
+          ["Ventas del período", formatMoney(ventasMes)],
+          ["Compras del período", formatMoney(comprasMes)],
+          ["Ganancias netas", formatMoney(gananciasMes)],
+          ["Productos en inventario", formatCount(inventarioTotal)],
+          ["Entregas pendientes", formatCount(entregasPendientes)],
+          ["Clientes registrados", formatCount(clientesTotales)],
+        ],
+        summary: [
+          { label: "Ventas", value: formatMoney(ventasMes) },
+          { label: "Ganancias", value: formatMoney(gananciasMes) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "ventas") {
+      const total = ventasData.reduce((s, v) => s + safeNumber(v.vrFactura || v.total), 0)
+      const rows = ventasData.length
+        ? ventasData.map((v) => [
+            v.noFactura || "-",
+            v.nombreCliente || "-",
+            v.vendedor || "-",
+            toDMY(v.fecha),
+            formatMoney(v.vrFactura || v.total || 0),
+          ])
+        : emptyRow(5, "Sin datos para el período seleccionado")
+
+      await exportHtmlLikeReport({
+        title: "Reporte de Ventas",
+        fileBase: "reporte-ventas",
+        filters: buildFilters("Todos los clientes", "Detalle:", "Facturas de venta"),
+        columns: [
+          { header: "Factura", align: "left" },
+          { header: "Cliente", align: "left" },
+          { header: "Vendedor", align: "left" },
+          { header: "Fecha", align: "center" },
+          { header: "Total", align: "right" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", colSpan: 4, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(total), styles: { halign: "right", fontStyle: "bold" } },
+          ],
+        ],
+        summary: [
+          { label: "Total ventas", value: formatMoney(total) },
+          { label: "Facturas", value: formatCount(ventasData.length) },
+          { label: "Ticket prom.", value: formatMoney(ventasData.length > 0 ? total / ventasData.length : 0) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "compras") {
+      const comprasRows = comprasData.filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
+      const total = comprasRows.reduce((s, c) => s + safeNumber(c.totalCompra), 0)
+      const rows = comprasRows.length
+        ? comprasRows.map((c) => [
+            c.noCompra || "-",
+            c.proveedor || "-",
+            toDMY(c.fecha),
+            c.estado || "Pendiente",
+            formatMoney(c.totalCompra || 0),
+          ])
+        : emptyRow(5, "Sin datos para el período seleccionado")
+
+      await exportHtmlLikeReport({
+        title: "Reporte de Compras",
+        fileBase: "reporte-compras",
+        filters: buildFilters("Todos los proveedores", "Detalle:", "Órdenes de compra"),
+        columns: [
+          { header: "N° Compra", align: "left" },
+          { header: "Proveedor", align: "left" },
+          { header: "Fecha", align: "center" },
+          { header: "Estado", align: "center" },
+          { header: "Total", align: "right" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", colSpan: 4, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(total), styles: { halign: "right", fontStyle: "bold" } },
+          ],
+        ],
+        summary: [
+          { label: "Total compras", value: formatMoney(total) },
+          { label: "Órdenes", value: formatCount(comprasRows.length) },
+          { label: "Promedio", value: formatMoney(comprasRows.length > 0 ? total / comprasRows.length : 0) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "ganancias") {
+      await exportHtmlLikeReport({
+        title: "Reporte de Ganancias",
+        fileBase: "reporte-ganancias",
+        filters: buildFilters("Todos", "Detalle:", "Estado de resultados"),
+        columns: [
+          { header: "Concepto", align: "left" },
+          { header: "Valor", align: "right" },
+        ],
+        rows: [
+          ["Ventas", formatMoney(ventasMes)],
+          ["Compras", formatMoney(comprasMes)],
+          ["Ganancia neta", formatMoney(totalGanancias)],
+          ["Margen", `${margenPromedio.toFixed(2)}%`],
+        ],
+        summary: [
+          { label: "Ganancia", value: formatMoney(totalGanancias) },
+          { label: "Margen", value: `${margenPromedio.toFixed(2)}%` },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "gastos") {
+      const gastosRows = gastosData.filter((g) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
+      const total = gastosRows.reduce((s, g) => s + safeNumber(g.valor), 0)
+      const pendientes = gastosRows.filter((g) => (g.estadoPago || "Pendiente") === "Pendiente").length
+      const parciales = gastosRows.filter((g) => g.estadoPago === "Parcial").length
+      const pagados = gastosRows.filter((g) => g.estadoPago === "Pagado").length
+
+      const rows = gastosRows.length
+        ? gastosRows.map((g) => [
+            g.numeroComprobante || "-",
+            g.nombre || "-",
+            g.categoria || "-",
+            g.proveedor || "-",
+            toDMY(g.fecha),
+            formatMoney(g.valor || 0),
+            g.estadoPago || "Pendiente",
+          ])
+        : emptyRow(7, "Sin datos para el período seleccionado")
+
+      await exportHtmlLikeReport({
+        title: "Reporte de Gastos",
+        fileBase: "reporte-gastos",
+        orientation: "l",
+        filters: buildFilters("Todos los proveedores", "Detalle:", "Registros de gastos"),
+        columns: [
+          { header: "Comprobante", align: "left" },
+          { header: "Nombre", align: "left" },
+          { header: "Categoría", align: "left" },
+          { header: "Proveedor", align: "left" },
+          { header: "Fecha", align: "center" },
+          { header: "Valor", align: "right" },
+          { header: "Estado pago", align: "center" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", colSpan: 5, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(total), styles: { halign: "right", fontStyle: "bold" } },
+            { content: "", styles: {} },
+          ],
+        ],
+        summary: [
+          { label: "Total", value: formatMoney(total) },
+          { label: "Registros", value: formatCount(gastosRows.length) },
+          { label: "Pendientes", value: formatCount(pendientes) },
+          { label: "Parciales", value: formatCount(parciales) },
+          { label: "Pagados", value: formatCount(pagados) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "clientes") {
+      const ciudades = new Set((clientesData || []).map((c) => c.poblacion).filter(Boolean)).size
+      const rows = clientesData.length
+        ? clientesData.map((c) => [c.nombre || "-", c.telefono || "-", c.email || "-", c.poblacion || "-"])
+        : emptyRow(4, "Sin clientes registrados")
+
+      await exportHtmlLikeReport({
+        title: "Reporte de Clientes",
+        fileBase: "reporte-clientes",
+        filters: buildFilters("Todos los clientes", "Detalle:", "Directorio de clientes"),
+        columns: [
+          { header: "Nombre", align: "left" },
+          { header: "Teléfono", align: "center" },
+          { header: "Email", align: "left" },
+          { header: "Población", align: "left" },
+        ],
+        rows,
+        summary: [
+          { label: "Clientes", value: formatCount(clientesData.length) },
+          { label: "Ciudades", value: formatCount(ciudades) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "productos") {
+      const baseTotal = productosTable.reduce((s, p) => s + safeNumber(p.total), 0)
+      const totalTotal = baseTotal
+      const rows = productosTable.length
+        ? productosTable.map((p) => [
+            p.codigo || "",
+            p.nombre || "",
+            safeNumber(p.cantidad).toLocaleString("es-CO"),
+            "UND",
+            formatMoney(safeNumber(p.total)),
+            formatMoney(safeNumber(p.total)),
+          ])
+        : emptyRow(6, "Sin datos para el período seleccionado")
+
+      await exportHtmlLikeReport({
+        title: "Ventas por producto",
+        fileBase: "ventas-por-producto",
+        filters: buildFilters("Todos los clientes & proveedores", "Producto:", "Todos los productos"),
+        columns: [
+          { header: "Código", align: "left" },
+          { header: "Producto", align: "left" },
+          { header: "Cantidad", align: "right" },
+          { header: "UM", align: "center" },
+          { header: "Base imponible", align: "right" },
+          { header: "Total", align: "right" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", colSpan: 4, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(baseTotal), styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(totalTotal), styles: { halign: "right", fontStyle: "bold" } },
+          ],
+        ],
+        summary: [
+          { label: "Base imponible", value: formatMoney(baseTotal) },
+          { label: "Total", value: formatMoney(totalTotal) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "categorias") {
+      const totalStock = categoriasData.reduce((s, c) => s + safeNumber(c.value), 0)
+      const rows = categoriasData.length
+        ? categoriasData.map((c) => [c.name || "-", formatCount(c.value)])
+        : emptyRow(2, "Sin categorías")
+
+      await exportHtmlLikeReport({
+        title: "Reporte de Categorías",
+        fileBase: "reporte-categorias",
+        filters: buildFilters("Todos los productos", "Detalle:", "Stock por categoría"),
+        columns: [
+          { header: "Categoría", align: "left" },
+          { header: "Stock", align: "right" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatCount(totalStock), styles: { halign: "right", fontStyle: "bold" } },
+          ],
+        ],
+        summary: [
+          { label: "Categorías", value: formatCount(categoriasData.length) },
+          { label: "Stock total", value: formatCount(totalStock) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "inventario") {
+      const totalStock = inventarioLista.reduce((s, p) => s + safeNumber(p.stock), 0)
+      const valorTotal = inventarioLista.reduce((s, p) => s + safeNumber(p.stock) * safeNumber(p.precioVenta), 0)
+      const rows = inventarioLista.length
+        ? inventarioLista.map((p) => {
+            const stock = safeNumber(p.stock)
+            const min = safeNumber(p.stockMinimo || 0)
+            const precio = safeNumber(p.precioVenta)
+            return [
+              p.codigo || "-",
+              p.nombre || "-",
+              p.categoria || "-",
+              formatCount(stock),
+              formatCount(min),
+              formatMoney(precio),
+              formatMoney(stock * precio),
+            ]
+          })
+        : emptyRow(7, "Sin productos")
+
+      await exportHtmlLikeReport({
+        title: "Reporte de Inventario",
+        fileBase: "reporte-inventario",
+        orientation: "l",
+        filters: buildFilters("Todos los productos", "Detalle:", "Inventario completo"),
+        columns: [
+          { header: "Código", align: "left" },
+          { header: "Producto", align: "left" },
+          { header: "Categoría", align: "left" },
+          { header: "Stock", align: "right" },
+          { header: "Mínimo", align: "right" },
+          { header: "Precio venta", align: "right" },
+          { header: "Valor total", align: "right" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", colSpan: 3, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatCount(totalStock), styles: { halign: "right", fontStyle: "bold" } },
+            { content: "", styles: {} },
+            { content: "", styles: {} },
+            { content: formatMoney(valorTotal), styles: { halign: "right", fontStyle: "bold" } },
+          ],
+        ],
+        summary: [
+          { label: "Productos", value: formatCount(inventarioLista.length) },
+          { label: "Stock", value: formatCount(totalStock) },
+          { label: "Valor", value: formatMoney(valorTotal) },
+          { label: "Bajo stock", value: formatCount(inventarioBajoStock.length) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "entregas") {
+      const total = entregas.reduce((s, e) => s + safeNumber(e.total), 0)
+      const pendientes = entregas.filter((e) => (e.estado || "Pendiente") === "Pendiente").length
+      const entregadas = entregas.filter((e) => e.estado === "Entregada").length
+      const canceladas = entregas.filter((e) => e.estado === "Cancelada").length
+      const rows = entregas.length
+        ? entregas.map((e) => [
+            e.consecutivo || e.id.slice(0, 8),
+            e.clienteNombre || "-",
+            e.distribuidorNombre || "-",
+            e.estado || "Pendiente",
+            e.fechaEntrega || toDMY(e.fechaCreacion),
+            formatMoney(e.total || 0),
+          ])
+        : emptyRow(6, "Sin entregas en el período")
+
+      await exportHtmlLikeReport({
+        title: "Reporte de Entregas",
+        fileBase: "reporte-entregas",
+        orientation: "l",
+        filters: buildFilters("Todos los clientes", "Detalle:", "Órdenes de entrega"),
+        columns: [
+          { header: "Consecutivo", align: "left" },
+          { header: "Cliente", align: "left" },
+          { header: "Distribuidor", align: "left" },
+          { header: "Estado", align: "center" },
+          { header: "Fecha", align: "center" },
+          { header: "Total", align: "right" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", colSpan: 5, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(total), styles: { halign: "right", fontStyle: "bold" } },
+          ],
+        ],
+        summary: [
+          { label: "Entregas", value: formatCount(entregas.length) },
+          { label: "Pendientes", value: formatCount(pendientes) },
+          { label: "Entregadas", value: formatCount(entregadas) },
+          { label: "Canceladas", value: formatCount(canceladas) },
+          { label: "Total", value: formatMoney(total) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "comparativa") {
+      const diff = comparativaVentas - comparativaAnterior
+      const pct = comparativaAnterior > 0 ? (diff / comparativaAnterior) * 100 : null
+
+      await exportHtmlLikeReport({
+        title: "Comparativa de Períodos",
+        fileBase: "reporte-comparativa",
+        filters: buildFilters("Todos", "Detalle:", "Período actual vs anterior"),
+        columns: [
+          { header: "Período", align: "left" },
+          { header: "Ventas", align: "right" },
+        ],
+        rows: [
+          ["Período Anterior", formatMoney(comparativaAnterior)],
+          ["Período Actual", formatMoney(comparativaVentas)],
+        ],
+        summary: [
+          { label: "Diferencia", value: formatMoney(diff) },
+          { label: "Variación %", value: pct === null ? "-" : `${pct.toFixed(2)}%` },
+        ],
+      })
+      return
+    }
+
+    throw new Error("Reporte no soportado")
+
+    /*
+    // Plantilla (Ventas por producto) usando jsPDF + autoTable
+    if (activeTab === "productos") {
+      const formatDMY = (d: Date) =>
+        d.toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric" })
+
+      const formatMoney = (v: number) =>
+        safeNumber(v).toLocaleString("es-CO", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+      const doc = new jsPDF("p", "mm", "a4")
+      const pw = doc.internal.pageSize.getWidth()
+      const ph = doc.internal.pageSize.getHeight()
+
+      const outer = 8
+      const pad = 5
+      const x0 = outer
+      const y0 = outer
+      const w0 = pw - outer * 2
+      const h0 = ph - outer * 2
+
+      const cx = x0 + pad
+      const cy = y0 + pad
+      const cw = w0 - pad * 2
+
+      const title = "VENTAS POR PRODUCTO"
+      const period = `${formatDMY(dateRange.start)} - ${formatDMY(dateRange.end)}`
+
+      const empresa = companyConfig?.nombre || ""
+      const direccion = companyConfig?.direccion || ""
+
+      const footerH = 9
+      const footerY = y0 + h0 - pad - footerH
+      const bottomMargin = ph - footerY + 2
+
+      // Marco externo
+      doc.setDrawColor(0, 0, 0)
+      doc.setLineWidth(0.8)
+      doc.rect(x0, y0, w0, h0)
+
+      // Header (periodo + titulo)
+      const periodH = 7
+      const titleH = 12
+      doc.setLineWidth(0.4)
+      doc.rect(cx, cy, cw, periodH + titleH)
+      doc.line(cx, cy + periodH, cx + cw, cy + periodH)
+
+      doc.setFont("helvetica", "normal")
+      doc.setFontSize(10)
+      doc.text(period, cx + 2, cy + periodH - 2)
+
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(16)
+      doc.text(title, cx + cw / 2, cy + periodH + titleH / 2 + 1, { align: "center", baseline: "middle" })
+
+      let y = cy + periodH + titleH + 4
+
+      const rightMargin = pw - (cx + cw)
+      const labelW = 28
+      const valueW = cw / 2 - labelW
+
+      // Filtros (cuadricula 2 columnas)
+      autoTable(doc, {
+        startY: y,
+        theme: "grid",
+        tableWidth: cw,
+        margin: { left: cx, right: rightMargin, bottom: bottomMargin },
+        body: [
+          [
+            { content: "Cliente:", styles: { fontStyle: "bold" } },
+            { content: "Todos los clientes & proveedores" },
+            { content: "Usuario:", styles: { fontStyle: "bold" } },
+            { content: "Todos los usuarios" },
+          ],
+          [
+            { content: "Empresa:", styles: { fontStyle: "bold" } },
+            { content: empresa },
+            { content: "Dirección:", styles: { fontStyle: "bold" } },
+            { content: direccion },
+          ],
+          [
+            { content: "Producto:", styles: { fontStyle: "bold" } },
+            { content: "Todos los productos" },
+            { content: "Periodo:", styles: { fontStyle: "bold" } },
+            { content: period },
+          ],
+        ],
+        styles: {
+          font: "helvetica",
+          fontSize: 9.5,
+          textColor: [0, 0, 0],
+          lineColor: [0, 0, 0],
+          lineWidth: 0.2,
+          cellPadding: 2,
+          valign: "middle",
+        },
+        columnStyles: {
+          0: { cellWidth: labelW },
+          1: { cellWidth: valueW },
+          2: { cellWidth: labelW },
+          3: { cellWidth: valueW },
+        },
+      })
+
+      y = ((doc as any).lastAutoTable?.finalY ?? y) + 4
+
+      const baseTotal = productosTable.reduce((s, p) => s + safeNumber(p.total), 0)
+      const totalTotal = baseTotal
+
+      const rows = productosTable.length
+        ? productosTable.map((p) => [
+            p.codigo || "",
+            p.nombre || "",
+            safeNumber(p.cantidad).toLocaleString("es-CO"),
+            "UND",
+            formatMoney(safeNumber(p.total)),
+            formatMoney(safeNumber(p.total)),
+          ])
+        : [["", "Sin datos para el período seleccionado", "", "", "", ""]]
+
+      autoTable(doc, {
+        startY: y,
+        theme: "grid",
+        tableWidth: cw,
+        margin: { left: cx, right: rightMargin, top: cy, bottom: bottomMargin },
+        head: [["Código", "Producto", "Cantidad", "UM", "Base imponible", "Total"]],
+        body: rows,
+        foot: [[
+          { content: "Totales", colSpan: 4, styles: { halign: "right", fontStyle: "bold" } },
+          { content: formatMoney(baseTotal), styles: { halign: "right", fontStyle: "bold" } },
+          { content: formatMoney(totalTotal), styles: { halign: "right", fontStyle: "bold" } },
+        ]],
+        styles: {
+          font: "helvetica",
+          fontSize: 9.5,
+          textColor: [0, 0, 0],
+          lineColor: [0, 0, 0],
+          lineWidth: 0.2,
+          cellPadding: 2,
+          valign: "middle",
+        },
+        headStyles: {
+          fillColor: [255, 255, 255],
+          textColor: [0, 0, 0],
+          fontStyle: "bold",
+          lineColor: [0, 0, 0],
+          lineWidth: 0.3,
+        },
+        footStyles: {
+          fillColor: [255, 255, 255],
+          textColor: [0, 0, 0],
+          lineColor: [0, 0, 0],
+          lineWidth: 0.2,
+        },
+        columnStyles: {
+          2: { halign: "right" },
+          3: { halign: "center" },
+          4: { halign: "right" },
+          5: { halign: "right" },
+        },
+      })
+
+      y = ((doc as any).lastAutoTable?.finalY ?? y) + 6
+
+      // Summary box (solo en la ultima pagina)
+      const summaryW = 90
+      const valueColW = 35
+      const summaryRowH = 8
+      const summaryH = summaryRowH * 2
+
+      if (y + summaryH > footerY - 2) {
+        doc.addPage()
+        y = cy
+      }
+
+      const pageCountNow = doc.getNumberOfPages()
+      doc.setPage(pageCountNow)
+
+      const sx = cx + cw - summaryW
+      const sy = y
+      const splitX = sx + summaryW - valueColW
+
+      doc.setDrawColor(0, 0, 0)
+      doc.setLineWidth(0.4)
+      doc.rect(sx, sy, summaryW, summaryH)
+      doc.line(sx, sy + summaryRowH, sx + summaryW, sy + summaryRowH)
+      doc.line(splitX, sy, splitX, sy + summaryH)
+
+      doc.setFont("helvetica", "bold")
+      doc.setFontSize(9.5)
+      doc.text("BASE IMPONIBLE", sx + 2, sy + summaryRowH / 2 + 1, { baseline: "middle" })
+      doc.text(formatMoney(baseTotal), sx + summaryW - 2, sy + summaryRowH / 2 + 1, { align: "right", baseline: "middle" })
+      doc.text("TOTAL", sx + 2, sy + summaryRowH + summaryRowH / 2 + 1, { baseline: "middle" })
+      doc.text(formatMoney(totalTotal), sx + summaryW - 2, sy + summaryRowH + summaryRowH / 2 + 1, { align: "right", baseline: "middle" })
+
+      // Marco + footer por pagina
+      const pages = doc.getNumberOfPages()
+      const generatedAt = new Date().toLocaleString("es-CO").replace(",", "")
+
+      for (let i = 1; i <= pages; i++) {
+        doc.setPage(i)
+        doc.setDrawColor(0, 0, 0)
+        doc.setLineWidth(0.8)
+        doc.rect(x0, y0, w0, h0)
+
+        const fy = y0 + h0 - pad - footerH
+        doc.setLineWidth(0.4)
+        doc.rect(cx, fy, cw, footerH)
+
+        doc.setFont("helvetica", "normal")
+        doc.setFontSize(9)
+        doc.text(generatedAt, cx + 2, fy + footerH / 2 + 1, { baseline: "middle" })
+        doc.text(`Página ${i}`, cx + cw - 2, fy + footerH / 2 + 1, { align: "right", baseline: "middle" })
+      }
+
+      const filePeriod = `${formatDMY(dateRange.start).replace(/\//g, "-")}_${formatDMY(dateRange.end).replace(/\//g, "-")}`
+      doc.save(`ventas-por-producto_${filePeriod}.pdf`)
+      return
+    }
+
     type RGB = [number, number, number]
 
     const BRAND: RGB       = [34, 197, 94]
@@ -1510,8 +2386,9 @@ export default function ReportesPage() {
 
     drawPageFooter()
     doc.save(`${title.toLowerCase().replace(/\s+/g, "-")}.pdf`)
+    */
   }, [
-    activeTab, dateRange,
+    activeTab, dateRange, companyConfig, user,
     ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales,
     ventasPorVendedor, ventasData,
     comprasData, comprasPorProveedor,
@@ -1589,10 +2466,13 @@ export default function ReportesPage() {
     URL.revokeObjectURL(url)
   }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas])
 
-  const handleExport = (format: "csv" | "pdf") => {
+  const handleExport = async (format: "csv" | "pdf") => {
     try {
-      if (format === "csv") exportCSV()
-      else exportPDF()
+      if (format === "csv") {
+        exportCSV()
+      } else {
+        await exportPDF()
+      }
       toast({ title: "Exportado", description: `Reporte exportado como ${format.toUpperCase()}.` })
     } catch (err) {
       console.error("[Reportes] Export error:", err)

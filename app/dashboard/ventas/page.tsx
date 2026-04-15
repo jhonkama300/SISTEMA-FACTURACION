@@ -266,8 +266,19 @@ export default function VentasPage() {
       return
     }
 
-    // Get price from producto, fallback to 0 if undefined
-    const precioInicial = producto.precioVenta || 0
+    // Validate price exists
+    if (!producto.precioVenta || producto.precioVenta <= 0) {
+      toast({
+        title: "Producto sin precio",
+        description: `${producto.nombre} no tiene un precio de venta válido. Configure el precio en inventario.`,
+        variant: "destructive",
+      })
+      setProductoOpen(false)
+      setBusquedaProducto("")
+      return
+    }
+
+    const precioInicial = producto.precioVenta
 
     const existingIndex = items.findIndex(item => item.producto.id === producto.id)
     if (existingIndex >= 0) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useMemo, useState, useEffect } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -415,7 +415,7 @@ export default function DashboardPage() {
     }
   }, [dateRange, prevRange])
 
-  const { data, loading, lastUpdate } = useRealtimeData(
+  const { data, loading, lastUpdate, refetch } = useRealtimeData(
     loadDashboardData,
     ["facturas", "compras", "productos", "entregas", "clientes", "gastos"]
   )
@@ -459,7 +459,20 @@ export default function DashboardPage() {
     )
   }
 
-  const d = data!
+  if (!data) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="text-center space-y-3">
+          <p className="text-muted-foreground">No se pudo cargar el dashboard.</p>
+          <Button variant="outline" className="bg-transparent" onClick={() => refetch()}>
+            Reintentar
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  const d = data
 
   // ─── Render ────────────────────────────────────────────────────────────────
 

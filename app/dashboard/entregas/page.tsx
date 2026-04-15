@@ -49,14 +49,12 @@ import {
   MessageSquareText,
   Navigation,
   Ban,
-  Download,
   Loader2,
 } from "lucide-react"
 import { getInsforge, nowISO } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
-import { useCompanyConfig } from "@/contexts/company-config-context"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 interface Entrega {
@@ -464,7 +462,6 @@ function DistribuidorEntregaCard({
 export default function EntregasPage() {
   const { user } = useAuth()
   const { toast } = useToast()
-  const { config: companyConfig } = useCompanyConfig()
   const [entregas, setEntregas] = useState<Entrega[]>([])
   const [distribuidores, setDistribuidores] = useState<any[]>([])
   const [busqueda, setBusqueda] = useState("")
@@ -475,7 +472,6 @@ export default function EntregasPage() {
   const [showDetailModal, setShowDetailModal] = useState(false)
   const [editingDescription, setEditingDescription] = useState("")
   const [savingDescription, setSavingDescription] = useState(false)
-  const [downloadingPDF, setDownloadingPDF] = useState(false)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [cancelingEntrega, setCancelingEntrega] = useState(false)
   const [cancelationReason, setCancelationReason] = useState("")
@@ -648,168 +644,6 @@ export default function EntregasPage() {
       toast({ title: "Error", description: "No se pudo guardar la descripción", variant: "destructive" })
     } finally {
       setSavingDescription(false)
-    }
-  }
-
-  const descargarEntregaPDF = async (entrega: Entrega) => {
-    setDownloadingPDF(true)
-    try {
-      // Load html2pdf dynamically
-      await new Promise<void>((resolve) => {
-        if ((window as any).html2pdf) { resolve(); return }
-        const s = document.createElement('script')
-        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js'
-        s.onload = () => resolve()
-        s.onerror = () => resolve()
-        document.head.appendChild(s)
-      })
-
-      const empresa = companyConfig?.nombre || 'JOTICA SAS'
-      const nit = companyConfig?.nit || ''
-      const tel = companyConfig?.telefono || ''
-
-      const fecha = entrega.fechaCreacion
-        ? new Date(entrega.fechaCreacion).toLocaleDateString('es-CO')
-        : new Date().toLocaleDateString('es-CO')
-
-      const formatM = (v: number) => '$' + v.toLocaleString('es-CO', { minimumFractionDigits: 0, maximumFractionDigits: 0 })
-
-      const filas = entrega.productos.map((p, i) => `
-        <tr style="background:${i % 2 === 0 ? '#fff' : '#f8fafc'}">
-          <td style="padding:10px 12px;border-bottom:1px solid #f1f5f9">
-            <strong style="color:#1e293b">${p.nombre}</strong>
-            ${p.codigo ? `<br><span style="font-size:10px;color:#94a3b8;font-family:monospace">${p.codigo}</span>` : ''}
-          </td>
-          <td style="padding:10px 12px;text-align:center;border-bottom:1px solid #f1f5f9">${p.cantidad}</td>
-          <td style="padding:10px 12px;text-align:right;border-bottom:1px solid #f1f5f9">${formatM(p.precioUnitario)}</td>
-          <td style="padding:10px 12px;text-align:right;font-weight:700;border-bottom:1px solid #f1f5f9">${formatM(p.precioUnitario * p.cantidad)}</td>
-        </tr>`).join('')
-
-      const estadoColor = entrega.estado === 'Entregada' ? '#059669' : entrega.estado === 'Cancelada' ? '#dc2626' : '#d97706'
-      const estadoBg = entrega.estado === 'Entregada' ? '#dcfce7' : entrega.estado === 'Cancelada' ? '#fee2e2' : '#fef3c7'
-
-      const html = `<!DOCTYPE html>
-<html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <style>
-    *{box-sizing:border-box;margin:0;padding:0}
-    body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:12.5px;line-height:1.55;color:#111827;background:#fff;padding:28px 32px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  </style>
-</head>
-<body>
-  <!-- HEADER -->
-  <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:28px;padding-bottom:20px;border-bottom:2.5px solid #059669">
-    <div style="display:flex;gap:12px;align-items:flex-start">
-      <div style="width:48px;height:48px;background:#059669;border-radius:10px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:800;flex-shrink:0">${empresa.charAt(0)}</div>
-      <div>
-        <div style="font-size:20px;font-weight:800;color:#059669;letter-spacing:-0.3px">${empresa}</div>
-        <div style="font-size:11px;color:#6b7280;margin-top:3px;line-height:1.7">NIT: ${nit}${tel ? ` · Tel: ${tel}` : ''}</div>
-      </div>
-    </div>
-    <div style="text-align:right">
-      <div style="font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:1.2px">Orden de Entrega</div>
-      <div style="font-size:26px;font-weight:800;color:#111827;letter-spacing:-0.5px">${entrega.consecutivo || entrega.id.slice(0,10)}</div>
-      <div style="margin-top:6px">
-        <span style="display:inline-block;padding:4px 12px;border-radius:20px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1px;background:${estadoBg};color:${estadoColor}">${entrega.estado}</span>
-      </div>
-      <div style="font-size:12px;color:#6b7280;margin-top:4px">${fecha}</div>
-    </div>
-  </div>
-
-  <!-- INFO CLIENTE -->
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:24px">
-    <div style="padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;border-left:3.5px solid #059669">
-      <div style="font-size:9.5px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px">Cliente</div>
-      <div style="font-size:13px;font-weight:600;color:#1e293b">${entrega.clienteNombre}</div>
-      ${entrega.clienteNegocio ? `<div style="font-size:11px;color:#64748b;margin-top:2px">${entrega.clienteNegocio}</div>` : ''}
-    </div>
-    <div style="padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;border-left:3.5px solid #1d4ed8">
-      <div style="font-size:9.5px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px">Distribuidor</div>
-      <div style="font-size:13px;font-weight:600;color:#1e293b">${entrega.distribuidorNombre || 'Sin asignar'}</div>
-    </div>
-    <div style="padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;border-left:3.5px solid #f59e0b">
-      <div style="font-size:9.5px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px">Teléfono</div>
-      <div style="font-size:13px;font-weight:600;color:#1e293b">${entrega.clienteTelefono || '-'}</div>
-    </div>
-    <div style="padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;border-left:3.5px solid #8b5cf6">
-      <div style="font-size:9.5px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px">Población</div>
-      <div style="font-size:13px;font-weight:600;color:#1e293b">${entrega.clientePoblacion || '-'}</div>
-    </div>
-    <div style="padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;border-left:3.5px solid #059669;grid-column:1/-1">
-      <div style="font-size:9.5px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px">Dirección de entrega</div>
-      <div style="font-size:13px;font-weight:600;color:#1e293b">${entrega.clienteDireccion || '-'}</div>
-    </div>
-    ${entrega.descripcion ? `
-    <div style="padding:12px 14px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;border-left:3.5px solid #3b82f6;grid-column:1/-1">
-      <div style="font-size:9.5px;font-weight:700;color:#3b82f6;text-transform:uppercase;letter-spacing:1px;margin-bottom:3px">Novedades / Observaciones</div>
-      <div style="font-size:12.5px;color:#1e40af">${entrega.descripcion}</div>
-    </div>` : ''}
-  </div>
-
-  <!-- PRODUCTOS -->
-  <div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Detalle de Productos</div>
-  <table style="width:100%;border-collapse:collapse;margin-bottom:20px">
-    <thead>
-      <tr style="background:#059669">
-        <th style="padding:9px 12px;color:#fff;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;text-align:left">Producto</th>
-        <th style="padding:9px 12px;color:#fff;font-size:10.5px;font-weight:700;text-align:center;width:11%">Cant.</th>
-        <th style="padding:9px 12px;color:#fff;font-size:10.5px;font-weight:700;text-align:right;width:18%">Precio Unit.</th>
-        <th style="padding:9px 12px;color:#fff;font-size:10.5px;font-weight:700;text-align:right;width:18%">Total</th>
-      </tr>
-    </thead>
-    <tbody>${filas}</tbody>
-  </table>
-
-  <!-- TOTAL -->
-  <div style="display:flex;justify-content:flex-end;margin-bottom:24px">
-    <div style="width:280px;border:1px solid #e2e8f0;border-radius:10px;overflow:hidden">
-      <table style="width:100%;border-collapse:collapse;margin:0">
-        <tbody>
-          <tr style="background:#059669">
-            <td style="padding:13px 16px;color:#fff;font-size:15px;font-weight:800">TOTAL ENTREGA</td>
-            <td style="padding:13px 16px;color:#fff;font-size:15px;font-weight:800;text-align:right">${formatM(entrega.total)}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-
-  <!-- FOOTER -->
-  <div style="border-top:1px solid #e2e8f0;padding-top:14px;display:flex;justify-content:space-between;align-items:flex-end">
-    <div style="font-size:10.5px;color:#94a3b8;line-height:1.6">
-      <strong>Documento de entrega oficial</strong><br>
-      Generado el ${new Date().toLocaleString('es-CO')}<br>
-      ${empresa} — Sistema de Gestión
-    </div>
-    <div style="width:140px;height:60px;border:1.5px dashed #cbd5e1;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:10px;color:#cbd5e1;text-align:center;line-height:1.5">
-      Firma / Sello<br>Recibido
-    </div>
-  </div>
-</body>
-</html>`
-
-      const element = document.createElement('div')
-      element.innerHTML = html
-
-      const options = {
-        margin: [8, 8, 12, 8],
-        filename: `Entrega_${entrega.consecutivo || entrega.id.slice(0, 10)}.pdf`,
-        image: { type: 'jpeg', quality: 0.99 },
-        html2canvas: { scale: 2.5, useCORS: true, logging: false, backgroundColor: '#ffffff' },
-        jsPDF: { format: 'letter', orientation: 'portrait', compress: true },
-        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] },
-      }
-
-      if ((window as any).html2pdf) {
-        ;(window as any).html2pdf().set(options).from(element).save()
-        toast({ title: "PDF generado", description: `Entrega ${entrega.consecutivo} descargada.` })
-      }
-    } catch (err) {
-      console.error("[v0] PDF entrega error:", err)
-      toast({ title: "Error", description: "No se pudo generar el PDF.", variant: "destructive" })
-    } finally {
-      setDownloadingPDF(false)
     }
   }
 
@@ -1291,15 +1125,6 @@ export default function EntregasPage() {
                       </Button>
                     </>
                   )}
-                  <Button
-                    variant="outline"
-                    onClick={() => descargarEntregaPDF(selectedEntrega)}
-                    disabled={downloadingPDF}
-                    className="w-full border-border text-foreground hover:bg-muted"
-                  >
-                    <Download className="h-4 w-4 mr-2" />
-                    {downloadingPDF ? "Generando PDF..." : "Descargar PDF"}
-                  </Button>
                   <Button
                     variant="outline"
                     onClick={() => setShowDetailModal(false)}

@@ -36,6 +36,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const client = getInsforge()
     let mounted = true
+    let disconnectHandler: () => void
+    let connectHandler: () => void
 
     const connect = async () => {
       try {
@@ -52,34 +54,42 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
         console.log("[Realtime] Connected successfully")
 
-        // Listen for connection events
-        client.realtime.on("disconnect", () => {
+        // Listen for connection events and store handlers for cleanup
+        disconnectHandler = () => {
           console.warn("[Realtime] Disconnected")
+          if (mounted) {
+            setState((prev) => ({
+              ...prev,
+              isConnected: false,
+              connectionState: "disconnected",
+            }))
+          }
+        }
+        client.realtime.on("disconnect", disconnectHandler)
+
+        connectHandler = () => {
+          console.log("[Realtime] Reconnected")
+          if (mounted) {
+            setState((prev) => ({
+              ...prev,
+              isConnected: true,
+              connectionState: "connected",
+              reconnectCount: prev.reconnectCount + 1,
+            }))
+            // Trigger refetch after reconnect
+            setRefetchKey((k) => k + 1)
+          }
+        }
+        client.realtime.on("connect", connectHandler)
+      } catch (error) {
+        console.error("[Realtime] Connection failed:", error)
+        if (mounted) {
           setState((prev) => ({
             ...prev,
             isConnected: false,
             connectionState: "disconnected",
           }))
-        })
-
-        client.realtime.on("connect", () => {
-          console.log("[Realtime] Reconnected")
-          setState((prev) => ({
-            ...prev,
-            isConnected: true,
-            connectionState: "connected",
-            reconnectCount: prev.reconnectCount + 1,
-          }))
-          // Trigger refetch after reconnect
-          if (mounted) setRefetchKey((k) => k + 1)
-        })
-      } catch (error) {
-        console.error("[Realtime] Connection failed:", error)
-        setState((prev) => ({
-          ...prev,
-          isConnected: false,
-          connectionState: "disconnected",
-        }))
+        }
       }
     }
 
@@ -87,6 +97,9 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       mounted = false
+      // Remove event listeners before disconnecting
+      if (disconnectHandler) client.realtime.off("disconnect", disconnectHandler)
+      if (connectHandler) client.realtime.off("connect", connectHandler)
       try {
         client.realtime.disconnect()
       } catch {

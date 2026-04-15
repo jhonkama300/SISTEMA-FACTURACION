@@ -1,4 +1,4 @@
-﻿"use client"
+"use client"
 
 // Force module refresh
 
@@ -486,6 +486,52 @@ export default function FacturacionPage() {
     try {
       const insforge = getInsforge()
 
+      // ─── 1. Restaurar inventario si la factura lo afectaba ────────────────
+      if (!facturaToAnular.noAfectaInventario && facturaToAnular.productos) {
+        for (const producto of facturaToAnular.productos) {
+          const codigo = producto.codigo || producto.referencia || ""
+          const nombre = producto.nombre || producto.descripcion || ""
+          if (!codigo && !nombre) continue
+
+          const cantidadDevolver = Number(producto.cantidad || 0)
+          if (!Number.isFinite(cantidadDevolver) || cantidadDevolver <= 0) continue
+
+          // Buscar por codigo primero (mas estable), luego por nombre.
+          let prodData: any[] | null = null
+
+          if (codigo) {
+            const { data } = await insforge.database
+              .from("productos")
+              .select("id,stock,codigo,nombre")
+              .eq("codigo", codigo)
+              .limit(1)
+            prodData = (data as any[]) || null
+          }
+
+          if ((!prodData || prodData.length === 0) && nombre) {
+            const { data } = await insforge.database
+              .from("productos")
+              .select("id,stock,codigo,nombre")
+              .eq("nombre", nombre)
+              .limit(1)
+            prodData = (data as any[]) || null
+          }
+
+          if (prodData && prodData.length > 0) {
+            const prod = prodData[0] as any
+            const newStock = (prod.stock || 0) + cantidadDevolver
+            await insforge.database.from("productos").update({
+              stock: newStock,
+              updated_at: nowISO(),
+            }).eq("id", prod.id)
+            console.log(`[Anular Factura] Stock restaurado: ${prod.nombre} +${cantidadDevolver} (era ${prod.stock}, ahora ${newStock})`)
+          } else {
+            console.warn(`[Anular Factura] Producto no encontrado para restaurar: ${codigo || nombre}`)
+          }
+        }
+      }
+
+      // ─── 2. Actualizar factura como anulada ───────────────────────────────
       await insforge.database.from("facturas").update({
         anulada: true,
         motivo_anulacion: motivoAnulacion.trim(),
@@ -494,6 +540,7 @@ export default function FacturacionPage() {
         updated_at: nowISO(),
       }).eq("id", facturaToAnular.id)
 
+      // ─── 3. Cancelar entregas asociadas ───────────────────────────────────
       if (facturaToAnular.ventaId) {
         const { data: entregasData } = await insforge.database.from("entregas").select("id").eq("venta_id", facturaToAnular.ventaId)
         for (const entrega of (entregasData || [])) {
@@ -512,9 +559,10 @@ export default function FacturacionPage() {
         )
       )
 
+      const stockMsg = !facturaToAnular.noAfectaInventario ? " El inventario fue restaurado." : ""
       toast({
         title: "Factura anulada",
-        description: `La factura ${facturaToAnular.noFactura} fue anulada correctamente${facturaToAnular.ventaId ? " y su entrega fue cancelada." : "."}`,
+        description: `La factura ${facturaToAnular.noFactura} fue anulada correctamente${facturaToAnular.ventaId ? " y su entrega fue cancelada." : "."}${stockMsg}`,
       })
 
       setAnulacionOpen(false)

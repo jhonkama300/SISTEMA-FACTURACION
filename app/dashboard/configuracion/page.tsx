@@ -465,7 +465,6 @@ export default function ConfiguracionPage() {
     { name: "compras", label: "Compras", icon: ShoppingCart, bucket: null as string | null },
     { name: "facturas", label: "Facturas", icon: FileText, bucket: null as string | null },
     { name: "ventas", label: "Ventas", icon: FileSpreadsheet, bucket: null as string | null },
-    { name: "pedidos", label: "Pedidos", icon: Package, bucket: null as string | null },
     { name: "entregas", label: "Entregas", icon: Truck, bucket: null as string | null },
     { name: "devoluciones", label: "Devoluciones", icon: RotateCcw, bucket: null as string | null },
     { name: "gastos", label: "Gastos / Deudas", icon: FileText, bucket: "comprobantes-pago" as string | null },
@@ -478,8 +477,14 @@ export default function ConfiguracionPage() {
       const insforge = getInsforge()
       const tables = await Promise.all(
         DELETABLE_TABLES.map(async (t) => {
-          const { data } = await insforge.database.from(t.name).select("id")
-          return { name: t.name, count: data?.length || 0 }
+          try {
+            const { data } = await insforge.database.from(t.name).select("id")
+            return { name: t.name, count: data?.length || 0 }
+          } catch (err) {
+            // Table doesn't exist or error - show 0
+            console.warn(`[DB Management] Table "${t.name}" not found or error:`, err)
+            return { name: t.name, count: 0 }
+          }
         })
       )
       setDbTables(tables)

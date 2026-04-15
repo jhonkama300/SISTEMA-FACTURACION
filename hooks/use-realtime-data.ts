@@ -1,7 +1,7 @@
 // Real-time synchronization hook for InsForge
 // Subscribes to table-level broadcast channels and auto-refetches on changes
 
-import { useEffect, useState, useCallback, useRef } from "react"
+import { useEffect, useState, useCallback, useRef, useMemo } from "react"
 import { getInsforge } from "@/lib/insforge"
 
 /**
@@ -53,6 +53,9 @@ export function useRealtimeData<T>(
     loadData()
   }, [enabled, loadData])
 
+  // Stable key for tables array to prevent unnecessary re-subscriptions
+  const tablesKey = useMemo(() => tables.slice().sort().join(","), [tables])
+
   // Realtime subscriptions - listen for ALL events on subscribed channels
   useEffect(() => {
     if (!enabled || tables.length === 0) return
@@ -76,7 +79,7 @@ export function useRealtimeData<T>(
         // Listen for ALL events on each table channel
         // Triggers publish events like: INSERT_tablename, UPDATE_tablename, DELETE_tablename
         const handleUpdate = async (payload: unknown) => {
-          console.log(`[Realtime] Received event on tables ${tables.join(",")}:`, payload)
+          console.log(`[Realtime] Received event on tables ${tablesKey}:`, payload)
           if (mounted) {
             await loadData()
           }
@@ -116,7 +119,7 @@ export function useRealtimeData<T>(
         }
       }
     }
-  }, [tables.join(","), enabled, loadData])
+  }, [tablesKey, enabled, loadData])
 
   return { data, loading, lastUpdate, refetch: loadData }
 }

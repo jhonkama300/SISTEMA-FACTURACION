@@ -54,6 +54,7 @@ export function CompanyConfigProvider({ children }: { children: React.ReactNode 
               nit: (row.nit as string) || "",
               email: (row.email as string) || "",
               telefono: (row.telefono as string) || "",
+              direccion: (row.direccion as string) || "",
             })
           } else {
             setConfig(DEFAULTS)
