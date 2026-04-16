@@ -69,27 +69,19 @@ export async function uploadToStorage(
 
   console.log("[InsForge] Uploading file:", fileName, "to bucket:", bucket)
 
-  const { data, error } = await insforge.storage.from(bucket).upload(fileName, file)
+  const storageBucket = insforge.storage.from(bucket)
+  const { data, error } = await storageBucket.upload(fileName, file)
 
   if (error) {
     console.error("[InsForge] Upload error:", error)
     throw new Error(`Storage upload failed: ${error}`)
   }
 
-  console.log("[InsForge] Upload response data:", data)
-
-  // The upload response already includes the public URL
-  const publicUrl = (data as any)?.url
-  if (publicUrl) {
-    console.log("[InsForge] Using URL from response:", publicUrl)
-    return publicUrl
-  }
-
-  // Fallback: construct URL manually
+  // Use getPublicUrl to get the correct public URL for display
   const key = (data as any)?.key || fileName
-  const fullUrl = `${insforgeUrl}/api/storage/buckets/${bucket}/objects/${key}`
-  console.log("[InsForge] Using manual URL:", fullUrl)
-  return fullUrl
+  const publicUrl = storageBucket.getPublicUrl(key)
+  console.log("[InsForge] Public URL:", publicUrl)
+  return publicUrl
 }
 
 /**
@@ -211,6 +203,19 @@ export async function getNextConsecutivo(
     .sort((a: number, b: number) => b - a)
   const next = (nums[0] || 0) + 1
   return `${prefix}${String(next).padStart(padLength, "0")}`
+}
+
+/**
+ * Returns a display-safe URL for InsForge storage images.
+ * Wraps remote URLs in the /api/storage proxy so the browser
+ * can load them without needing Authorization headers.
+ */
+export function getImageDisplayUrl(url: string | undefined | null): string {
+  if (!url) return ""
+  // Local paths, data URIs, and placeholders pass through unchanged
+  if (url.startsWith("/") || url.startsWith("data:") || url.startsWith("blob:")) return url
+  // Wrap remote InsForge URLs in the server-side proxy
+  return `/api/storage?url=${encodeURIComponent(url)}`
 }
 
 export { generateId, nowISO }

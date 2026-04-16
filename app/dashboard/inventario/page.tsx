@@ -9,6 +9,7 @@ import { useRealtimeData } from "@/hooks/use-realtime-data"
 import React, { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
 import { getInsforge, uploadToStorage, deleteFromStorage } from "@/lib/insforge"
+import { AuthedImage } from "@/components/authed-image"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -217,7 +218,6 @@ export default function InventarioPage() {
   const [formStock, setFormStock] = useState("")
   const [formPrecioCompra, setFormPrecioCompra] = useState("")
   const [formPrecioVenta, setFormPrecioVenta] = useState("")
-  const [formPorcentaje, setFormPorcentaje] = useState("")
 
   const loadData = useCallback(async () => {
     try {
@@ -451,7 +451,6 @@ export default function InventarioPage() {
     setFormStock("")
     setFormPrecioCompra("")
     setFormPrecioVenta("")
-    setFormPorcentaje("")
     setImages([])
     setImageUrl("")
     setOriginalImageUrl("")
@@ -471,25 +470,9 @@ export default function InventarioPage() {
     }
   }, [pendingImageFile, imageUrl, images])
 
-  const handlePorcentajeChange = useCallback((porcentaje: string) => {
-    setFormPorcentaje(porcentaje)
-    const porcentajeNum = Number.parseFloat(porcentaje)
-    const precioCompraNum = Number.parseFloat(formPrecioCompra)
-    if (!isNaN(porcentajeNum) && !isNaN(precioCompraNum) && precioCompraNum > 0) {
-      const precioVenta = precioCompraNum * (1 + porcentajeNum / 100)
-      setFormPrecioVenta(precioVenta.toFixed(2))
-    }
-  }, [formPrecioCompra])
-
   const handlePrecioCompraChange = useCallback((precioCompra: string) => {
     setFormPrecioCompra(precioCompra)
-    const precioCompraNum = Number.parseFloat(precioCompra)
-    const porcentajeNum = Number.parseFloat(formPorcentaje)
-    if (!isNaN(precioCompraNum) && !isNaN(porcentajeNum) && precioCompraNum > 0) {
-      const precioVenta = precioCompraNum * (1 + porcentajeNum / 100)
-      setFormPrecioVenta(precioVenta.toFixed(2))
-    }
-  }, [formPorcentaje])
+  }, [])
 
   const handleAddProduct = (e: React.FormEvent) => {
     e.preventDefault()
@@ -510,8 +493,6 @@ export default function InventarioPage() {
     let uploadedImageUrl = ""
     try {
       const stock = Number.parseInt(formStock) || 0
-      const categoria = categorias.find(c => c.id === formCategoriaId)
-      const proveedor = proveedores.find(p => p.id === formProveedorId)
       const imagen = await uploadPendingProductImageIfNeeded()
       uploadedImageUrl = pendingImageFile ? imagen || "" : ""
 
@@ -520,8 +501,6 @@ export default function InventarioPage() {
         codigo: formCodigo,
         nombre: formNombre,
         descripcion: formDescripcion,
-        categoria: categoria?.nombre || "",
-        proveedor: proveedor?.empresa || "",
         stock: stock,
         precio_compra: Number.parseFloat(formPrecioCompra) || 0,
         precio_venta: Number.parseFloat(formPrecioVenta) || 0,
@@ -569,32 +548,23 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, categorias, proveedores, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
-
-  const handleEditProduct = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!selectedProduct) return
-
-    if (!formCodigo || !formNombre || !formCategoriaId) {
-      toast({
-        title: "Error",
-        description: "Complete todos los campos requeridos",
-        variant: "destructive"
-      })
-      return
-    }
-
-    setShowProductEditConfirm(true)
-  }
+  }, [formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
 
   const confirmEditProduct = useCallback(async () => {
     let uploadedImageUrl = ""
     try {
       if (!selectedProduct) return
 
+      if (!formCodigo || !formNombre || !formCategoriaId) {
+        toast({
+          title: "Error",
+          description: "Complete todos los campos requeridos",
+          variant: "destructive"
+        })
+        return
+      }
+
       const stock = Number.parseInt(formStock) || 0
-      const categoria = categorias.find(c => c.id === formCategoriaId)
-      const proveedor = proveedores.find(p => p.id === formProveedorId)
       const imagen = await uploadPendingProductImageIfNeeded()
       uploadedImageUrl = pendingImageFile ? imagen || "" : ""
 
@@ -603,22 +573,20 @@ export default function InventarioPage() {
         codigo: formCodigo,
         nombre: formNombre,
         descripcion: formDescripcion,
-        categoria: categoria?.nombre || "",
-        proveedor: proveedor?.empresa || "",
         stock: stock,
         precio_compra: Number.parseFloat(formPrecioCompra) || 0,
         precio_venta: Number.parseFloat(formPrecioVenta) || 0,
         imagen,
-        updated_at: new Date().toISOString(),
-        updated_by: user?.id,
       }
       if (formCategoriaId !== "default") payload.categoria_id = formCategoriaId
       if (formProveedorId !== "default") payload.proveedor_id = formProveedorId
 
-      await insforge.database.from("productos").update(payload).eq("id", selectedProduct.id)
+      const { error: updateError } = await insforge.database.from("productos").update(payload).eq("id", selectedProduct.id)
+      if (updateError) throw updateError
 
+      // Delete old image fire-and-forget — never block the update on this
       if (originalImageUrl && originalImageUrl !== imagen) {
-        await deleteOldImage(originalImageUrl, imagen)
+        deleteOldImage(originalImageUrl, imagen).catch(() => {})
       }
 
       toast({
@@ -649,7 +617,7 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, categorias, proveedores, user, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
+  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
 
   const openEditDialog = useCallback((producto: Producto) => {
     setSelectedProduct(producto)
@@ -661,9 +629,6 @@ export default function InventarioPage() {
     setFormStock(producto.stock.toString())
     setFormPrecioCompra((producto.precio_compra || 0).toString())
     setFormPrecioVenta((producto.precio_venta || 0).toString())
-    // Compute porcentaje from prices
-    const pct = producto.precio_compra > 0 ? Math.round(((producto.precio_venta - producto.precio_compra) / producto.precio_compra) * 100) : 0
-    setFormPorcentaje(pct.toString())
     // Store original image URL for tracking changes
     const img = producto.imagen || ""
     setImageUrl(img)
@@ -1107,8 +1072,8 @@ export default function InventarioPage() {
                             className="relative w-16 h-16 rounded-lg overflow-hidden bg-muted border cursor-pointer shrink-0"
                             onClick={() => openImageModal(producto)}
                           >
-                            <img
-                              src={producto.imagen || "/placeholder.svg"}
+                            <AuthedImage
+                              src={producto.imagen}
                               alt={producto.nombre}
                               className="w-full h-full object-cover"
                             />
@@ -1212,8 +1177,8 @@ export default function InventarioPage() {
                                   className="relative w-14 h-14 rounded-lg overflow-hidden bg-muted border border-border cursor-pointer hover:ring-2 hover:ring-primary/50 transition-all"
                                   onClick={() => openImageModal(producto)}
                                 >
-                                  <img
-                                    src={producto.imagen || "/placeholder.svg"}
+                                  <AuthedImage
+                                    src={producto.imagen}
                                     alt={producto.nombre}
                                     className="w-full h-full object-cover"
                                   />
@@ -1519,7 +1484,14 @@ export default function InventarioPage() {
                   <DialogTitle>Editar Producto</DialogTitle>
                   <DialogDescription>Modifica la información del producto</DialogDescription>
                 </DialogHeader>
-                <form onSubmit={handleEditProduct}>
+                <form onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!formCodigo || !formNombre || !formCategoriaId || formCategoriaId === "default") {
+                    toast({ title: "Error", description: "Complete todos los campos requeridos", variant: "destructive" })
+                    return
+                  }
+                  setShowProductEditConfirm(true)
+                }}>
                   <div className="grid gap-4 py-4">
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
@@ -1686,8 +1658,8 @@ export default function InventarioPage() {
                   <DialogTitle>{selectedProduct?.nombre}</DialogTitle>
                 </DialogHeader>
                 <div className="relative w-full h-[500px] bg-muted rounded-lg overflow-hidden">
-                  <img
-                    src={selectedProduct?.imagen || "/placeholder.svg"}
+                  <AuthedImage
+                    src={selectedProduct?.imagen}
                     alt={selectedProduct?.nombre}
                     className="w-full h-full object-contain"
                   />
@@ -1707,7 +1679,7 @@ export default function InventarioPage() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                  <AlertDialogAction className="bg-destructive text-destructive-foreground">
+                  <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground">
                     Eliminar
                   </AlertDialogAction>
                 </AlertDialogFooter>
@@ -1728,8 +1700,8 @@ export default function InventarioPage() {
                     {/* Product Image */}
                     {selectedProduct.imagen && (
                       <div className="relative w-full h-64 rounded-lg overflow-hidden bg-muted border border-border">
-                        <img
-                          src={selectedProduct.imagen || "/placeholder.svg"}
+                        <AuthedImage
+                          src={selectedProduct.imagen}
                           alt={selectedProduct.nombre}
                           className="w-full h-full object-contain cursor-pointer hover:opacity-90 transition-opacity"
                           onClick={() => openImageModal(selectedProduct)}
@@ -1859,6 +1831,57 @@ export default function InventarioPage() {
                 </DialogFooter>
               </DialogContent>
             </Dialog>
+            {/* AlertDialogs - Confirmaciones de Producto */}
+            <AlertDialog open={showProductCreateConfirm} onOpenChange={setShowProductCreateConfirm}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Confirmar registro de producto?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Estás por registrar un nuevo producto con los siguientes datos:
+                    <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Código:</span>
+                        <span className="font-semibold">{formCodigo}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
+                        <span className="font-semibold">{formNombre}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-600 dark:text-slate-400">Precio:</span>
+                        <span className="font-bold text-emerald-600">${Number(formPrecioVenta).toLocaleString()}</span>
+                      </div>
+                    </div>
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={confirmAddProduct} className="bg-emerald-600 hover:bg-emerald-700">
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Registro
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            <AlertDialog open={showProductEditConfirm} onOpenChange={setShowProductEditConfirm}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Estás por actualizar el producto{" "}
+                    <span className="font-semibold text-slate-900">{selectedProduct?.nombre}</span>.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={confirmEditProduct} className="bg-blue-600 hover:bg-blue-700">
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Confirmar Cambios
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
           </TabsContent>
 
           {/* Categorias Tab */}
@@ -2066,58 +2089,6 @@ export default function InventarioPage() {
                   <AlertDialogCancel>Cancelar</AlertDialogCancel>
                   <AlertDialogAction onClick={handleDeleteCategoria} className="bg-destructive text-destructive-foreground">
                     Eliminar
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-
-            {/* AlertDialogs - Confirmaciones de Producto */}
-            <AlertDialog open={showProductCreateConfirm} onOpenChange={setShowProductCreateConfirm}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>¿Confirmar registro de producto?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Estás por registrar un nuevo producto con los siguientes datos:
-                    <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
-                      <div className="flex justify-between">
-                        <span className="text-slate-600 dark:text-slate-400">Código:</span>
-                        <span className="font-semibold">{formCodigo}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
-                        <span className="font-semibold">{formNombre}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-slate-600 dark:text-slate-400">Precio:</span>
-                        <span className="font-bold text-emerald-600">${Number(formPrecioVenta).toLocaleString()}</span>
-                      </div>
-                    </div>
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                  <AlertDialogAction onClick={confirmAddProduct} className="bg-emerald-600 hover:bg-emerald-700">
-                    <CheckCircle2 className="h-4 w-4 mr-2" />
-                    Confirmar Registro
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-
-            <AlertDialog open={showProductEditConfirm} onOpenChange={setShowProductEditConfirm}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Estás por actualizar el producto{" "}
-                    <span className="font-semibold text-slate-900">{selectedProduct?.nombre}</span>.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                  <AlertDialogAction onClick={confirmEditProduct} className="bg-blue-600 hover:bg-blue-700">
-                    <CheckCircle2 className="h-4 w-4 mr-2" />
-                    Confirmar Cambios
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
