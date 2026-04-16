@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader } from "@/components/ui/page-header"
 import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard, Truck } from "lucide-react"
 import { getInsforge, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/insforge"
@@ -40,6 +41,7 @@ import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
+import { RolesPermissionsManager } from "./roles-permissions-manager"
 
 interface Usuario {
   id: string
@@ -66,6 +68,7 @@ export default function UsuariosPage() {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [selectedUser, setSelectedUser] = useState<Usuario | null>(null)
   const [fotoPreview, setFotoPreview] = useState<string>("")
+  const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [saving, setSaving] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
@@ -73,6 +76,12 @@ export default function UsuariosPage() {
   const [selectedUserForRoleChange, setSelectedUserForRoleChange] = useState<{ usuario: Usuario; nuevoRol: UserRole } | null>(null)
   const [showCreateConfirm, setShowCreateConfirm] = useState(false)
   const [showEditConfirm, setShowEditConfirm] = useState(false)
+
+  const [dupModalOpen, setDupModalOpen] = useState(false)
+  const [dupModalMessage, setDupModalMessage] = useState("")
+  const lastDupNotifiedRef = useRef<{ email: string; identificacion: string }>({ email: "", identificacion: "" })
+  const [emailDuplicate, setEmailDuplicate] = useState(false)
+  const [identDuplicate, setIdentDuplicate] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   
   const [formData, setFormData] = useState({
@@ -85,6 +94,35 @@ export default function UsuariosPage() {
     foto: "",
     password: ""
   })
+
+  const [availableRoles, setAvailableRoles] = useState<string[]>([
+    "Administrador",
+    "Vendedor",
+    "Distribuidor",
+  ])
+
+  const loadRolesList = useCallback(async () => {
+    try {
+      const insforge = getInsforge()
+      const { data, error } = await insforge.database.from("roles").select("name").order("name")
+      if (error) throw error
+
+      const names = ((data as any[]) || [])
+        .map((r) => String(r?.name || "").trim())
+        .filter((n) => n.length > 0)
+
+      if (names.length > 0) {
+        setAvailableRoles(names)
+      }
+    } catch (err) {
+      // If roles table isn't present yet, fallback to the built-in roles.
+      setAvailableRoles(["Administrador", "Vendedor", "Distribuidor"])
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadRolesList()
+  }, [loadRolesList])
 
   const loadUsuariosData = useCallback(async () => {
     const insforge = getInsforge()
@@ -131,10 +169,10 @@ export default function UsuariosPage() {
     return matchBusqueda && matchRol
   })
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      const maxSizeBytes = 10 * 1024 * 1024 // 10MB
+      const maxSizeBytes = 10 * 1024 * 1024
 
       if (!file.type.startsWith("image/")) {
         toast({
@@ -156,60 +194,20 @@ export default function UsuariosPage() {
         return
       }
 
-      try {
-        const previousFoto = formData.foto
-        const savedFoto = selectedUser?.foto || ""
-
-        setUploadingPhoto(true)
-        // Upload to InsForge storage bucket "usuarios-fotos"
-        const photoUrl = await uploadToStorage(file, "usuarios-fotos", formData.identificacion || "temp")
-        setFotoPreview(photoUrl)
-        setFormData(prev => ({ ...prev, foto: photoUrl }))
-
-        // If user uploaded multiple times before saving, cleanup the previous temp upload.
-        if (previousFoto && previousFoto !== savedFoto) {
-          const key = getStorageObjectKey(previousFoto, "usuarios-fotos")
-          if (key) {
-            try {
-              await deleteFromStorage("usuarios-fotos", key)
-              console.log("[Storage] Deleted previous temp photo:", key)
-            } catch (delErr) {
-              console.warn("[Storage] Failed to delete previous temp photo:", delErr)
-            }
-          }
-        }
-      } catch (error) {
-        console.error("Error uploading photo:", error)
-        toast({
-          title: "Error al subir imagen",
-          description: "No se pudo subir la imagen. Verifica la configuración del bucket en InsForge.",
-          variant: "destructive"
-        })
-      } finally {
-        setUploadingPhoto(false)
-        e.target.value = ""
+      const reader = new FileReader()
+      reader.onload = (event) => {
+        setFotoPreview(event.target?.result as string)
+        setPendingPhotoFile(file)
+        setFormData(prev => ({ ...prev, foto: "" }))
       }
+      reader.readAsDataURL(file)
     }
+    e.target.value = ""
   }
 
-  const removeFoto = async () => {
-    const currentFoto = formData.foto
-    const savedFoto = selectedUser?.foto || ""
-
-    // If this is a temp upload (not the saved DB value yet), delete it immediately.
-    if (currentFoto && currentFoto !== savedFoto) {
-      const key = getStorageObjectKey(currentFoto, "usuarios-fotos")
-      if (key) {
-        try {
-          await deleteFromStorage("usuarios-fotos", key)
-          console.log("[Storage] Deleted temp photo from bucket:", key)
-        } catch (error) {
-          console.warn("[Storage] Failed to delete temp photo:", error)
-        }
-      }
-    }
-
+  const removeFoto = () => {
     setFotoPreview("")
+    setPendingPhotoFile(null)
     setFormData(prev => ({ ...prev, foto: "" }))
     if (fileInputRef.current) {
       fileInputRef.current.value = ""
@@ -228,8 +226,90 @@ export default function UsuariosPage() {
       password: ""
     })
     setFotoPreview("")
+    setPendingPhotoFile(null)
     setShowPassword(false)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ""
+    }
   }
+
+  const normalizeEmail = (value: string) => value.trim().toLowerCase()
+  const isValidEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  const normalizeIdent = (value: string) => value.trim()
+
+  const openDupModal = useCallback((message: string) => {
+    setDupModalMessage(message)
+    setDupModalOpen(true)
+  }, [])
+
+  // Real-time validation for duplicates while typing (create/edit dialogs).
+  useEffect(() => {
+    const inForm = isCreateOpen || isEditOpen
+    if (!inForm) {
+      setEmailDuplicate(false)
+      setIdentDuplicate(false)
+      lastDupNotifiedRef.current = { email: "", identificacion: "" }
+      return
+    }
+    if (showCreateConfirm || showEditConfirm) return
+
+    const excludeId = isEditOpen && selectedUser ? selectedUser.id : ""
+
+    const ident = normalizeIdent(formData.identificacion)
+    const email = normalizeEmail(formData.email)
+    const currentEmail = selectedUser ? normalizeEmail(selectedUser.email || "") : ""
+    const currentIdent = selectedUser ? normalizeIdent(selectedUser.identificacion || "") : ""
+
+    const identChanged = !isEditOpen || !selectedUser ? true : ident !== currentIdent
+    const emailChanged = !isEditOpen || !selectedUser ? true : email !== currentEmail
+
+    const identDup =
+      !!ident &&
+      identChanged &&
+      usuarios.some((u) => u.id !== excludeId && normalizeIdent(u.identificacion) === ident)
+
+    const shouldCheckEmail =
+      !!email &&
+      isValidEmail(email) &&
+      emailChanged &&
+      // Email is not editable for migrated users.
+      (!isEditOpen || !selectedUser?.auth_user_id)
+
+    const emailDup =
+      shouldCheckEmail && usuarios.some((u) => u.id !== excludeId && normalizeEmail(u.email) === email)
+
+    setIdentDuplicate(!!identDup)
+    setEmailDuplicate(!!emailDup)
+
+    // Allow re-notifying if user fixes the value.
+    if (!identDup) lastDupNotifiedRef.current.identificacion = ""
+    if (!emailDup) lastDupNotifiedRef.current.email = ""
+
+    // Open modal automatically when a duplicate is detected.
+    if (identDup && lastDupNotifiedRef.current.identificacion !== ident) {
+      lastDupNotifiedRef.current.identificacion = ident
+      openDupModal("Identificacion ya registrada en el sistema")
+      return
+    }
+
+    if (emailDup && lastDupNotifiedRef.current.email !== email) {
+      lastDupNotifiedRef.current.email = email
+      openDupModal("Correo ya se encuentra registrado")
+    }
+  }, [
+    isCreateOpen,
+    isEditOpen,
+    showCreateConfirm,
+    showEditConfirm,
+    selectedUser?.id,
+    selectedUser?.email,
+    selectedUser?.identificacion,
+    selectedUser?.auth_user_id,
+    formData.identificacion,
+    formData.email,
+    usuarios,
+    openDupModal,
+  ])
 
   // Helper to normalize photo URL for display
   const getPhotoUrl = (photo: string | undefined): string => {
@@ -240,10 +320,26 @@ export default function UsuariosPage() {
     return `${process.env.NEXT_PUBLIC_INSFORGE_URL}/api/storage/buckets/usuarios-fotos/objects/${photo}`
   }
 
+  const uploadPendingPhotoIfNeeded = useCallback(async () => {
+    if (!pendingPhotoFile) {
+      return formData.foto
+    }
+
+    setUploadingPhoto(true)
+    try {
+      return await uploadToStorage(pendingPhotoFile, "usuarios-fotos", "usuarios")
+    } finally {
+      setUploadingPhoto(false)
+    }
+  }, [formData.foto, pendingPhotoFile])
+
   const handleCreate = async () => {
     try {
+      const email = normalizeEmail(formData.email)
+      const ident = normalizeIdent(formData.identificacion)
+
       // Validación de campos requeridos
-      if (!formData.identificacion || !formData.nombre || !formData.email || !formData.password) {
+      if (!formData.identificacion || !formData.nombre || !email || !formData.password) {
         toast({
           title: "Error",
           description: "Identificación, nombre, correo y contraseña son obligatorios",
@@ -253,12 +349,23 @@ export default function UsuariosPage() {
       }
 
       // Validación de formato de email
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+      if (!isValidEmail(email)) {
         toast({
           title: "Error",
           description: "El formato del email no es válido",
           variant: "destructive"
         })
+        return
+      }
+
+      // Validación: correo único (registrado en la base de datos)
+      if (usuarios.some((u) => normalizeIdent(u.identificacion) === ident)) {
+        openDupModal("Identificacion ya registrada en el sistema")
+        return
+      }
+
+      if (usuarios.some((u) => normalizeEmail(u.email) === email)) {
+        openDupModal("Correo ya se encuentra registrado")
         return
       }
 
@@ -289,21 +396,25 @@ export default function UsuariosPage() {
   }
 
   const confirmCreate = async () => {
+    let uploadedPhotoUrl = ""
     try {
       setSaving(true)
 
       const insforge = getInsforge()
+      const email = normalizeEmail(formData.email)
+      const foto = await uploadPendingPhotoIfNeeded()
+      uploadedPhotoUrl = foto || ""
 
       const { data, error } = await insforge.functions.invoke("usuarios-admin", {
         body: {
           action: "create",
           identificacion: formData.identificacion,
           nombre: formData.nombre,
-          email: formData.email,
+          email,
           telefono: formData.telefono,
           rol: formData.rol,
           estado: formData.estado,
-          foto: formData.foto,
+          foto,
           password: formData.password,
         },
       })
@@ -324,11 +435,23 @@ export default function UsuariosPage() {
       setIsCreateOpen(false)
       resetForm()
       refetch()
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error creating user:", error)
+      if (uploadedPhotoUrl) {
+        const key = getStorageObjectKey(uploadedPhotoUrl, "usuarios-fotos")
+        if (key) {
+          try {
+            await deleteFromStorage("usuarios-fotos", key)
+            console.log("[Storage] Deleted pending photo after create failure:", key)
+          } catch (cleanupError) {
+            console.warn("[Storage] Failed to cleanup pending photo after create failure:", cleanupError)
+          }
+        }
+      }
+      const errorDetails = error?.details || error?.message || "Error al crear el usuario"
       toast({
         title: "Error",
-        description: "Error al crear el usuario",
+        description: errorDetails,
         variant: "destructive"
       })
     } finally {
@@ -358,10 +481,13 @@ export default function UsuariosPage() {
   const confirmEdit = async () => {
     if (!selectedUser) return
 
+    let uploadedPhotoUrl = ""
     try {
       let shouldLogoutAfterSave = false
       const newPassword = (formData.password || "").trim()
-      const emailChanged = formData.email !== selectedUser.email
+      const nextEmail = normalizeEmail(formData.email)
+      const currentEmail = normalizeEmail(selectedUser.email || "")
+      const emailChanged = nextEmail !== currentEmail
 
       // Email changes are disabled once a user is migrated.
       if (emailChanged && selectedUser.auth_user_id) {
@@ -373,23 +499,60 @@ export default function UsuariosPage() {
         return
       }
 
+      // Email validations for legacy users
+      if (!selectedUser.auth_user_id) {
+        if (nextEmail && !isValidEmail(nextEmail)) {
+          toast({
+            title: "Error",
+            description: "El formato del email no es válido",
+            variant: "destructive",
+          })
+          return
+        }
+
+        // If migrating (setting password), email must exist and be unique.
+        if (newPassword) {
+          if (!nextEmail) {
+            toast({
+              title: "Error",
+              description: "Para migrar el usuario debes registrar un correo electrónico",
+              variant: "destructive",
+            })
+            return
+          }
+          if (!isValidEmail(nextEmail)) {
+            toast({
+              title: "Error",
+              description: "El formato del email no es válido",
+              variant: "destructive",
+            })
+            return
+          }
+        }
+      }
+
       setSaving(true)
 
       const insforge = getInsforge()
+      const foto = await uploadPendingPhotoIfNeeded()
+      uploadedPhotoUrl = pendingPhotoFile ? foto || "" : ""
 
       // Check if identification already exists (excluding current user)
       if (formData.identificacion !== selectedUser.identificacion) {
-        const { data: existingUsers } = await insforge.database
-          .from("usuarios")
-          .select()
-          .eq("identificacion", formData.identificacion)
+        const nextIdent = normalizeIdent(formData.identificacion)
+        const exists = usuarios.some((u) => u.id !== selectedUser.id && normalizeIdent(u.identificacion) === nextIdent)
+        if (exists) {
+          openDupModal("Identificacion ya registrada en el sistema")
+          setSaving(false)
+          return
+        }
+      }
 
-        if (existingUsers && existingUsers.length > 0) {
-          toast({
-            title: "Error",
-            description: "Ya existe un usuario con este número de identificación",
-            variant: "destructive"
-          })
+      // Validación: correo único (registrado en la base de datos)
+      if (!selectedUser.auth_user_id && nextEmail && emailChanged) {
+        const exists = usuarios.some((u) => u.id !== selectedUser.id && normalizeEmail(u.email) === nextEmail)
+        if (exists) {
+          openDupModal("Correo ya se encuentra registrado")
           setSaving(false)
           return
         }
@@ -403,13 +566,13 @@ export default function UsuariosPage() {
         telefono: formData.telefono,
         rol: formData.rol,
         estado: formData.estado,
-        foto: formData.foto,
+        foto,
       }
 
       // Email sync: if the user is already linked to InsForge Auth, update email via function.
       // For legacy users (no auth_user_id), allow updating the email on the app table.
       if (!emailChanged || !selectedUser.auth_user_id) {
-        updateData.email = formData.email
+        updateData.email = nextEmail
       }
 
       console.log("[Usuarios] Updating user:", selectedUser.id, "with data:", updateData)
@@ -447,7 +610,7 @@ export default function UsuariosPage() {
           telefono: formData.telefono,
           rol: formData.rol,
           estado: formData.estado,
-          foto: formData.foto,
+          foto,
         })
       }
 
@@ -481,7 +644,7 @@ export default function UsuariosPage() {
 
       // If photo changed/removed, delete the previous stored photo from bucket.
       const prevFoto = selectedUser.foto || ""
-      const nextFoto = formData.foto || ""
+      const nextFoto = foto || ""
       if (prevFoto && prevFoto !== nextFoto) {
         const key = getStorageObjectKey(prevFoto, "usuarios-fotos")
         if (key) {
@@ -515,6 +678,17 @@ export default function UsuariosPage() {
       refetch()
     } catch (error) {
       console.error("Error updating user:", error)
+      if (uploadedPhotoUrl) {
+        const key = getStorageObjectKey(uploadedPhotoUrl, "usuarios-fotos")
+        if (key) {
+          try {
+            await deleteFromStorage("usuarios-fotos", key)
+            console.log("[Storage] Deleted pending photo after update failure:", key)
+          } catch (cleanupError) {
+            console.warn("[Storage] Failed to cleanup pending photo after update failure:", cleanupError)
+          }
+        }
+      }
       toast({
         title: "Error",
         description: "Error al actualizar el usuario",
@@ -633,6 +807,7 @@ export default function UsuariosPage() {
 
   const openEdit = (usuario: Usuario) => {
     setSelectedUser(usuario)
+    setPendingPhotoFile(null)
     setFormData({
       identificacion: usuario.identificacion,
       nombre: usuario.nombre,
@@ -700,20 +875,33 @@ export default function UsuariosPage() {
   }
 
   return (
-    <ProtectedRoute requiredRole="Administrador">
+    <ProtectedRoute>
       <div className="container mx-auto p-6 space-y-6 animate-in fade-in duration-500">
         <PageHeader
           title="Gestión de Usuarios"
           description="Administra los usuarios del sistema y sus permisos"
         />
 
-        {/* Stats Cards */}
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-              <CardTitle className="text-sm font-medium">Total Usuarios</CardTitle>
-              <Users className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
+        <Tabs defaultValue="usuarios" className="space-y-6">
+          <TabsList className="grid w-full max-w-md grid-cols-2 h-11">
+            <TabsTrigger value="usuarios" className="gap-2">
+              <Users className="h-4 w-4" />
+              Usuarios
+            </TabsTrigger>
+            <TabsTrigger value="roles" className="gap-2">
+              <Shield className="h-4 w-4" />
+              Roles y permisos
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="usuarios" className="space-y-6">
+            {/* Stats Cards */}
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
+              <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
+                <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+                  <CardTitle className="text-sm font-medium">Total Usuarios</CardTitle>
+                  <Users className="h-4 w-4 text-muted-foreground" />
+                </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{totalUsuarios}</div>
               <p className="text-xs text-muted-foreground">Registrados en el sistema</p>
@@ -765,13 +953,13 @@ export default function UsuariosPage() {
           </Card>
         </div>
 
-        {/* Main Card */}
-        <Card className="animate-in slide-in-from-bottom duration-500">
-          <CardHeader>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <CardTitle className="flex items-center gap-2">
-                  <Users className="h-5 w-5" />
+            {/* Main Card */}
+            <Card className="animate-in slide-in-from-bottom duration-500">
+              <CardHeader>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle className="flex items-center gap-2">
+                      <Users className="h-5 w-5" />
                   Lista de Usuarios
                 </CardTitle>
                 <CardDescription>{usuariosFiltrados.length} usuarios encontrados</CardDescription>
@@ -799,9 +987,11 @@ export default function UsuariosPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="todos">Todos los roles</SelectItem>
-                  <SelectItem value="Administrador">Administrador</SelectItem>
-                  <SelectItem value="Vendedor">Vendedor</SelectItem>
-                  <SelectItem value="Distribuidor">Distribuidor</SelectItem>
+                  {availableRoles.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {r}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -871,9 +1061,11 @@ export default function UsuariosPage() {
                                   <SelectValue placeholder="Seleccionar rol" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  <SelectItem value="Administrador">Administrador</SelectItem>
-                                  <SelectItem value="Vendedor">Vendedor</SelectItem>
-                                  <SelectItem value="Distribuidor">Distribuidor</SelectItem>
+                                  {availableRoles.map((r) => (
+                                    <SelectItem key={r} value={r}>
+                                      {r}
+                                    </SelectItem>
+                                  ))}
                                 </SelectContent>
                               </Select>
                             </div>
@@ -978,7 +1170,7 @@ export default function UsuariosPage() {
                     ) : (
                       <Upload className="h-4 w-4" />
                     )}
-                    {uploadingPhoto ? "Subiendo..." : "Subir foto"}
+                    {uploadingPhoto ? "Subiendo..." : "Seleccionar foto"}
                   </Button>
                   <input
                     ref={fileInputRef}
@@ -1079,9 +1271,11 @@ export default function UsuariosPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Vendedor">Vendedor</SelectItem>
-                      <SelectItem value="Distribuidor">Distribuidor</SelectItem>
-                      <SelectItem value="Administrador">Administrador</SelectItem>
+                      {availableRoles.map((r) => (
+                        <SelectItem key={r} value={r}>
+                          {r}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1172,7 +1366,7 @@ export default function UsuariosPage() {
                     ) : (
                       <Upload className="h-4 w-4" />
                     )}
-                    {uploadingPhoto ? "Subiendo..." : "Subir foto"}
+                    {uploadingPhoto ? "Subiendo..." : "Seleccionar foto"}
                   </Button>
                   <input
                     ref={fileInputRef}
@@ -1339,9 +1533,11 @@ export default function UsuariosPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="Vendedor">Vendedor</SelectItem>
-                      <SelectItem value="Distribuidor">Distribuidor</SelectItem>
-                      <SelectItem value="Administrador">Administrador</SelectItem>
+                      {availableRoles.map((r) => (
+                        <SelectItem key={r} value={r}>
+                          {r}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
@@ -1440,21 +1636,21 @@ export default function UsuariosPage() {
               <AlertDialogTitle>¿Confirmar registro de usuario?</AlertDialogTitle>
               <AlertDialogDescription>
                 Estás por registrar un nuevo usuario con los siguientes datos:
-                <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
-                  <div className="flex justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
-                    <span className="font-semibold">{formData.nombre}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Identificación:</span>
-                    <span className="font-semibold">{formData.identificacion}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-600 dark:text-slate-400">Rol:</span>
-                    <span className="font-semibold">{formData.rol}</span>
-                  </div>
-                </div>
               </AlertDialogDescription>
+              <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
+                <div className="flex justify-between">
+                  <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
+                  <span className="font-semibold">{formData.nombre}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600 dark:text-slate-400">Identificación:</span>
+                  <span className="font-semibold">{formData.identificacion}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-600 dark:text-slate-400">Rol:</span>
+                  <span className="font-semibold">{formData.rol}</span>
+                </div>
+              </div>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancelar</AlertDialogCancel>
@@ -1475,34 +1671,55 @@ export default function UsuariosPage() {
           </AlertDialogContent>
         </AlertDialog>
 
-        {/* AlertDialog - Confirmar Edición de Usuario */}
-        <AlertDialog open={showEditConfirm} onOpenChange={setShowEditConfirm}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Estás por actualizar la información del usuario{" "}
-                <span className="font-semibold text-slate-900">{selectedUser?.nombre}</span>.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancelar</AlertDialogCancel>
-              <AlertDialogAction onClick={confirmEdit} disabled={saving} className="bg-blue-600 hover:bg-blue-700">
-                {saving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Guardando...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 mr-2" />
-                    Confirmar Cambios
-                  </>
-                )}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+            {/* AlertDialog - Confirmar Edición de Usuario */}
+            <AlertDialog open={showEditConfirm} onOpenChange={setShowEditConfirm}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Estás por actualizar la información del usuario{" "}
+                    <span className="font-semibold text-slate-900">{selectedUser?.nombre}</span>.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction onClick={confirmEdit} disabled={saving} className="bg-blue-600 hover:bg-blue-700">
+                    {saving ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Guardando...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="h-4 w-4 mr-2" />
+                        Confirmar Cambios
+                      </>
+                    )}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+            {/* AlertDialog - Duplicados (validación en tiempo real) */}
+            <AlertDialog open={dupModalOpen} onOpenChange={setDupModalOpen}>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Validación</AlertDialogTitle>
+                  <AlertDialogDescription>{dupModalMessage}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogAction>Aceptar</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+
+          </TabsContent>
+
+          <TabsContent value="roles" className="space-y-6">
+            <RolesPermissionsManager onRolesChanged={() => { void loadRolesList() }} />
+          </TabsContent>
+        </Tabs>
+
       </div>
     </ProtectedRoute>
   )

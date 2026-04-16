@@ -199,6 +199,7 @@ export default function InventarioPage() {
   const [images, setImages] = useState<string[]>([])
   const [imageUrl, setImageUrl] = useState<string>("")
   const [originalImageUrl, setOriginalImageUrl] = useState<string>("")
+  const [pendingImageFile, setPendingImageFile] = useState<File | null>(null)
   const [uploadingImage, setUploadingImage] = useState(false)
   
   // Confirmation dialogs
@@ -409,52 +410,37 @@ export default function InventarioPage() {
     }
   }
 
-  const handleImageUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (files) {
-      setUploadingImage(true)
-      try {
-        const oldUrl = imageUrl // Capture current image URL before replacing
-        const urls: string[] = []
-        for (const file of Array.from(files)) {
-          const url = await uploadToStorage(file, "inventario-fotos", "productos")
-          urls.push(url)
-        }
-        // Replace images array with newly uploaded URLs (single image per product)
-        setImages(urls)
-        setImageUrl(urls[0] || "")
-        // Delete old image from bucket if replacing
-        if (oldUrl && urls.length > 0) {
-          await deleteOldImage(oldUrl, urls[0])
-        }
-      } catch (error) {
-        console.error("Error uploading image:", error)
-        toast({
-          title: "Error al subir imagen",
-          description: "No se pudo subir la imagen al bucket de InsForge.",
-          variant: "destructive",
-        })
-      } finally {
-        setUploadingImage(false)
-      }
-    }
-  }, [imageUrl, toast])
+  const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
 
-  const removeImage = useCallback(async (index: number) => {
-    const oldUrl = index === 0 ? imageUrl : images[index] || ""
-    setImages((prev) => {
-      const newImages = prev.filter((_, i) => i !== index)
-      // If removing the first/main image, clear imageUrl too
-      if (index === 0) {
-        setImageUrl(newImages[0] || "")
-      }
-      return newImages
-    })
-    // Delete from storage bucket
-    if (oldUrl) {
-      await deleteOldImage(oldUrl, "")
+    if (!file.type.startsWith("image/")) {
+      toast({
+        title: "Error al subir imagen",
+        description: "Solo se permiten archivos de imagen.",
+        variant: "destructive",
+      })
+      e.target.value = ""
+      return
     }
-  }, [imageUrl, images])
+
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      const preview = event.target?.result as string
+      setPendingImageFile(file)
+      setImages(preview ? [preview] : [])
+      setImageUrl("")
+    }
+    reader.readAsDataURL(file)
+    e.target.value = ""
+  }, [toast])
+
+  const removeImage = useCallback((index: number) => {
+    if (index !== 0) return
+    setPendingImageFile(null)
+    setImages([])
+    setImageUrl("")
+  }, [])
 
   const resetProductForm = useCallback(() => {
     setFormCodigo("")
@@ -469,7 +455,21 @@ export default function InventarioPage() {
     setImages([])
     setImageUrl("")
     setOriginalImageUrl("")
+    setPendingImageFile(null)
   }, [])
+
+  const uploadPendingProductImageIfNeeded = useCallback(async () => {
+    if (!pendingImageFile) {
+      return imageUrl || images[0] || ""
+    }
+
+    setUploadingImage(true)
+    try {
+      return await uploadToStorage(pendingImageFile, "inventario-fotos", "productos")
+    } finally {
+      setUploadingImage(false)
+    }
+  }, [pendingImageFile, imageUrl, images])
 
   const handlePorcentajeChange = useCallback((porcentaje: string) => {
     setFormPorcentaje(porcentaje)
@@ -507,10 +507,13 @@ export default function InventarioPage() {
   }
 
   const confirmAddProduct = useCallback(async () => {
+    let uploadedImageUrl = ""
     try {
       const stock = Number.parseInt(formStock) || 0
       const categoria = categorias.find(c => c.id === formCategoriaId)
       const proveedor = proveedores.find(p => p.id === formProveedorId)
+      const imagen = await uploadPendingProductImageIfNeeded()
+      uploadedImageUrl = pendingImageFile ? imagen || "" : ""
 
       const insforge = getInsforge()
       const payload: Record<string, unknown> = {
@@ -522,7 +525,7 @@ export default function InventarioPage() {
         stock: stock,
         precio_compra: Number.parseFloat(formPrecioCompra) || 0,
         precio_venta: Number.parseFloat(formPrecioVenta) || 0,
-        imagen: imageUrl || images[0] || "",
+        imagen,
       }
       // Only include foreign keys if they have a real value
       if (formCategoriaId !== "default") payload.categoria_id = formCategoriaId
@@ -550,13 +553,23 @@ export default function InventarioPage() {
       refetch()
     } catch (error) {
       console.error("Error adding product:", error)
+      if (uploadedImageUrl) {
+        const path = getStoragePath(uploadedImageUrl)
+        if (path) {
+          try {
+            await deleteFromStorage("inventario-fotos", path)
+          } catch (cleanupError) {
+            console.warn("[Storage] Failed to cleanup pending product image:", cleanupError)
+          }
+        }
+      }
       toast({
         title: "Error",
         description: "No se pudo agregar el producto",
         variant: "destructive"
       })
     }
-  }, [formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, images, categorias, proveedores, toast, resetProductForm])
+  }, [formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, categorias, proveedores, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
 
   const handleEditProduct = (e: React.FormEvent) => {
     e.preventDefault()
@@ -575,12 +588,15 @@ export default function InventarioPage() {
   }
 
   const confirmEditProduct = useCallback(async () => {
+    let uploadedImageUrl = ""
     try {
       if (!selectedProduct) return
 
       const stock = Number.parseInt(formStock) || 0
       const categoria = categorias.find(c => c.id === formCategoriaId)
       const proveedor = proveedores.find(p => p.id === formProveedorId)
+      const imagen = await uploadPendingProductImageIfNeeded()
+      uploadedImageUrl = pendingImageFile ? imagen || "" : ""
 
       const insforge = getInsforge()
       const payload: Record<string, unknown> = {
@@ -592,7 +608,7 @@ export default function InventarioPage() {
         stock: stock,
         precio_compra: Number.parseFloat(formPrecioCompra) || 0,
         precio_venta: Number.parseFloat(formPrecioVenta) || 0,
-        imagen: imageUrl || images[0] || "",
+        imagen,
         updated_at: new Date().toISOString(),
         updated_by: user?.id,
       }
@@ -600,6 +616,10 @@ export default function InventarioPage() {
       if (formProveedorId !== "default") payload.proveedor_id = formProveedorId
 
       await insforge.database.from("productos").update(payload).eq("id", selectedProduct.id)
+
+      if (originalImageUrl && originalImageUrl !== imagen) {
+        await deleteOldImage(originalImageUrl, imagen)
+      }
 
       toast({
         title: "Éxito",
@@ -613,13 +633,23 @@ export default function InventarioPage() {
       refetch()
     } catch (error) {
       console.error("Error updating product:", error)
+      if (uploadedImageUrl) {
+        const path = getStoragePath(uploadedImageUrl)
+        if (path) {
+          try {
+            await deleteFromStorage("inventario-fotos", path)
+          } catch (cleanupError) {
+            console.warn("[Storage] Failed to cleanup pending product image:", cleanupError)
+          }
+        }
+      }
       toast({
         title: "Error",
         description: "No se pudo actualizar el producto",
         variant: "destructive"
       })
     }
-  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, images, imageUrl, categorias, proveedores, user, toast, resetProductForm])
+  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPorcentaje, categorias, proveedores, user, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
 
   const openEditDialog = useCallback((producto: Producto) => {
     setSelectedProduct(producto)
@@ -638,6 +668,7 @@ export default function InventarioPage() {
     const img = producto.imagen || ""
     setImageUrl(img)
     setOriginalImageUrl(img)
+    setPendingImageFile(null)
     setImages(img ? [img] : [])
     setEditDialogOpen(true)
   }, [])
@@ -842,7 +873,7 @@ export default function InventarioPage() {
   }
 
   return (
-    <ProtectedRoute allowedRoles={["Administrador", "Vendedor", "Distribuidor"]}>
+    <ProtectedRoute>
       <div className="space-y-6 animate-fade-in">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -2136,4 +2167,3 @@ export default function InventarioPage() {
     </ProtectedRoute>
   )
 }
-

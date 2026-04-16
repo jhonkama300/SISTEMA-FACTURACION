@@ -3,8 +3,9 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react"
 import { getInsforge } from "@/lib/insforge"
 import { useRealtime } from "@/contexts/realtime-provider"
+import { DEFAULT_ROLE_VIEW_ACCESS, normalizeViewKey } from "@/lib/app-views"
 
-export type UserRole = "Administrador" | "Vendedor" | "Distribuidor"
+export type UserRole = string
 
 export interface Usuario {
   id: string
@@ -28,6 +29,9 @@ interface AuthContextType {
   logout: () => void
   updateUser: (patch: Partial<Usuario>) => void
   isAuthenticated: boolean
+  permissionsLoading: boolean
+  allowedViews: string[]
+  canAccessView: (viewKey: string) => boolean
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -61,6 +65,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true)
   const { subscribe, unsubscribe, isConnected } = useRealtime()
 
+  const [allowedViews, setAllowedViews] = useState<string[]>([])
+  const [permissionsLoading, setPermissionsLoading] = useState(false)
+
+  const loadRoleViews = useCallback(async (role: string) => {
+    const normalizedRole = String(role || "").trim()
+
+    // Safety: admin always has full access.
+    if (normalizedRole === "Administrador") {
+      setAllowedViews(DEFAULT_ROLE_VIEW_ACCESS.Administrador)
+      setPermissionsLoading(false)
+      return
+    }
+
+    setPermissionsLoading(true)
+    try {
+      const insforge = getInsforge()
+      const { data, error } = await insforge.database
+        .from("roles")
+        .select("allowed_views")
+        .eq("name", normalizedRole)
+        .limit(1)
+
+      if (!error && data && data.length > 0) {
+        const raw = (data[0] as any)?.allowed_views
+        const views = Array.isArray(raw) ? raw.map((v) => String(v)) : []
+        setAllowedViews(views)
+        return
+      }
+    } catch {
+      // ignore
+    } finally {
+      setPermissionsLoading(false)
+    }
+
+    setAllowedViews(DEFAULT_ROLE_VIEW_ACCESS[normalizedRole] || ["/dashboard"])
+  }, [])
+
   const persistUser = useCallback((u: Usuario | null) => {
     if (!u) {
       localStorage.removeItem("currentUser")
@@ -82,6 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return
         if (error || !data?.user?.id) {
           setUser(null)
+          setAllowedViews([])
           localStorage.removeItem("currentUser")
           return
         }
@@ -124,9 +166,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         setUser(restored)
         persistUser(restored)
+
+        await loadRoleViews(restored.rol)
       } catch (err) {
         console.warn("[Auth] Failed to restore session:", err)
         setUser(null)
+        setAllowedViews([])
         localStorage.removeItem("currentUser")
       } finally {
         if (!cancelled) setLoading(false)
@@ -137,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [persistUser])
+  }, [persistUser, loadRoleViews])
 
   const login = useCallback(async (identificacion: string, password: string): Promise<{ success: boolean; error?: string }> => {
     try {
@@ -204,6 +249,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setUser(loggedInUser)
       persistUser(loggedInUser)
+
+      await loadRoleViews(loggedInUser.rol)
       return { success: true }
     } catch (err) {
       console.error("Error during login:", err)
@@ -211,7 +258,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false)
     }
-  }, [persistUser])
+  }, [persistUser, loadRoleViews])
 
   const logout = useCallback(() => {
     try {
@@ -220,6 +267,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // ignore
     }
     setUser(null)
+    setAllowedViews([])
     localStorage.removeItem("currentUser")
   }, [])
 
@@ -307,7 +355,52 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       persistUser(next)
       return next
     })
-  }, [persistUser])
+
+    if (patch.rol && patch.rol !== user?.rol) {
+      void loadRoleViews(String(patch.rol))
+    }
+  }, [persistUser, user?.rol, loadRoleViews])
+
+  const canAccessView = useCallback((viewKey: string) => {
+    const v = normalizeViewKey(viewKey)
+
+    // Not authenticated users never access protected views.
+    if (!user) return false
+
+    // Safety: admin always has full access.
+    if (String(user.rol).trim() === "Administrador") return true
+
+    return allowedViews.includes(v)
+  }, [user, allowedViews])
+
+  // Keep role permissions in sync when roles table changes.
+  useEffect(() => {
+    if (!user?.rol) return
+    if (!isConnected) return
+
+    const client = getInsforge()
+    let cancelled = false
+
+    const handleUpdate = () => {
+      if (cancelled) return
+      void loadRoleViews(String(user.rol))
+    }
+
+    void subscribe("roles")
+    client.realtime.on("roles:*", handleUpdate)
+    client.realtime.on("UPDATE_roles", handleUpdate)
+    client.realtime.on("INSERT_roles", handleUpdate)
+    client.realtime.on("DELETE_roles", handleUpdate)
+
+    return () => {
+      cancelled = true
+      client.realtime.off("roles:*", handleUpdate)
+      client.realtime.off("UPDATE_roles", handleUpdate)
+      client.realtime.off("INSERT_roles", handleUpdate)
+      client.realtime.off("DELETE_roles", handleUpdate)
+      unsubscribe("roles")
+    }
+  }, [user?.rol, isConnected, subscribe, unsubscribe, loadRoleViews])
 
   // Keep current user in sync (eg. foto/nombre) so the sidebar updates without reload.
   useEffect(() => {
@@ -349,6 +442,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           persistUser(merged)
           return merged
         })
+
+        // If the role changed, refresh view permissions.
+        if (String(row.rol || "").trim() && String(row.rol) !== String(user.rol)) {
+          await loadRoleViews(String(row.rol))
+        }
       } catch (err) {
         console.warn("[Auth] Failed to refresh current user:", err)
       }
@@ -374,10 +472,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       client.realtime.off("UPDATE_usuarios", handleUpdate)
       unsubscribe("usuarios")
     }
-  }, [user?.id, isConnected, subscribe, unsubscribe, persistUser])
+  }, [user?.id, user?.rol, isConnected, subscribe, unsubscribe, persistUser, loadRoleViews])
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, updateUser, isAuthenticated: !!user }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, updateUser, isAuthenticated: !!user, permissionsLoading, allowedViews, canAccessView }}>
       {children}
     </AuthContext.Provider>
   )

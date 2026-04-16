@@ -528,7 +528,7 @@ export default function ComprasPage() {
   const { subtotal, iva, total } = calculateTotals()
 
   return (
-    <ProtectedRoute requiredRole="Administrador">
+    <ProtectedRoute>
       <div className="space-y-6 animate-fade-in">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">

@@ -349,7 +349,7 @@ export default function DevolucionesPage() {
   }
 
   return (
-    <ProtectedRoute requiredRole="Administrador">
+    <ProtectedRoute>
       <div className="space-y-8">
         {/* Header */}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

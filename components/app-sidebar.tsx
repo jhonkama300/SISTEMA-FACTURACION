@@ -65,7 +65,7 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
   const pathname = usePathname()
   const router = useRouter()
   const { resolvedTheme, setTheme } = useTheme()
-  const { user, logout } = useAuth()
+  const { user, logout, canAccessView } = useAuth()
   const { config } = useCompanyConfig()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
@@ -77,19 +77,8 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
   }
 
   const filteredNavItems = navItems.filter((item) => {
-    // Items shared between admin and distributors
-    if ("distributorOnly" in item && item.distributorOnly) {
-      return user?.rol === "Administrador" || user?.rol === "Distribuidor"
-    }
-    // Items shared between admin and vendedores
-    if ("vendedorOnly" in item && item.vendedorOnly) {
-      return user?.rol === "Administrador" || user?.rol === "Vendedor"
-    }
-    // Admin-only items
-    if ("adminOnly" in item && item.adminOnly) {
-      return user?.rol === "Administrador"
-    }
-    return true
+    if (!user) return false
+    return canAccessView(item.href)
   })
 
   const toggleTheme = () => {

@@ -2517,7 +2517,7 @@ export default function ReportesPage() {
   // RENDER
   // ═══════════════════════════════════════════════════════════════════════════
   return (
-    <ProtectedRoute requiredRole="Administrador">
+    <ProtectedRoute>
       <div className="space-y-6 pb-10">
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>

@@ -678,7 +678,7 @@ export default function EntregasPage() {
     estado === "todos" ? entregas.length : entregas.filter((e) => e.estado === estado).length
 
   return (
-    <ProtectedRoute requiredRole={["Administrador", "Distribuidor"]}>
+    <ProtectedRoute>
       <div className="flex-1 flex flex-col min-h-0 bg-background">
 
         {/* Header */}

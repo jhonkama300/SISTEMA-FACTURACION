@@ -3,18 +3,21 @@
 import React from "react"
 
 import { useEffect } from "react"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { useAuth } from "@/contexts/auth-context"
+import { normalizeViewKey } from "@/lib/app-views"
 
 interface ProtectedRouteProps {
   children: React.ReactNode
-  requiredRole?: ("Administrador" | "Vendedor" | "Distribuidor") | ("Administrador" | "Vendedor" | "Distribuidor")[]
-  allowedRoles?: ("Administrador" | "Vendedor" | "Distribuidor") | ("Administrador" | "Vendedor" | "Distribuidor")[]
+  viewKey?: string
+  requiredRole?: string | string[]
+  allowedRoles?: string | string[]
 }
 
-export function ProtectedRoute({ children, requiredRole, allowedRoles }: ProtectedRouteProps) {
-  const { user, loading, isAuthenticated } = useAuth()
+export function ProtectedRoute({ children, viewKey, requiredRole, allowedRoles }: ProtectedRouteProps) {
+  const { user, loading, isAuthenticated, permissionsLoading, canAccessView } = useAuth()
   const router = useRouter()
+  const pathname = usePathname()
 
   // Support both requiredRole and allowedRoles for compatibility
   const roles = requiredRole || allowedRoles
@@ -32,13 +35,27 @@ export function ProtectedRoute({ children, requiredRole, allowedRoles }: Protect
     }
   }, [loading, isAuthenticated, router])
 
+  const resolvedViewKey = normalizeViewKey(viewKey || pathname || "/dashboard")
+
+  useEffect(() => {
+    if (loading || permissionsLoading) return
+    if (!isAuthenticated || !user) return
+
+    if (!canAccessView(resolvedViewKey)) {
+      // Redirect away from unauthorized pages.
+      if (resolvedViewKey !== "/dashboard") {
+        router.push("/dashboard")
+      }
+    }
+  }, [loading, permissionsLoading, isAuthenticated, user, canAccessView, resolvedViewKey, router])
+
   useEffect(() => {
     if (!loading && user && allowedRolesList && !allowedRolesList.includes(user.rol)) {
       router.push("/dashboard")
     }
   }, [loading, user, allowedRolesList, router])
 
-  if (loading) {
+  if (loading || permissionsLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="flex flex-col items-center gap-4">
@@ -57,6 +74,17 @@ export function ProtectedRoute({ children, requiredRole, allowedRoles }: Protect
   }
 
   if (allowedRolesList && user && !allowedRolesList.includes(user.rol)) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <h2 className="text-2xl font-bold text-destructive mb-2">Acceso Denegado</h2>
+          <p className="text-muted-foreground">No tienes permisos para acceder a esta página.</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (user && !canAccessView(resolvedViewKey)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="text-center">

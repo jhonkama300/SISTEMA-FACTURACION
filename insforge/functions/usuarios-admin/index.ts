@@ -203,7 +203,7 @@ export default async function handler(req: Request): Promise<Response> {
 
     const now = new Date().toISOString()
 
-    const { error: insertError } = await dbClient.database.from("usuarios").insert({
+    const { error: insertError, data: insertData } = await dbClient.database.from("usuarios").insert({
       identificacion,
       nombre,
       email: normalizedEmail,
@@ -215,9 +215,20 @@ export default async function handler(req: Request): Promise<Response> {
       auth_user_id: authUserId,
       created_at: now,
       updated_at: now,
-    })
+    }).select()
 
     if (insertError) {
+      console.error("DB INSERT ERROR:", JSON.stringify(insertError))
+      console.error("Insert payload:", JSON.stringify({
+        identificacion,
+        nombre,
+        email: normalizedEmail,
+        telefono,
+        rol,
+        estado,
+        foto,
+        auth_user_id: authUserId,
+      }))
       // Best-effort cleanup of auth user to avoid orphans.
       if (apiKey) {
         try {

@@ -517,7 +517,7 @@ export default function VentasPage() {
   }
 
   return (
-    <ProtectedRoute requiredRole={["Administrador", "Vendedor"]}>
+    <ProtectedRoute>
       <div className="space-y-6 animate-fade-in">
         {/* Loading Indicator */}
         {dataLoading && (

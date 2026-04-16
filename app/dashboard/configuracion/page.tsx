@@ -46,6 +46,7 @@ import {
   Users,
   Package,
   Truck,
+  FolderTree,
   Table,
   Eye,
   Settings,
@@ -432,6 +433,10 @@ export default function ConfiguracionPage() {
         headers: ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "codigo"],
         example: ["Pedro Gomez", "Distribuidora ABC SAS", "800123456-1", "3109876543", "pedro@abc.com", "Av Principal #10", "Pedro Gomez", "Alimentos", "PROV-001"],
       },
+      categorias: {
+        headers: ["nombre", "descripcion", "color"],
+        example: ["Bebidas", "Productos liquidos y refrescos", "blue"],
+      },
     }
     return templates[type] || templates.clientes
   }
@@ -441,7 +446,7 @@ export default function ConfiguracionPage() {
     const wb = XLSX.utils.book_new()
     const ws = XLSX.utils.aoa_to_sheet([
       [`Plantilla de importacion - ${type}`],
-      [`Campos obligatorios: ${type === "clientes" ? "nombre" : type === "productos" ? "codigo, nombre, stock, precio_compra, precio_venta, stock_minimo" : "nombre"}`],
+      [`Campos obligatorios: ${type === "clientes" ? "nombre" : type === "productos" ? "codigo, nombre, stock, precio_compra, precio_venta, stock_minimo" : type === "categorias" ? "nombre" : "nombre"}`],
       [],
       template.headers,
       template.example,
@@ -494,6 +499,16 @@ export default function ConfiguracionPage() {
     setImportPreviewHeaders(parsed.headers)
     setImportPreview(parsed.rows.slice(0, 20)) // Preview up to 20 rows
     setImportTotalRows(parsed.rows.length)
+  }
+
+  const handleImportTabChange = (tab: string) => {
+    setImportTab(tab)
+    setImportFile(null)
+    setImportPreview([])
+    setImportPreviewHeaders([])
+    setImportTotalRows(0)
+    setImportResult(null)
+    setImportProgress(null)
   }
 
   const handleImport = async () => {
@@ -575,6 +590,17 @@ export default function ConfiguracionPage() {
                 categoria: row.categoria || "",
                 codigo: row.codigo || `PROV-${String(successCount + 1).padStart(3, "0")}`,
                 estado: "activo",
+                created_at: nowISO(),
+              })
+            } else if (importTab === "categorias") {
+              if (!row.nombre) {
+                errors.push(`Fila ${i + 1}: El campo 'nombre' es obligatorio`)
+                continue
+              }
+              await insforge.database.from("categorias").insert({
+                nombre: row.nombre,
+                descripcion: row.descripcion || "",
+                color: row.color || "blue",
                 created_at: nowISO(),
               })
             }
@@ -756,7 +782,7 @@ export default function ConfiguracionPage() {
 
   if (loading) {
     return (
-      <ProtectedRoute allowedRoles={["Administrador"]}>
+      <ProtectedRoute>
         <div className="flex items-center justify-center min-h-[400px]">
           <div className="flex flex-col items-center gap-4">
             <Loader2 className="h-10 w-10 text-primary animate-spin" />
@@ -768,7 +794,7 @@ export default function ConfiguracionPage() {
   }
 
   return (
-    <ProtectedRoute requiredRole="Administrador">
+    <ProtectedRoute>
       <div className="space-y-6">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -1271,8 +1297,8 @@ export default function ConfiguracionPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-6">
-                <Tabs value={importTab} onValueChange={setImportTab}>
-                  <TabsList className="grid w-full grid-cols-3 mb-6">
+                <Tabs value={importTab} onValueChange={handleImportTabChange}>
+                  <TabsList className="grid w-full grid-cols-4 mb-6">
                     <TabsTrigger value="clientes" className="gap-2">
                       <Users className="h-4 w-4" />
                       Clientes
@@ -1285,9 +1311,13 @@ export default function ConfiguracionPage() {
                       <Truck className="h-4 w-4" />
                       Proveedores
                     </TabsTrigger>
+                    <TabsTrigger value="categorias" className="gap-2">
+                      <FolderTree className="h-4 w-4" />
+                      Categorias
+                    </TabsTrigger>
                   </TabsList>
 
-                  {["clientes", "productos", "proveedores"].map((tab) => (
+                  {["clientes", "productos", "proveedores", "categorias"].map((tab) => (
                     <TabsContent key={tab} value={tab} className="space-y-6">
                       {/* Download Template */}
                       <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/50 rounded-lg border border-slate-200 dark:border-slate-700">

@@ -766,7 +766,7 @@ export default function ProveedoresCategoriasPage() {
   }
 
   return (
-    <ProtectedRoute requiredRole="Administrador">
+    <ProtectedRoute>
       <div className="space-y-6">
       {/* Header */}
       <div>
