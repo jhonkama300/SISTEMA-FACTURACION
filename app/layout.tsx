@@ -43,13 +43,13 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <AuthProvider>
-            <CompanyConfigProvider>
-              <RealtimeProvider>
+          <RealtimeProvider>
+            <AuthProvider>
+              <CompanyConfigProvider>
                 {children}
-              </RealtimeProvider>
-            </CompanyConfigProvider>
-          </AuthProvider>
+              </CompanyConfigProvider>
+            </AuthProvider>
+          </RealtimeProvider>
         </ThemeProvider>
       </body>
     </html>

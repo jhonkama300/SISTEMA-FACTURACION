@@ -43,7 +43,29 @@ export async function uploadToStorage(
   folder?: string
 ): Promise<string> {
   const insforge = getInsforge()
-  const fileName = `${folder ? folder + "/" : ""}${Date.now()}_${file.name.replace(/\s/g, "_")}`
+
+  // InsForge storage rejects keys containing ".." or starting with "/".
+  // Some filenames (eg. "p.m..png") can trigger this, so we sanitize.
+  const sanitizeKeyPart = (value: string) => {
+    const trimmed = String(value || "").trim()
+
+    // Remove path separators, collapse repeated dots, and keep a safe charset.
+    const safe = trimmed
+      .replace(/[\\/]+/g, "_")
+      .replace(/\s+/g, "_")
+      .replace(/\.+/g, ".")
+      .replace(/\.{2,}/g, ".")
+      .replace(/^\.+/, "")
+      .replace(/[^a-zA-Z0-9._-]/g, "_")
+      .replace(/_+/g, "_")
+      .replace(/^_+|_+$/g, "")
+
+    return safe || generateId()
+  }
+
+  const safeFolder = folder ? sanitizeKeyPart(folder) : ""
+  const safeName = sanitizeKeyPart(file.name)
+  const fileName = `${safeFolder ? safeFolder + "/" : ""}${Date.now()}_${safeName}`.replace(/^\/+/, "")
 
   console.log("[InsForge] Uploading file:", fileName, "to bucket:", bucket)
 
@@ -68,6 +90,39 @@ export async function uploadToStorage(
   const fullUrl = `${insforgeUrl}/api/storage/buckets/${bucket}/objects/${key}`
   console.log("[InsForge] Using manual URL:", fullUrl)
   return fullUrl
+}
+
+/**
+ * Extract object key from an InsForge public storage URL.
+ * Returns null for non-storage URLs, data URLs, or app-local paths.
+ */
+export function getStorageObjectKey(value: string | undefined, bucket: string): string | null {
+  if (!value) return null
+  if (value.startsWith("data:")) return null
+
+  const cleaned = value.split("?")[0].split("#")[0]
+
+  // If it's already a key (legacy stored values), accept it.
+  if (!cleaned.startsWith("http")) {
+    if (cleaned.startsWith("/")) return null
+    try {
+      return decodeURIComponent(cleaned)
+    } catch {
+      return cleaned
+    }
+  }
+
+  const marker = `/api/storage/buckets/${bucket}/objects/`
+  const idx = cleaned.indexOf(marker)
+  if (idx === -1) return null
+
+  const key = cleaned.slice(idx + marker.length)
+  if (!key) return null
+  try {
+    return decodeURIComponent(key)
+  } catch {
+    return key
+  }
 }
 
 /**

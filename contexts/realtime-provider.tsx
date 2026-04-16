@@ -33,6 +33,17 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const [refetchKey, setRefetchKey] = useState(0)
   const refetch = useCallback(() => setRefetchKey((k) => k + 1), [])
 
+  // Track channel subscriptions across the app (reference counted)
+  const channelRefCounts = React.useRef<Record<string, { count: number; subscribing?: Promise<unknown> }>>({})
+
+  const syncSubscribedChannels = useCallback(() => {
+    const channels = Object.entries(channelRefCounts.current)
+      .filter(([, v]) => v.count > 0)
+      .map(([k]) => k)
+      .sort()
+    setState((prev) => ({ ...prev, subscribedChannels: channels }))
+  }, [])
+
   useEffect(() => {
     const client = getInsforge()
     let mounted = true
@@ -110,31 +121,80 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
   const subscribe = useCallback(async (channel: string) => {
     const client = getInsforge()
+    const entry = channelRefCounts.current[channel] || { count: 0 as number }
+    entry.count += 1
+    channelRefCounts.current[channel] = entry
+
+    // If already subscribing, wait for it.
+    if (entry.subscribing) {
+      try {
+        await entry.subscribing
+      } catch {
+        // Ignore; handled below.
+      }
+      syncSubscribedChannels()
+      return
+    }
+
+    // Only the first subscriber actually subscribes.
+    if (entry.count > 1) {
+      syncSubscribedChannels()
+      return
+    }
+
     try {
-      await client.realtime.subscribe(channel)
-      setState((prev) => ({
-        ...prev,
-        subscribedChannels: [...prev.subscribedChannels, channel],
-      }))
+      entry.subscribing = client.realtime.subscribe(channel)
+      await entry.subscribing
       console.log(`[Realtime] Subscribed to "${channel}"`)
     } catch (error) {
       console.warn(`[Realtime] Failed to subscribe to "${channel}":`, error)
+      // Roll back this subscribe attempt.
+      entry.count -= 1
+      if (entry.count <= 0) {
+        delete channelRefCounts.current[channel]
+      }
+    } finally {
+      delete entry.subscribing
+      syncSubscribedChannels()
     }
-  }, [])
+  }, [syncSubscribedChannels])
 
   const unsubscribe = useCallback((channel: string) => {
     const client = getInsforge()
+
+    const entry = channelRefCounts.current[channel]
+    if (!entry) return
+
+    entry.count -= 1
+    if (entry.count > 0) {
+      syncSubscribedChannels()
+      return
+    }
+
+    // No more consumers.
+    delete channelRefCounts.current[channel]
+    syncSubscribedChannels()
+
+    // If a subscribe is still in-flight, unsubscribe after it completes.
+    if (entry.subscribing) {
+      void entry.subscribing.finally(() => {
+        try {
+          client.realtime.unsubscribe(channel)
+          console.log(`[Realtime] Unsubscribed from "${channel}"`)
+        } catch {
+          // Ignore
+        }
+      })
+      return
+    }
+
     try {
       client.realtime.unsubscribe(channel)
-      setState((prev) => ({
-        ...prev,
-        subscribedChannels: prev.subscribedChannels.filter((c) => c !== channel),
-      }))
       console.log(`[Realtime] Unsubscribed from "${channel}"`)
     } catch {
       // Ignore
     }
-  }, [])
+  }, [syncSubscribedChannels])
 
   const publish = useCallback(async (channel: string, event: string, payload: unknown) => {
     const client = getInsforge()

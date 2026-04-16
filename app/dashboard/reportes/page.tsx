@@ -34,6 +34,7 @@ import {
 import { getInsforge, nowISO } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
+import { useRealtime } from "@/contexts/realtime-provider"
 import { useToast } from "@/hooks/use-toast"
 import {
   Download,
@@ -224,6 +225,7 @@ const isWithinRange = (value: any, start: Date, end: Date) => {
 export default function ReportesPage() {
   const { user } = useAuth()
   const { config: companyConfig } = useCompanyConfig()
+  const { subscribe, unsubscribe, isConnected } = useRealtime()
   const { toast } = useToast()
 
   const [activeTab, setActiveTab] = useState("dashboard")
@@ -234,23 +236,32 @@ export default function ReportesPage() {
   const [loading, setLoading] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
 
-  // Realtime subscription for ALL tables
+  // Realtime subscription for ALL tables (use global provider; avoids unsubscribing channels used elsewhere)
   useEffect(() => {
+    if (!isConnected) return
+
     const client = getInsforge()
-    client.realtime.connect()
     const tables = ["facturas", "compras", "productos", "entregas", "clientes", "gastos"]
+    const bump = () => setRefreshKey((k) => k + 1)
+
     for (const table of tables) {
-      client.realtime.subscribe(table)
-      client.realtime.on(`${table}:insert`, () => setRefreshKey(k => k + 1))
-      client.realtime.on(`${table}:update`, () => setRefreshKey(k => k + 1))
-      client.realtime.on(`${table}:delete`, () => setRefreshKey(k => k + 1))
+      void subscribe(table)
+      client.realtime.on(`${table}:*`, bump)
+      client.realtime.on(`INSERT_${table}`, bump)
+      client.realtime.on(`UPDATE_${table}`, bump)
+      client.realtime.on(`DELETE_${table}`, bump)
     }
+
     return () => {
       for (const table of tables) {
-        client.realtime.unsubscribe(table)
+        client.realtime.off(`${table}:*`, bump)
+        client.realtime.off(`INSERT_${table}`, bump)
+        client.realtime.off(`UPDATE_${table}`, bump)
+        client.realtime.off(`DELETE_${table}`, bump)
+        unsubscribe(table)
       }
     }
-  }, [])
+  }, [isConnected, subscribe, unsubscribe])
 
   const [ventasMes, setVentasMes] = useState(0)
   const [comprasMes, setComprasMes] = useState(0)

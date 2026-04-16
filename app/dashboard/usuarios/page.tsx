@@ -35,9 +35,8 @@ import {
 } from "@/components/ui/select"
 import { PageHeader } from "@/components/ui/page-header"
 import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard, Truck } from "lucide-react"
-import { getInsforge, uploadToStorage, deleteFromStorage } from "@/lib/insforge"
+import { getInsforge, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/insforge"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
-import bcrypt from "bcryptjs"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
@@ -52,11 +51,12 @@ interface Usuario {
   estado: "Activo" | "Inactivo"
   ultimo_acceso: string
   foto?: string
+  auth_user_id?: string
   password?: string
 }
 
 export default function UsuariosPage() {
-  const { user: currentUser } = useAuth()
+  const { user: currentUser, updateUser, logout } = useAuth()
   const { toast } = useToast()
   const [usuarios, setUsuarios] = useState<Usuario[]>([])
   const [busqueda, setBusqueda] = useState("")
@@ -104,6 +104,7 @@ export default function UsuariosPage() {
       estado: u.estado || "Activo",
       ultimo_acceso: u.ultimo_acceso || "-",
       foto: u.foto || "",
+      auth_user_id: u.auth_user_id || "",
     })) as Usuario[]
   }, [toast])
 
@@ -133,21 +134,50 @@ export default function UsuariosPage() {
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      if (file.size > 2 * 1024 * 1024) {
+      const maxSizeBytes = 10 * 1024 * 1024 // 10MB
+
+      if (!file.type.startsWith("image/")) {
         toast({
           title: "Error",
-          description: "La imagen es demasiado grande. Máximo 2MB",
+          description: "Solo se permiten archivos de imagen",
+          variant: "destructive",
+        })
+        e.target.value = ""
+        return
+      }
+
+      if (file.size > maxSizeBytes) {
+        toast({
+          title: "Error",
+          description: "La imagen es demasiado grande. Máximo 10MB",
           variant: "destructive"
         })
+        e.target.value = ""
         return
       }
 
       try {
+        const previousFoto = formData.foto
+        const savedFoto = selectedUser?.foto || ""
+
         setUploadingPhoto(true)
         // Upload to InsForge storage bucket "usuarios-fotos"
         const photoUrl = await uploadToStorage(file, "usuarios-fotos", formData.identificacion || "temp")
         setFotoPreview(photoUrl)
         setFormData(prev => ({ ...prev, foto: photoUrl }))
+
+        // If user uploaded multiple times before saving, cleanup the previous temp upload.
+        if (previousFoto && previousFoto !== savedFoto) {
+          const key = getStorageObjectKey(previousFoto, "usuarios-fotos")
+          if (key) {
+            try {
+              await deleteFromStorage("usuarios-fotos", key)
+              console.log("[Storage] Deleted previous temp photo:", key)
+            } catch (delErr) {
+              console.warn("[Storage] Failed to delete previous temp photo:", delErr)
+            }
+          }
+        }
       } catch (error) {
         console.error("Error uploading photo:", error)
         toast({
@@ -157,26 +187,25 @@ export default function UsuariosPage() {
         })
       } finally {
         setUploadingPhoto(false)
+        e.target.value = ""
       }
     }
   }
 
   const removeFoto = async () => {
     const currentFoto = formData.foto
+    const savedFoto = selectedUser?.foto || ""
 
-    // Delete from storage bucket if it's a URL
-    if (currentFoto && currentFoto.startsWith("http")) {
-      try {
-        // Extract file key from URL: .../objects/KEY
-        const keyMatch = currentFoto.match(/\/objects\/(.+)$/)
-        if (keyMatch) {
-          const key = decodeURIComponent(keyMatch[1])
+    // If this is a temp upload (not the saved DB value yet), delete it immediately.
+    if (currentFoto && currentFoto !== savedFoto) {
+      const key = getStorageObjectKey(currentFoto, "usuarios-fotos")
+      if (key) {
+        try {
           await deleteFromStorage("usuarios-fotos", key)
-          console.log("[Storage] Deleted file from bucket:", key)
+          console.log("[Storage] Deleted temp photo from bucket:", key)
+        } catch (error) {
+          console.warn("[Storage] Failed to delete temp photo:", error)
         }
-      } catch (error) {
-        console.error("[Storage] Failed to delete file:", error)
-        // Continue anyway - just clear the local state
       }
     }
 
@@ -214,17 +243,17 @@ export default function UsuariosPage() {
   const handleCreate = async () => {
     try {
       // Validación de campos requeridos
-      if (!formData.identificacion || !formData.nombre || !formData.password) {
+      if (!formData.identificacion || !formData.nombre || !formData.email || !formData.password) {
         toast({
           title: "Error",
-          description: "Identificación, nombre y contraseña son obligatorios",
+          description: "Identificación, nombre, correo y contraseña son obligatorios",
           variant: "destructive"
         })
         return
       }
 
       // Validación de formato de email
-      if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)) {
         toast({
           title: "Error",
           description: "El formato del email no es válido",
@@ -265,57 +294,27 @@ export default function UsuariosPage() {
 
       const insforge = getInsforge()
 
-      // Check if identification already exists
-      const { data: existingUsers } = await insforge.database
-        .from("usuarios")
-        .select()
-        .eq("identificacion", formData.identificacion)
-
-      if (existingUsers && existingUsers.length > 0) {
-        toast({
-          title: "Usuario Duplicado",
-          description: `Ya existe un usuario con la identificación ${formData.identificacion}. Por favor usa otra identificación.`,
-          variant: "destructive",
-          duration: 5000,
-        })
-        setSaving(false)
-        return
-      }
-
-      // Check if email already exists (if provided)
-      if (formData.email) {
-        const { data: existingEmails } = await insforge.database
-          .from("usuarios")
-          .select()
-          .eq("email", formData.email)
-
-        if (existingEmails && existingEmails.length > 0) {
-          toast({
-            title: "Email Duplicado",
-            description: `El email ${formData.email} ya está registrado. Por favor usa otro email.`,
-            variant: "destructive",
-            duration: 5000,
-          })
-          setSaving(false)
-          return
-        }
-      }
-
-      const hashedPassword = await bcrypt.hash(formData.password, 10)
-
-      const { error } = await insforge.database.from("usuarios").insert({
-        identificacion: formData.identificacion,
-        nombre: formData.nombre,
-        email: formData.email,
-        telefono: formData.telefono,
-        rol: formData.rol,
-        estado: formData.estado,
-        foto: formData.foto,
-        password: hashedPassword,
-        ultimo_acceso: "-",
+      const { data, error } = await insforge.functions.invoke("usuarios-admin", {
+        body: {
+          action: "create",
+          identificacion: formData.identificacion,
+          nombre: formData.nombre,
+          email: formData.email,
+          telefono: formData.telefono,
+          rol: formData.rol,
+          estado: formData.estado,
+          foto: formData.foto,
+          password: formData.password,
+        },
       })
 
-      if (error) throw error
+      if (error) {
+        throw error
+      }
+
+      if (!(data as any)?.ok) {
+        throw new Error("No se pudo crear el usuario")
+      }
 
       toast({
         title: "Usuario creado",
@@ -360,6 +359,20 @@ export default function UsuariosPage() {
     if (!selectedUser) return
 
     try {
+      let shouldLogoutAfterSave = false
+      const newPassword = (formData.password || "").trim()
+      const emailChanged = formData.email !== selectedUser.email
+
+      // Email changes are disabled once a user is migrated.
+      if (emailChanged && selectedUser.auth_user_id) {
+        toast({
+          title: "Accion no permitida",
+          description: "No se permite modificar el correo de usuarios migrados.",
+          variant: "destructive",
+        })
+        return
+      }
+
       setSaving(true)
 
       const insforge = getInsforge()
@@ -382,19 +395,21 @@ export default function UsuariosPage() {
         }
       }
 
+      // (newPassword/emailChanged already computed)
+
       const updateData: Record<string, unknown> = {
         identificacion: formData.identificacion,
         nombre: formData.nombre,
-        email: formData.email,
         telefono: formData.telefono,
         rol: formData.rol,
         estado: formData.estado,
         foto: formData.foto,
       }
 
-      // Only update password if a new one is provided
-      if (formData.password) {
-        updateData.password = await bcrypt.hash(formData.password, 10)
+      // Email sync: if the user is already linked to InsForge Auth, update email via function.
+      // For legacy users (no auth_user_id), allow updating the email on the app table.
+      if (!emailChanged || !selectedUser.auth_user_id) {
+        updateData.email = formData.email
       }
 
       console.log("[Usuarios] Updating user:", selectedUser.id, "with data:", updateData)
@@ -409,13 +424,31 @@ export default function UsuariosPage() {
         throw new Error(`Failed to update user: ${updateError}`)
       }
 
-      // If the user updated their own profile photo, update the auth context
-      if (currentUser?.id === selectedUser.id && formData.foto) {
-        const storedUser = JSON.parse(localStorage.getItem("currentUser") || "{}")
-        storedUser.foto = formData.foto
-        localStorage.setItem("currentUser", JSON.stringify(storedUser))
-        // Force a page reload to update the sidebar
-        window.location.reload()
+      // Legacy migration only: when there is no auth_user_id, setting a password migrates the user.
+      if (newPassword && !selectedUser.auth_user_id) {
+        const { data, error } = await insforge.functions.invoke("usuarios-admin", {
+          body: {
+            action: "set_password",
+            usuarioId: selectedUser.id,
+            newPassword,
+          },
+        })
+        if (error) throw error
+        if (!(data as any)?.ok) throw new Error("No se pudo actualizar la contraseña")
+        if ((data as any)?.selfChanged) shouldLogoutAfterSave = true
+      }
+
+      // If the user updated their own profile, sync auth state so the sidebar updates immediately.
+      if (currentUser?.id === selectedUser.id) {
+        updateUser({
+          identificacion: formData.identificacion,
+          nombre: formData.nombre,
+          email: formData.email,
+          telefono: formData.telefono,
+          rol: formData.rol,
+          estado: formData.estado,
+          foto: formData.foto,
+        })
       }
 
       // If the user is a Vendedor and name changed, update all clients assigned to this vendor
@@ -445,11 +478,36 @@ export default function UsuariosPage() {
           console.error("Error updating clients:", clientError)
         }
       }
+
+      // If photo changed/removed, delete the previous stored photo from bucket.
+      const prevFoto = selectedUser.foto || ""
+      const nextFoto = formData.foto || ""
+      if (prevFoto && prevFoto !== nextFoto) {
+        const key = getStorageObjectKey(prevFoto, "usuarios-fotos")
+        if (key) {
+          try {
+            await deleteFromStorage("usuarios-fotos", key)
+            console.log("[Storage] Deleted replaced user photo:", key)
+          } catch (delErr) {
+            console.warn("[Storage] Failed to delete replaced user photo:", delErr)
+          }
+        }
+      }
       
       toast({
         title: "Usuario actualizado",
         description: "El usuario se ha actualizado exitosamente"
       })
+
+      if (shouldLogoutAfterSave) {
+        toast({
+          title: "Vuelve a iniciar sesión",
+          description: "Tus credenciales fueron actualizadas. Inicia sesión nuevamente.",
+        })
+        logout()
+        return
+      }
+
       setShowEditConfirm(false)
       setIsEditOpen(false)
       setSelectedUser(null)
@@ -473,6 +531,8 @@ export default function UsuariosPage() {
     try {
       setSaving(true)
 
+      const fotoToDelete = selectedUser.foto || ""
+
       // Prevent deleting yourself
       if (selectedUser.id === currentUser?.id) {
         toast({
@@ -485,7 +545,28 @@ export default function UsuariosPage() {
       }
 
       const insforge = getInsforge()
-      await insforge.database.from("usuarios").delete().eq("id", selectedUser.id)
+      const { data, error } = await insforge.functions.invoke("usuarios-admin", {
+        body: {
+          action: "delete",
+          usuarioId: selectedUser.id,
+        },
+      })
+
+      if (error) throw error
+      if (!(data as any)?.ok) throw new Error("No se pudo eliminar el usuario")
+
+      // Cleanup photo from storage after deleting the user.
+      if (fotoToDelete) {
+        const key = getStorageObjectKey(fotoToDelete, "usuarios-fotos")
+        if (key) {
+          try {
+            await deleteFromStorage("usuarios-fotos", key)
+            console.log("[Storage] Deleted photo for deleted user:", key)
+          } catch (delErr) {
+            console.warn("[Storage] Failed to delete deleted-user photo:", delErr)
+          }
+        }
+      }
 
       toast({
         title: "Usuario eliminado",
@@ -1143,7 +1224,13 @@ export default function UsuariosPage() {
                     placeholder="correo@empresa.com"
                     value={formData.email}
                     onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
+                    disabled={saving || !!selectedUser?.auth_user_id}
                   />
+                  {!!selectedUser?.auth_user_id && (
+                    <p className="text-xs text-muted-foreground">
+                      El correo no se puede modificar una vez el usuario ha sido migrado.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -1159,31 +1246,91 @@ export default function UsuariosPage() {
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="edit-password" className="flex items-center gap-2">
-                    <Shield className="h-4 w-4 text-muted-foreground" />
-                    Contraseña (dejar vacío para no cambiar)
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      id="edit-password"
-                      type={showPassword ? "text" : "password"}
-                      placeholder="Contraseña"
-                      value={formData.password}
-                      onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
-                      className="pr-10"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
-                      onClick={() => setShowPassword(!showPassword)}
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </Button>
+                {selectedUser?.auth_user_id ? (
+                  <div className="space-y-2 md:col-span-2">
+                    <Label className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-muted-foreground" />
+                      Restablecer contraseña
+                    </Label>
+                    <div className="flex flex-col gap-2">
+                      <p className="text-xs text-muted-foreground">
+                        El restablecimiento de contraseña debe hacerse via correo desde la pantalla de inicio de sesion.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={saving}
+                        onClick={async () => {
+                          try {
+                            const email = (formData.email || "").trim().toLowerCase()
+                            if (!email) {
+                              toast({
+                                title: "Error",
+                                description: "Usuario sin correo configurado.",
+                                variant: "destructive",
+                              })
+                              return
+                            }
+
+                            const insforge = getInsforge()
+                            const { error } = await insforge.auth.sendResetPasswordEmail({ email })
+                            if (error) {
+                              toast({
+                                title: "Error",
+                                description: (error as any)?.message || "No se pudo enviar el correo de restablecimiento",
+                                variant: "destructive",
+                              })
+                              return
+                            }
+
+                            toast({
+                              title: "Correo enviado",
+                              description: "Se envio un codigo de restablecimiento al correo del usuario.",
+                            })
+                          } catch (err) {
+                            console.error("[Usuarios] Failed to send reset email:", err)
+                            toast({
+                              title: "Error",
+                              description: "No se pudo enviar el correo de restablecimiento",
+                              variant: "destructive",
+                            })
+                          }
+                        }}
+                      >
+                        Enviar codigo de restablecimiento
+                      </Button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Label htmlFor="edit-password" className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-muted-foreground" />
+                      Contrasena (migracion)
+                    </Label>
+                    <div className="relative">
+                      <Input
+                        id="edit-password"
+                        type={showPassword ? "text" : "password"}
+                        placeholder="Asignar contrasena"
+                        value={formData.password}
+                        onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
+                        className="pr-10"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                        onClick={() => setShowPassword(!showPassword)}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Si el usuario no esta migrado, asignar una contrasena lo migrara a InsForge Auth.
+                    </p>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="edit-rol">Rol</Label>

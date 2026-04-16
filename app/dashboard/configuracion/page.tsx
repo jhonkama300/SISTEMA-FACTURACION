@@ -55,7 +55,7 @@ import {
 } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import Image from "next/image"
-import { getInsforge, nowISO, deleteAllBucketFiles } from "@/lib/insforge"
+import { getInsforge, nowISO, deleteAllBucketFiles, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import * as XLSX from "xlsx"
@@ -73,6 +73,8 @@ interface CompanyData {
   codigoPostal: string
   descripcion: string
   logo: string
+  loginMediaUrl: string
+  loginMediaTipo: "image" | "video"
 }
 
 interface InventoryConfig {
@@ -92,7 +94,11 @@ const initialData: CompanyData = {
   codigoPostal: "",
   descripcion: "",
   logo: "",
+  loginMediaUrl: "",
+  loginMediaTipo: "image",
 }
+
+const BRANDING_BUCKET = "empresa-assets"
 
 export default function ConfiguracionPage() {
   const { user } = useAuth()
@@ -103,11 +109,48 @@ export default function ConfiguracionPage() {
   const [originalInventoryConfig, setOriginalInventoryConfig] = useState<InventoryConfig>({ stockBajo: 10, stockMedio: 50 })
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false)
   const [confirmResetOpen, setConfirmResetOpen] = useState(false)
+  const [confirmRemoveLogoOpen, setConfirmRemoveLogoOpen] = useState(false)
+  const [confirmRemoveLoginMediaOpen, setConfirmRemoveLoginMediaOpen] = useState(false)
+  const [confirmImportOpen, setConfirmImportOpen] = useState(false)
+  const [importTotalRows, setImportTotalRows] = useState(0)
+  const [alertModalOpen, setAlertModalOpen] = useState(false)
+  const [alertModalTitle, setAlertModalTitle] = useState("")
+  const [alertModalDescription, setAlertModalDescription] = useState("")
+  const [alertModalVariant, setAlertModalVariant] = useState<"success" | "destructive" | "info">("info")
+  const [alertModalDetails, setAlertModalDetails] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const logoInputRef = useRef<HTMLInputElement>(null)
+  const loginImageInputRef = useRef<HTMLInputElement>(null)
+  const loginVideoInputRef = useRef<HTMLInputElement>(null)
+  const [uploadingLoginMedia, setUploadingLoginMedia] = useState(false)
+
+  const showAlertModal = useCallback((opts: {
+    title: string
+    description?: string
+    variant?: "success" | "destructive" | "info"
+    details?: string[]
+  }) => {
+    setAlertModalTitle(opts.title)
+    setAlertModalDescription(opts.description || "")
+    setAlertModalVariant(opts.variant || "info")
+    setAlertModalDetails(opts.details || [])
+    setAlertModalOpen(true)
+  }, [])
+
+  useEffect(() => {
+    if (!successMessage) return
+    showAlertModal({ title: "Éxito", description: successMessage, variant: "success" })
+    setSuccessMessage(null)
+  }, [successMessage, showAlertModal])
+
+  useEffect(() => {
+    if (!errorMessage) return
+    showAlertModal({ title: "Error", description: errorMessage, variant: "destructive" })
+    setErrorMessage(null)
+  }, [errorMessage, showAlertModal])
 
   // ─── Tabs & Importacion Masiva State ───────────────────────────────────────
   const [mainTab, setMainTab] = useState("config")
@@ -134,6 +177,7 @@ export default function ConfiguracionPage() {
     const { data: configData } = await insforge.database.from("configuracion").select().limit(1)
     if (configData && configData.length > 0) {
       const data = configData[0] as Record<string, unknown>
+      const tipoRaw = (data.login_media_tipo ?? data.login_media_type) as string | undefined
       const companyData: CompanyData = {
         nombre: (data.nombre as string) || "",
         nit: (data.nit as string) || "",
@@ -146,6 +190,8 @@ export default function ConfiguracionPage() {
         codigoPostal: (data.codigo_postal as string) || "",
         descripcion: (data.descripcion as string) || "",
         logo: (data.logo as string) || "",
+        loginMediaUrl: (data.login_media_url as string) || (data.login_media as string) || "",
+        loginMediaTipo: tipoRaw === "video" ? "video" : "image",
       }
       const stockBajo = Number(data.stock_bajo ?? data.stockBajo) || 10
       const stockMedio = Number(data.stock_medio ?? data.stockMedio) || 50
@@ -213,10 +259,99 @@ export default function ConfiguracionPage() {
     }
   }, [])
 
+  const handleLoginMediaUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>, tipo: "image" | "video") => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const previousUrl = formData.loginMediaUrl
+    const savedUrl = originalData.loginMediaUrl
+
+    const maxBytes = tipo === "image" ? 10 * 1024 * 1024 : 50 * 1024 * 1024
+    const expectedPrefix = tipo === "image" ? "image/" : "video/"
+    if (!file.type.startsWith(expectedPrefix)) {
+      setErrorMessage(tipo === "image" ? "Selecciona un archivo de imagen" : "Selecciona un archivo de video")
+      e.target.value = ""
+      return
+    }
+    if (file.size > maxBytes) {
+      setErrorMessage(tipo === "image" ? "El archivo es demasiado grande. Máximo 10MB" : "El archivo es demasiado grande. Máximo 50MB")
+      e.target.value = ""
+      return
+    }
+
+    try {
+      setUploadingLoginMedia(true)
+      setErrorMessage(null)
+
+      const url = await uploadToStorage(file, BRANDING_BUCKET, "login")
+      setFormData((prev) => ({ ...prev, loginMediaUrl: url, loginMediaTipo: tipo }))
+
+      // If user is replacing an unsaved upload, cleanup the previous temp object.
+      if (previousUrl && previousUrl !== savedUrl) {
+        const key = getStorageObjectKey(previousUrl, BRANDING_BUCKET)
+        if (key) {
+          try {
+            await deleteFromStorage(BRANDING_BUCKET, key)
+            console.log("[Storage] Deleted previous temp login media:", key)
+          } catch (delErr) {
+            console.warn("[Storage] Failed to delete previous temp login media:", delErr)
+          }
+        }
+      }
+
+      toast({
+        title: "Archivo cargado",
+        description: "Guarda cambios para aplicarlo en el login.",
+      })
+      // Mostrar modal de alerta (además del toast) para mantener consistencia en esta vista.
+      showAlertModal({
+        title: "Archivo cargado",
+        description: "Guarda cambios para aplicarlo en el login.",
+        variant: "success",
+      })
+    } catch (err) {
+      console.error("Error uploading login media:", err)
+      setErrorMessage("No se pudo subir el archivo. Verifica el bucket en InsForge.")
+      toast({
+        title: "Error al subir",
+        description: "No se pudo subir el archivo. Verifica el bucket en InsForge.",
+        variant: "destructive",
+      })
+    } finally {
+      setUploadingLoginMedia(false)
+      e.target.value = ""
+    }
+  }, [formData.loginMediaUrl, originalData.loginMediaUrl, toast, showAlertModal])
+
+  const removeLoginMedia = useCallback(async () => {
+    const currentUrl = formData.loginMediaUrl
+    const savedUrl = originalData.loginMediaUrl
+
+    // If removing an unsaved upload, delete it immediately.
+    if (currentUrl && currentUrl !== savedUrl) {
+      const key = getStorageObjectKey(currentUrl, BRANDING_BUCKET)
+      if (key) {
+        try {
+          await deleteFromStorage(BRANDING_BUCKET, key)
+          console.log("[Storage] Deleted temp login media:", key)
+        } catch (delErr) {
+          console.warn("[Storage] Failed to delete temp login media:", delErr)
+        }
+      }
+    }
+
+    setFormData((prev) => ({ ...prev, loginMediaUrl: "", loginMediaTipo: "image" }))
+    if (loginImageInputRef.current) loginImageInputRef.current.value = ""
+    if (loginVideoInputRef.current) loginVideoInputRef.current.value = ""
+  }, [formData.loginMediaUrl, originalData.loginMediaUrl])
+
   const handleSave = useCallback(async () => {
     try {
       setSaving(true)
       setErrorMessage(null)
+
+      const previousLoginMediaUrl = originalData.loginMediaUrl
+      const nextLoginMediaUrl = formData.loginMediaUrl
 
       const insforge = getInsforge()
 
@@ -235,6 +370,8 @@ export default function ConfiguracionPage() {
         codigo_postal: formData.codigoPostal,
         descripcion: formData.descripcion,
         logo: formData.logo,
+        login_media_url: formData.loginMediaUrl,
+        login_media_tipo: formData.loginMediaTipo,
         stock_bajo: inventoryConfig.stockBajo,
         stock_medio: inventoryConfig.stockMedio,
         updated_at: nowISO(),
@@ -250,13 +387,26 @@ export default function ConfiguracionPage() {
       setOriginalInventoryConfig(inventoryConfig)
       setSuccessMessage("Configuración guardada exitosamente")
       setConfirmSaveOpen(false)
+
+      // Cleanup old login media if it was replaced/removed.
+      if (previousLoginMediaUrl && previousLoginMediaUrl !== nextLoginMediaUrl) {
+        const key = getStorageObjectKey(previousLoginMediaUrl, BRANDING_BUCKET)
+        if (key) {
+          try {
+            await deleteFromStorage(BRANDING_BUCKET, key)
+            console.log("[Storage] Deleted replaced login media:", key)
+          } catch (delErr) {
+            console.warn("[Storage] Failed to delete replaced login media:", delErr)
+          }
+        }
+      }
     } catch (error) {
       console.error("Error saving company data:", error)
       setErrorMessage("Error al guardar la configuración")
     } finally {
       setSaving(false)
     }
-  }, [formData, inventoryConfig])
+  }, [formData, inventoryConfig, originalData.loginMediaUrl])
 
   const handleReset = useCallback(() => {
     setFormData(originalData)
@@ -343,6 +493,7 @@ export default function ConfiguracionPage() {
     const parsed = await parseXLSX(file)
     setImportPreviewHeaders(parsed.headers)
     setImportPreview(parsed.rows.slice(0, 20)) // Preview up to 20 rows
+    setImportTotalRows(parsed.rows.length)
   }
 
   const handleImport = async () => {
@@ -439,15 +590,30 @@ export default function ConfiguracionPage() {
       setImportResult({ success: successCount, errors })
       setImportFile(null)
       setImportPreview([])
+      setImportTotalRows(0)
 
       if (successCount > 0) {
-        toast({
-          title: "Importacion completada",
-          description: `${successCount} registros importados correctamente${errors.length > 0 ? `, ${errors.length} errores` : ""}`,
+        showAlertModal({
+          title: "Importación completada",
+          description: `${successCount} registros importados correctamente${errors.length > 0 ? `, ${errors.length} errores` : ""}.`,
+          variant: errors.length > 0 ? "info" : "success",
+          details: errors.slice(0, 50),
+        })
+      } else if (errors.length > 0) {
+        showAlertModal({
+          title: "Importación con errores",
+          description: `No se importaron registros. Se encontraron ${errors.length} error(es).`,
+          variant: "destructive",
+          details: errors.slice(0, 50),
         })
       }
     } catch (err: any) {
       setImportResult({ success: 0, errors: [`Error general: ${err.message}`] })
+      showAlertModal({
+        title: "Error en importación",
+        description: err?.message ? `Error general: ${err.message}` : "No se pudo completar la importación.",
+        variant: "destructive",
+      })
     } finally {
       setImportLoading(false)
       setImportProgress(null)
@@ -542,9 +708,10 @@ export default function ConfiguracionPage() {
       setTableToDelete("")
       await loadDbTables()
 
-      toast({
-        title: "Eliminacion completada",
+      showAlertModal({
+        title: "Eliminación completada",
         description: message,
+        variant: "success",
       })
     } catch (error: any) {
       setDbResult({
@@ -553,9 +720,9 @@ export default function ConfiguracionPage() {
         deletedCount: 0,
         deletedFiles: 0,
       })
-      toast({
-        title: "Error en la eliminacion",
-        description: `No se pudo completar la operacion: ${error.message || "Error desconocido"}`,
+      showAlertModal({
+        title: "Error en la eliminación",
+        description: `No se pudo completar la operación: ${error.message || "Error desconocido"}`,
         variant: "destructive",
       })
     } finally {
@@ -658,21 +825,6 @@ export default function ConfiguracionPage() {
               </Button>
             </div>
 
-        {/* Success/Error Messages */}
-        {successMessage && (
-          <Alert className="bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-900/30 dark:border-emerald-800 dark:text-emerald-400">
-            <CheckCircle2 className="h-4 w-4" />
-            <AlertDescription>{successMessage}</AlertDescription>
-          </Alert>
-        )}
-        
-        {errorMessage && (
-          <Alert variant="destructive">
-            <AlertCircle className="h-4 w-4" />
-            <AlertDescription>{errorMessage}</AlertDescription>
-          </Alert>
-        )}
-
         {/* Quick Stats */}
         <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard icon={Building2} title="Empresa" value={formData.nombre?.split(" ")[0] || ""} />
@@ -709,7 +861,7 @@ export default function ConfiguracionPage() {
                       )}
                       <button
                         type="button"
-                        onClick={removeLogo}
+                        onClick={() => setConfirmRemoveLogoOpen(true)}
                         className="absolute top-2 right-2 p-1.5 rounded-full bg-destructive text-destructive-foreground shadow-md hover:bg-destructive/90 transition-colors"
                       >
                         <X className="h-3.5 w-3.5" />
@@ -845,6 +997,123 @@ export default function ConfiguracionPage() {
             </CardContent>
           </Card>
         </div>
+
+        {/* Login Media */}
+        <Card className="border-border shadow-sm">
+          <CardHeader>
+            <CardTitle className="text-xl font-semibold">Apariencia del Login</CardTitle>
+            <CardDescription>Configura la imagen o video que acompaña al formulario de inicio de sesión</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-border bg-muted/30">
+                {formData.loginMediaTipo === "video" && formData.loginMediaUrl ? (
+                  <video
+                    src={formData.loginMediaUrl}
+                    className="absolute inset-0 h-full w-full object-cover"
+                    muted
+                    loop
+                    playsInline
+                    autoPlay
+                    controls
+                  />
+                ) : (
+                  <img
+                    src={formData.loginMediaUrl || "/images/login-bg.jpg"}
+                    alt="Media del login"
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-r from-primary/20 to-transparent pointer-events-none" />
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <p className="text-sm font-medium text-foreground">Media actual</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formData.loginMediaUrl
+                      ? formData.loginMediaTipo === "video"
+                        ? "Video configurado"
+                        : "Imagen configurada"
+                      : "Usando imagen por defecto"}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    ref={loginImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleLoginMediaUpload(e, "image")}
+                    disabled={uploadingLoginMedia}
+                  />
+                  <input
+                    ref={loginVideoInputRef}
+                    type="file"
+                    accept="video/*"
+                    className="hidden"
+                    onChange={(e) => handleLoginMediaUpload(e, "video")}
+                    disabled={uploadingLoginMedia}
+                  />
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="bg-transparent"
+                    onClick={() => loginImageInputRef.current?.click()}
+                    disabled={uploadingLoginMedia}
+                  >
+                    {uploadingLoginMedia ? (
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4 mr-2" />
+                    )}
+                    Subir imagen
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="bg-transparent"
+                    onClick={() => loginVideoInputRef.current?.click()}
+                    disabled={uploadingLoginMedia}
+                  >
+                    {uploadingLoginMedia ? (
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    ) : (
+                      <Upload className="h-4 w-4 mr-2" />
+                    )}
+                    Subir video
+                  </Button>
+
+                  {formData.loginMediaUrl && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => setConfirmRemoveLoginMediaOpen(true)}
+                      disabled={uploadingLoginMedia}
+                      className="gap-2"
+                    >
+                      <X className="h-4 w-4" />
+                      Quitar
+                    </Button>
+                  )}
+                </div>
+
+                <p className="text-xs text-muted-foreground">
+                  Imagen: JPG/PNG/SVG (máx 10MB). Video: MP4/WebM (máx 50MB). Recuerda guardar cambios.
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Bucket requerido: <span className="font-mono">{BRANDING_BUCKET}</span> (público).
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
         {/* Contact Information */}
         <Card className="border-border shadow-sm">
@@ -1122,7 +1391,7 @@ export default function ConfiguracionPage() {
 
                         {/* Import Button */}
                         <Button
-                          onClick={handleImport}
+                          onClick={() => setConfirmImportOpen(true)}
                           disabled={!importFile || importLoading}
                           className="w-full gap-2 bg-purple-600 hover:bg-purple-700 text-white"
                         >
@@ -1312,6 +1581,145 @@ export default function ConfiguracionPage() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+
+        {/* ─── Alerts Modal ─────────────────────────────────────────────── */}
+        <AlertDialog open={alertModalOpen} onOpenChange={setAlertModalOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle
+                className={
+                  alertModalVariant === "destructive"
+                    ? "text-red-700 dark:text-red-400"
+                    : alertModalVariant === "success"
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : ""
+                }
+              >
+                {alertModalTitle}
+              </AlertDialogTitle>
+              {alertModalDescription && (
+                <AlertDialogDescription>
+                  {alertModalDescription}
+                </AlertDialogDescription>
+              )}
+            </AlertDialogHeader>
+
+            {alertModalDetails.length > 0 && (
+              <div className="mt-2 max-h-56 overflow-y-auto rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                {alertModalDetails.map((line, idx) => (
+                  <p key={idx} className="leading-relaxed">{line}</p>
+                ))}
+              </div>
+            )}
+
+            <AlertDialogFooter>
+              <AlertDialogAction
+                className={
+                  alertModalVariant === "destructive"
+                    ? "bg-red-600 hover:bg-red-700 text-white"
+                    : alertModalVariant === "success"
+                      ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                      : ""
+                }
+              >
+                Aceptar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* ─── Confirm Remove Logo ─────────────────────────────────────── */}
+        <AlertDialog open={confirmRemoveLogoOpen} onOpenChange={setConfirmRemoveLogoOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-600" />
+                Quitar logo
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Se quitará el logo de la empresa. Este cambio no se aplicará hasta que guardes la configuración.
+                ¿Deseas continuar?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  removeLogo()
+                  setConfirmRemoveLogoOpen(false)
+                }}
+                className="bg-destructive text-destructive-foreground"
+              >
+                Quitar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* ─── Confirm Remove Login Media ─────────────────────────────── */}
+        <AlertDialog open={confirmRemoveLoginMediaOpen} onOpenChange={setConfirmRemoveLoginMediaOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-amber-600" />
+                Quitar media del login
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Se quitará la imagen/video del login. Este cambio no se aplicará hasta que guardes la configuración.
+                ¿Deseas continuar?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={uploadingLoginMedia}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={async () => {
+                  await removeLoginMedia()
+                  setConfirmRemoveLoginMediaOpen(false)
+                }}
+                disabled={uploadingLoginMedia}
+                className="bg-destructive text-destructive-foreground"
+              >
+                Quitar
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* ─── Confirm Import ─────────────────────────────────────────── */}
+        <AlertDialog open={confirmImportOpen} onOpenChange={setConfirmImportOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2 text-purple-700 dark:text-purple-400">
+                <Upload className="h-5 w-5" />
+                Confirmar importación
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                Vas a importar registros a <strong>{importTab}</strong>
+                {importTotalRows > 0 ? ` (${importTotalRows} fila(s)).` : "."}
+                <br /><br />
+                Esta acción puede crear datos duplicados y no se puede deshacer fácilmente.
+                ¿Deseas continuar?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={importLoading}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={async () => {
+                  setConfirmImportOpen(false)
+                  await handleImport()
+                }}
+                disabled={!importFile || importLoading}
+                className="bg-purple-600 hover:bg-purple-700 text-white"
+              >
+                {importLoading ? (
+                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Importando...</>
+                ) : (
+                  <>Importar</>
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* ─── Delete Confirmation Dialog ─────────────────────────────── */}
         <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>

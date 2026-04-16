@@ -3,6 +3,7 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo } from "react"
 import { getInsforge } from "@/lib/insforge"
+import { useRealtime } from "@/contexts/realtime-provider"
 
 /**
  * useRealtimeData - Fetches data and subscribes to realtime updates for specified tables.
@@ -25,6 +26,7 @@ export function useRealtimeData<T>(
   tables: string[],
   enabled = true
 ) {
+  const { subscribe, unsubscribe, isConnected } = useRealtime()
   const [data, setData] = useState<T | null>(null)
   const [loading, setLoading] = useState(true)
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
@@ -58,7 +60,7 @@ export function useRealtimeData<T>(
 
   // Realtime subscriptions - listen for ALL events on subscribed channels
   useEffect(() => {
-    if (!enabled || tables.length === 0) return
+    if (!enabled || tables.length === 0 || !isConnected) return
 
     const client = getInsforge()
     let mounted = true
@@ -66,10 +68,10 @@ export function useRealtimeData<T>(
 
     const setup = async () => {
       try {
-        // Connection is handled by RealtimeProvider, just subscribe to channels
+        // Connection is handled by RealtimeProvider; subscribe reference-counted.
         for (const table of tables) {
           try {
-            await client.realtime.subscribe(table)
+            await subscribe(table)
             console.log(`[Realtime] Subscribed to "${table}"`)
           } catch (err) {
             console.warn(`[Realtime] Failed to subscribe to "${table}":`, err)
@@ -113,13 +115,13 @@ export function useRealtimeData<T>(
       unsubscribeFns.forEach((fn) => fn())
       for (const table of tables) {
         try {
-          client.realtime.unsubscribe(table)
+          unsubscribe(table)
         } catch {
           // Ignore unsubscribe errors
         }
       }
     }
-  }, [tablesKey, enabled, loadData])
+  }, [tablesKey, enabled, isConnected, loadData, subscribe, unsubscribe])
 
   return { data, loading, lastUpdate, refetch: loadData }
 }
