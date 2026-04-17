@@ -1130,7 +1130,7 @@ export default function FacturacionPage() {
       const pageHeight = pdf.internal.pageSize.getHeight()
       const margin = 14
       const contentWidth = pageWidth - margin * 2
-      const usableHeight = pageHeight - 24 // espacio para footer
+      const usableHeight = pageHeight - 52 // espacio para footer + términos + nota IVA
 
       // Paleta de colores
       const PRIMARY: [number, number, number] = hexToRgb(facturaDesign.primaryColor, [30, 64, 125])
@@ -1146,40 +1146,63 @@ export default function FacturacionPage() {
       const productos = factura.productos || []
 
       // ─── Footer para todas las páginas ───
+      const ivaNotaText = factura.ivaAplicable && (factura.iva || 0) > 0
+        ? `* Incluye IVA del 19% por valor de ${formatCurrency(factura.iva || 0)}`
+        : "* Factura sin IVA aplicable"
+
       const drawFooter = () => {
         const totalPages = pdf.getNumberOfPages()
+        const termsLines = customTerms.length > 0 ? customTerms : [
+          "• Esta factura es válida como comprobante de pago.",
+          "• Los productos vendidos no tienen devolución después de 30 días.",
+          "• Para garantías, conservar esta factura original.",
+          "• Precios expresados en Pesos Colombianos (COP).",
+        ]
+        const termsH = 3.5 + 4 + termsLines.length * 3.2
+        const totalFooterH = 8 + 5 + termsH // separador+gracias + gap + términos+IVA
+
         for (let i = 1; i <= totalPages; i++) {
           pdf.setPage(i)
-          const footerY = pageHeight - 14
+          const footerY = pageHeight - 10
+          let fy = footerY - totalFooterH
+
+          // Separador
           pdf.setDrawColor(...LIGHT)
           pdf.setLineWidth(0.3)
-          pdf.line(margin, footerY - 4, pageWidth - margin, footerY - 4)
+          pdf.line(margin, fy, pageWidth - margin, fy)
+          fy += 5
+
+          // Gracias + Página
           pdf.setFont("helvetica", "bold")
           pdf.setFontSize(7.5)
           pdf.setTextColor(...PRIMARY)
-          pdf.text("¡Gracias por su confianza y preferencia!", pageWidth / 2, footerY, { align: "center" })
-          pdf.setFillColor(...WHITE)
-          pdf.rect(pageWidth / 2 - 50, footerY - 3.2, 100, 5, "F")
-          pdf.setTextColor(...PRIMARY)
-          pdf.text(facturaDesign.footerMessage || defaultFacturaConfig.footerMessage, pageWidth / 2, footerY, { align: "center" })
+          pdf.text(facturaDesign.footerMessage || defaultFacturaConfig.footerMessage, pageWidth / 2, fy, { align: "center" })
           pdf.setFont("helvetica", "normal")
           pdf.setFontSize(6)
           pdf.setTextColor(...GRAY)
-          const legalParts: string[] = []
-          if (facturaDesign.showFooterContact) {
-            const companyName = companyConfig?.nombre || companyConfig?.razonSocial
-            if (companyName) legalParts.push(companyName)
-            if (companyConfig?.nit) legalParts.push(`NIT: ${companyConfig.nit}`)
-            if (companyConfig?.telefono) legalParts.push(`Tel: ${companyConfig.telefono}`)
-          }
-          const legalText = legalParts.join("  |  ")
-          if (legalText) {
-            pdf.text(legalText, pageWidth / 2, footerY + 3.5, { align: "center" })
-          }
-          if (facturaDesign.showFooterContact && companyConfig?.email) {
-            pdf.text(companyConfig.email, pageWidth / 2, footerY + 6.5, { align: "center" })
-          }
-          pdf.text(`Página ${i} de ${totalPages}`, pageWidth - margin, footerY + 6.5, { align: "right" })
+          pdf.text(`Página ${i} de ${totalPages}`, pageWidth - margin, fy, { align: "right" })
+          fy += 5
+
+          // Nota IVA
+          pdf.setFont("helvetica", "italic")
+          pdf.setFontSize(6)
+          pdf.setTextColor(...GRAY)
+          pdf.text(ivaNotaText, margin, fy)
+          fy += 4
+
+          // Términos y condiciones
+          pdf.setFont("helvetica", "bold")
+          pdf.setFontSize(6.5)
+          pdf.setTextColor(...PRIMARY)
+          pdf.text("TÉRMINOS Y CONDICIONES", margin, fy)
+          fy += 4
+          pdf.setFont("helvetica", "normal")
+          pdf.setFontSize(5.8)
+          pdf.setTextColor(...GRAY)
+          termsLines.forEach((term) => {
+            pdf.text(term, margin, fy)
+            fy += 3.2
+          })
         }
       }
 
@@ -1592,6 +1615,12 @@ export default function FacturacionPage() {
       pdf.text("TOTAL:", totalsX + 3, y + 7.5)
       pdf.text(formatCurrency(totalFinal), pageWidth - margin - 3, y + 7.5, { align: "right" })
 
+      // Nota IVA — izquierda, al nivel del cuadro TOTAL
+      pdf.setFont("helvetica", "italic")
+      pdf.setFontSize(6.5)
+      pdf.setTextColor(...GRAY)
+      pdf.text(ivaNotaText, margin, y + 7.5)
+
       y += totalBoxH + 6
 
       // Nota anulada
@@ -1607,57 +1636,6 @@ export default function FacturacionPage() {
         y += 11
       }
 
-      // ═══════════════════════════════════════════════════════
-      // TÉRMINOS Y CONDICIONES
-      // ═══════════════════════════════════════════════════════
-
-      y += 3
-      pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(7)
-      pdf.setTextColor(...PRIMARY)
-      pdf.text("TÉRMINOS Y CONDICIONES", margin, y)
-      y += 4
-
-      pdf.setFont("helvetica", "normal")
-      pdf.setFontSize(6)
-      pdf.setTextColor(...GRAY)
-
-      const terms = [
-        "• Esta factura es válida como comprobante de pago.",
-        "• Los productos vendidos no tienen devolución después de 30 días.",
-        "• Para garantías, conservar esta factura original.",
-        "• Precios expresados en Pesos Colombianos (COP).",
-      ]
-      terms.forEach(term => { pdf.text(term, margin, y); y += 3 })
-
-      const oldTermsStartY = y - 16
-      const termsBlockHeight = Math.max(22, customTerms.length * 3 + 9)
-      const termsStartY = customTerms.length > 0
-        ? Math.max(y + 3, usableHeight - termsBlockHeight - 1)
-        : oldTermsStartY
-      pdf.setFillColor(...WHITE)
-      pdf.rect(
-        margin - 1,
-        oldTermsStartY - 4,
-        contentWidth,
-        Math.max(termsBlockHeight + 8, termsStartY - oldTermsStartY + termsBlockHeight + 4),
-        "F"
-      )
-      y = termsStartY
-      if (customTerms.length > 0) {
-        pdf.setFont("helvetica", "bold")
-        pdf.setFontSize(7)
-        pdf.setTextColor(...PRIMARY)
-        pdf.text("TERMINOS Y CONDICIONES", margin, y)
-        y += 4
-        pdf.setFont("helvetica", "normal")
-        pdf.setFontSize(6)
-        pdf.setTextColor(...GRAY)
-        customTerms.forEach((term) => {
-          pdf.text(term, margin, y)
-          y += 3
-        })
-      }
 
       // Footer en todas las páginas
       drawFooter()
