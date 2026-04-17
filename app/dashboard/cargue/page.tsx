@@ -34,8 +34,13 @@ import {
   TrendingDown,
   DollarSign,
   X,
+  FileSpreadsheet,
+  FileDown,
 } from "lucide-react"
 import { DateTimePicker } from "@/components/ui/datetime-picker"
+import * as XLSX from "xlsx"
+import jsPDF from "jspdf"
+import autoTable from "jspdf-autotable"
 
 interface Producto {
   codigo?: string
@@ -217,6 +222,90 @@ export default function CarguePage() {
 
   const totalGeneral = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || f.total || 0), 0)
   const totalProductos = consolidado.reduce((s, p) => s + p.cantidadTotal, 0)
+  const totalDescuentos = consolidado.reduce((s, p) => s + p.descuentoTotal, 0)
+  const totalSubtotal = consolidado.reduce((s, p) => s + p.subtotalTotal, 0)
+
+  const vendedorLabel = vendedorSeleccionado === "todos" ? "Todos los vendedores" : vendedorSeleccionado
+  const rangoLabel = filterDesde || filterHasta
+    ? `${filterDesde ? filterDesde.toLocaleDateString("es-CO") : "..."} - ${filterHasta ? filterHasta.toLocaleDateString("es-CO") : "..."}`
+    : "Sin filtro de fecha"
+
+  function exportarExcel() {
+    const wb = XLSX.utils.book_new()
+    const rows: (string | number)[][] = [
+      [`Consolidado de Cargue — ${vendedorLabel}`],
+      [`Rango: ${rangoLabel}`],
+      [`Facturas: ${facturasFiltradas.length} | Unidades: ${totalProductos}`],
+      [],
+      ["Código", "Producto", "Unidades", "Precio Unit.", "Desc. Total", "Subtotal", "Facturas"],
+      ...consolidado.map((p) => [
+        p.codigo,
+        p.nombre,
+        p.cantidadTotal,
+        p.precioUnit,
+        p.descuentoTotal,
+        p.subtotalTotal,
+        p.facturas.join(", "),
+      ]),
+      [],
+      ["", "", "", "", "Total descuentos:", totalDescuentos, ""],
+      ["", "", "", "", "Total general:", totalSubtotal, ""],
+    ]
+    const ws = XLSX.utils.aoa_to_sheet(rows)
+    ws["!cols"] = [{ wch: 14 }, { wch: 36 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 40 }]
+    XLSX.utils.book_append_sheet(wb, ws, "Consolidado")
+    const archivo = `cargue_consolidado_${vendedorSeleccionado}_${new Date().toISOString().slice(0, 10)}.xlsx`
+    XLSX.writeFile(wb, archivo)
+  }
+
+  function exportarPDF() {
+    const doc = new jsPDF({ orientation: "landscape" })
+    doc.setFontSize(14)
+    doc.text(`Consolidado de Cargue — ${vendedorLabel}`, 14, 15)
+    doc.setFontSize(9)
+    doc.setTextColor(120)
+    doc.text(`Rango: ${rangoLabel}  |  Facturas: ${facturasFiltradas.length}  |  Unidades: ${totalProductos}`, 14, 22)
+    doc.setTextColor(0)
+    autoTable(doc, {
+      startY: 27,
+      head: [["Código", "Producto", "Unidades", "Precio Unit.", "Desc. Total", "Subtotal", "Facturas"]],
+      body: [
+        ...consolidado.map((p) => [
+          p.codigo,
+          p.nombre,
+          p.cantidadTotal,
+          formatCurrency(p.precioUnit),
+          p.descuentoTotal > 0 ? `-${formatCurrency(p.descuentoTotal)}` : "—",
+          formatCurrency(p.subtotalTotal),
+          p.facturas.join(", "),
+        ]),
+        [
+          { content: "", colSpan: 4 },
+          { content: "Total descuentos:", styles: { fontStyle: "bold" } },
+          { content: `-${formatCurrency(totalDescuentos)}`, styles: { fontStyle: "bold", textColor: [180, 100, 0] } },
+          "",
+        ],
+        [
+          { content: "", colSpan: 4 },
+          { content: "Total general:", styles: { fontStyle: "bold" } },
+          { content: formatCurrency(totalSubtotal), styles: { fontStyle: "bold" } },
+          "",
+        ],
+      ],
+      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: [109, 40, 217], textColor: 255, fontStyle: "bold" },
+      columnStyles: {
+        0: { cellWidth: 22 },
+        2: { halign: "center", cellWidth: 18 },
+        3: { halign: "right", cellWidth: 28 },
+        4: { halign: "right", cellWidth: 28 },
+        5: { halign: "right", cellWidth: 28 },
+      },
+      alternateRowStyles: { fillColor: [248, 246, 255] },
+    })
+    const archivo = `cargue_consolidado_${vendedorSeleccionado}_${new Date().toISOString().slice(0, 10)}.pdf`
+    doc.save(archivo)
+  }
 
   return (
     <ProtectedRoute>
@@ -453,7 +542,17 @@ export default function CarguePage() {
                   {vendedorSeleccionado !== "todos" && <span className="text-violet-600 ml-1">— {vendedorSeleccionado}</span>}
                 </span>
               </div>
-              <span className="text-xs text-slate-500">{consolidado.length} referencias · {totalProductos} unidades</span>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-500">{consolidado.length} referencias · {totalProductos} unidades</span>
+                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={exportarExcel}>
+                  <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
+                  Excel
+                </Button>
+                <Button size="sm" variant="outline" className="h-7 gap-1.5 text-xs" onClick={exportarPDF}>
+                  <FileDown className="h-3.5 w-3.5 text-red-500" />
+                  PDF
+                </Button>
+              </div>
             </div>
             <Table>
               <TableHeader>
