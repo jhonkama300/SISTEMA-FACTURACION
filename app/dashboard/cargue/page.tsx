@@ -1,0 +1,470 @@
+"use client"
+
+import { ProtectedRoute } from "@/components/protected-route"
+import { useState, useEffect, useCallback, useMemo } from "react"
+import { getInsforge } from "@/lib/insforge"
+import { useToast } from "@/hooks/use-toast"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import {
+  ChevronDown,
+  ChevronRight,
+  Package,
+  FileText,
+  Users,
+  Search,
+  Loader2,
+  ClipboardList,
+  TrendingDown,
+  DollarSign,
+} from "lucide-react"
+
+interface Producto {
+  codigo?: string
+  referencia?: string
+  nombre?: string
+  descripcion?: string
+  cantidad: number
+  precioUnitario?: number
+  precio?: number
+  vrVenta?: number
+  descuentoPorcentaje?: number
+  descuentoBruto?: number
+  subtotal?: number
+  total?: number
+}
+
+interface Factura {
+  id: string
+  noFactura: string
+  fecha: string
+  nombreCliente: string
+  razonSocial: string
+  vendedor: string
+  productos: Producto[]
+  total: number
+  vrFactura: number
+  anulada: boolean
+}
+
+interface ProductoConsolidado {
+  codigo: string
+  nombre: string
+  cantidadTotal: number
+  precioUnit: number
+  descuentoTotal: number
+  subtotalTotal: number
+  facturas: string[]
+}
+
+function formatCurrency(v: number) {
+  return new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(v)
+}
+
+function formatDate(dateStr: string) {
+  if (!dateStr) return "—"
+  const d = new Date(dateStr)
+  return d.toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric" })
+}
+
+export default function CarguePage() {
+  const { toast } = useToast()
+  const [vendedores, setVendedores] = useState<string[]>([])
+  const [vendedorSeleccionado, setVendedorSeleccionado] = useState<string>("todos")
+  const [facturas, setFacturas] = useState<Factura[]>([])
+  const [loading, setLoading] = useState(false)
+  const [expandidas, setExpandidas] = useState<Set<string>>(new Set())
+  const [searchFactura, setSearchFactura] = useState("")
+  const [mostrarConsolidado, setMostrarConsolidado] = useState(false)
+
+  // Cargar vendedores
+  useEffect(() => {
+    const insforge = getInsforge()
+    insforge.database.from("usuarios")
+      .select("nombre,rol")
+      .eq("rol", "Vendedor")
+      .then(({ data }) => {
+        const nombres = ((data || []) as any[]).map((u) => u.nombre).filter(Boolean).sort()
+        setVendedores(nombres)
+      })
+  }, [])
+
+  const cargarFacturas = useCallback(async (vendedor: string) => {
+    setLoading(true)
+    setExpandidas(new Set())
+    try {
+      const insforge = getInsforge()
+      let query = insforge.database.from("facturas").select()
+      const { data } = await query
+      const mapped: Factura[] = ((data || []) as any[])
+        .map((row) => ({
+          id: row.id as string,
+          noFactura: (row.no_factura as string) || "",
+          fecha: (row.fecha as string) || "",
+          nombreCliente: (row.nombre_cliente as string) || "",
+          razonSocial: (row.razon_social as string) || "",
+          vendedor: (row.vendedor as string) || "",
+          productos: (row.productos as Producto[]) || [],
+          total: Number(row.total || 0),
+          vrFactura: Number(row.vr_factura || 0),
+          anulada: Boolean(row.anulada || false),
+        }))
+        .filter((f) => !f.anulada)
+        .filter((f) => vendedor === "todos" || f.vendedor === vendedor)
+        .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
+      setFacturas(mapped)
+    } catch (err) {
+      toast({ title: "Error", description: "No se pudieron cargar las facturas", variant: "destructive" })
+    } finally {
+      setLoading(false)
+    }
+  }, [toast])
+
+  useEffect(() => {
+    cargarFacturas(vendedorSeleccionado)
+  }, [vendedorSeleccionado, cargarFacturas])
+
+  const toggleFactura = (id: string) => {
+    setExpandidas((prev) => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }
+
+  const expandirTodas = () => setExpandidas(new Set(facturasFiltradas.map((f) => f.id)))
+  const colapsarTodas = () => setExpandidas(new Set())
+
+  const facturasFiltradas = useMemo(() => {
+    if (!searchFactura) return facturas
+    const s = searchFactura.toLowerCase()
+    return facturas.filter(
+      (f) =>
+        f.noFactura.toLowerCase().includes(s) ||
+        f.nombreCliente.toLowerCase().includes(s) ||
+        f.razonSocial.toLowerCase().includes(s)
+    )
+  }, [facturas, searchFactura])
+
+  // Consolidado de productos
+  const consolidado = useMemo((): ProductoConsolidado[] => {
+    const map = new Map<string, ProductoConsolidado>()
+    facturasFiltradas.forEach((f) => {
+      ;(f.productos || []).forEach((p) => {
+        const key = p.codigo || p.referencia || p.nombre || "sin-codigo"
+        const qty = Number(p.cantidad || 0)
+        const precio = Number(p.precioUnitario || p.precio || p.vrVenta || 0)
+        const bruto = qty * precio
+        const pct = Number(p.descuentoPorcentaje || 0)
+        const desc = p.descuentoBruto != null ? Number(p.descuentoBruto) : bruto * (pct / 100)
+        const subtotal = Number(p.subtotal || p.total || bruto - desc)
+
+        if (map.has(key)) {
+          const existing = map.get(key)!
+          existing.cantidadTotal += qty
+          existing.descuentoTotal += desc
+          existing.subtotalTotal += subtotal
+          if (!existing.facturas.includes(f.noFactura)) existing.facturas.push(f.noFactura)
+        } else {
+          map.set(key, {
+            codigo: key,
+            nombre: p.nombre || p.descripcion || key,
+            cantidadTotal: qty,
+            precioUnit: precio,
+            descuentoTotal: desc,
+            subtotalTotal: subtotal,
+            facturas: [f.noFactura],
+          })
+        }
+      })
+    })
+    return Array.from(map.values()).sort((a, b) => b.cantidadTotal - a.cantidadTotal)
+  }, [facturasFiltradas])
+
+  const totalGeneral = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || f.total || 0), 0)
+  const totalProductos = consolidado.reduce((s, p) => s + p.cantidadTotal, 0)
+
+  return (
+    <ProtectedRoute>
+      <div className="space-y-5">
+        {/* Header */}
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <ClipboardList className="h-6 w-6 text-blue-600" />
+            Cargue por Vendedor
+          </h1>
+          <p className="text-slate-500 text-sm mt-1">
+            Consulta y consolida las facturas de cada vendedor por productos.
+          </p>
+        </div>
+
+        {/* Controles */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-slate-500" />
+            <Select value={vendedorSeleccionado} onValueChange={setVendedorSeleccionado}>
+              <SelectTrigger className="w-56 bg-white dark:bg-slate-900">
+                <SelectValue placeholder="Seleccionar vendedor" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos los vendedores</SelectItem>
+                {vendedores.map((v) => (
+                  <SelectItem key={v} value={v}>{v}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="relative flex-1 min-w-48">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <Input
+              placeholder="Buscar factura o cliente..."
+              value={searchFactura}
+              onChange={(e) => setSearchFactura(e.target.value)}
+              className="pl-9 h-9 bg-white dark:bg-slate-900"
+            />
+          </div>
+
+          <div className="flex gap-2 ml-auto">
+            <Button variant="outline" size="sm" onClick={expandirTodas} disabled={facturasFiltradas.length === 0}>
+              Expandir todo
+            </Button>
+            <Button variant="outline" size="sm" onClick={colapsarTodas} disabled={expandidas.size === 0}>
+              Colapsar todo
+            </Button>
+            <Button
+              size="sm"
+              variant={mostrarConsolidado ? "default" : "outline"}
+              onClick={() => setMostrarConsolidado(!mostrarConsolidado)}
+              className="gap-1.5"
+              disabled={consolidado.length === 0}
+            >
+              <Package className="h-3.5 w-3.5" />
+              {mostrarConsolidado ? "Ver facturas" : "Ver consolidado"}
+            </Button>
+          </div>
+        </div>
+
+        {/* Resumen */}
+        {facturasFiltradas.length > 0 && (
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow flex items-center gap-3">
+              <FileText className="h-7 w-7 text-blue-200 shrink-0" />
+              <div>
+                <p className="text-xs text-blue-100">Facturas</p>
+                <p className="text-xl font-bold">{facturasFiltradas.length}</p>
+              </div>
+            </div>
+            <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-emerald-600 to-emerald-700 text-white shadow flex items-center gap-3">
+              <Package className="h-7 w-7 text-emerald-200 shrink-0" />
+              <div>
+                <p className="text-xs text-emerald-100">Unidades totales</p>
+                <p className="text-xl font-bold">{totalProductos}</p>
+              </div>
+            </div>
+            <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-violet-600 to-violet-700 text-white shadow flex items-center gap-3">
+              <DollarSign className="h-7 w-7 text-violet-200 shrink-0" />
+              <div>
+                <p className="text-xs text-violet-100">Total facturado</p>
+                <p className="text-lg font-bold truncate">{formatCurrency(totalGeneral)}</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Loading */}
+        {loading && (
+          <div className="flex items-center justify-center py-16 gap-3 text-slate-500">
+            <Loader2 className="h-6 w-6 animate-spin" />
+            <span>Cargando facturas...</span>
+          </div>
+        )}
+
+        {/* Sin resultados */}
+        {!loading && facturasFiltradas.length === 0 && (
+          <div className="flex flex-col items-center justify-center py-16 text-slate-400 gap-2">
+            <ClipboardList className="h-10 w-10 opacity-30" />
+            <p className="text-sm">
+              {vendedorSeleccionado === "todos"
+                ? "No hay facturas registradas."
+                : `No hay facturas para ${vendedorSeleccionado}.`}
+            </p>
+          </div>
+        )}
+
+        {/* Vista: Facturas en acordeón */}
+        {!loading && !mostrarConsolidado && facturasFiltradas.length > 0 && (
+          <div className="space-y-2">
+            {facturasFiltradas.map((factura) => {
+              const isOpen = expandidas.has(factura.id)
+              const totalFact = factura.vrFactura || factura.total || 0
+              const unidades = (factura.productos || []).reduce((s, p) => s + Number(p.cantidad || 0), 0)
+              return (
+                <div key={factura.id} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
+                  {/* Cabecera factura */}
+                  <button
+                    className="w-full flex items-center gap-3 px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors text-left"
+                    onClick={() => toggleFactura(factura.id)}
+                  >
+                    <div className="text-slate-400">
+                      {isOpen
+                        ? <ChevronDown className="h-4 w-4" />
+                        : <ChevronRight className="h-4 w-4" />}
+                    </div>
+                    <FileText className="h-4 w-4 text-blue-500 shrink-0" />
+                    <span className="font-bold text-blue-600 text-sm w-28 shrink-0">{factura.noFactura}</span>
+                    <span className="text-sm font-medium text-slate-700 dark:text-slate-200 flex-1 truncate">
+                      {factura.nombreCliente || factura.razonSocial}
+                    </span>
+                    {vendedorSeleccionado === "todos" && (
+                      <Badge variant="outline" className="text-xs shrink-0 hidden sm:flex">{factura.vendedor}</Badge>
+                    )}
+                    <span className="text-xs text-slate-400 shrink-0 hidden md:block">{formatDate(factura.fecha)}</span>
+                    <Badge variant="secondary" className="text-xs shrink-0">{unidades} uds.</Badge>
+                    <span className="text-sm font-bold text-slate-900 dark:text-white shrink-0 w-32 text-right">
+                      {formatCurrency(totalFact)}
+                    </span>
+                  </button>
+
+                  {/* Productos */}
+                  {isOpen && (
+                    <div className="border-t border-slate-100 dark:border-slate-700/50">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-50">
+                            <TableHead className="text-xs pl-10">Cód.</TableHead>
+                            <TableHead className="text-xs">Producto</TableHead>
+                            <TableHead className="text-xs text-center w-16">Cant.</TableHead>
+                            <TableHead className="text-xs text-right w-28">Precio Unit.</TableHead>
+                            <TableHead className="text-xs text-right w-24">Desc.</TableHead>
+                            <TableHead className="text-xs text-right w-28">Subtotal</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {(factura.productos || []).length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={6} className="text-center text-xs text-slate-400 py-4">
+                                Sin productos registrados
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            (factura.productos || []).map((p, i) => {
+                              const qty = Number(p.cantidad || 0)
+                              const precio = Number(p.precioUnitario || p.precio || p.vrVenta || 0)
+                              const bruto = qty * precio
+                              const pct = Number(p.descuentoPorcentaje || 0)
+                              const desc = p.descuentoBruto != null ? Number(p.descuentoBruto) : bruto * (pct / 100)
+                              const sub = Number(p.subtotal || p.total || bruto - desc)
+                              return (
+                                <TableRow key={i} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20">
+                                  <TableCell className="text-xs text-slate-400 pl-10">{p.codigo || p.referencia || "—"}</TableCell>
+                                  <TableCell className="text-xs font-medium">{p.nombre || p.descripcion || "—"}</TableCell>
+                                  <TableCell className="text-xs text-center font-bold">{qty}</TableCell>
+                                  <TableCell className="text-xs text-right">{formatCurrency(precio)}</TableCell>
+                                  <TableCell className="text-xs text-right text-amber-600">
+                                    {desc > 0 ? `-${formatCurrency(desc)}` : "—"}
+                                  </TableCell>
+                                  <TableCell className="text-xs text-right font-semibold">{formatCurrency(sub)}</TableCell>
+                                </TableRow>
+                              )
+                            })
+                          )}
+                        </TableBody>
+                      </Table>
+                      {/* Subtotal de factura */}
+                      <div className="flex justify-end px-4 py-2 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-700/50">
+                        <span className="text-xs text-slate-500 mr-4">Total factura:</span>
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">{formatCurrency(factura.vrFactura || factura.total || 0)}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* Vista: Consolidado de productos */}
+        {!loading && mostrarConsolidado && consolidado.length > 0 && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
+            <div className="px-4 py-3 bg-gradient-to-r from-violet-50 to-slate-50 dark:from-violet-950/30 dark:to-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Package className="h-4 w-4 text-violet-600" />
+                <span className="font-semibold text-sm text-slate-800 dark:text-white">
+                  Consolidado de productos
+                  {vendedorSeleccionado !== "todos" && <span className="text-violet-600 ml-1">— {vendedorSeleccionado}</span>}
+                </span>
+              </div>
+              <span className="text-xs text-slate-500">{consolidado.length} referencias · {totalProductos} unidades</span>
+            </div>
+            <Table>
+              <TableHeader>
+                <TableRow className="bg-slate-50 dark:bg-slate-800/40 hover:bg-slate-50">
+                  <TableHead className="text-xs">Cód.</TableHead>
+                  <TableHead className="text-xs">Producto</TableHead>
+                  <TableHead className="text-xs text-center w-20">Unidades</TableHead>
+                  <TableHead className="text-xs text-right w-28">P. Unit.</TableHead>
+                  <TableHead className="text-xs text-right w-28">Desc. Total</TableHead>
+                  <TableHead className="text-xs text-right w-32">Subtotal</TableHead>
+                  <TableHead className="text-xs text-center">Facturas</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {consolidado.map((p, i) => (
+                  <TableRow key={i} className="hover:bg-slate-50 dark:hover:bg-slate-800/20">
+                    <TableCell className="text-xs text-slate-400">{p.codigo}</TableCell>
+                    <TableCell className="text-xs font-medium">{p.nombre}</TableCell>
+                    <TableCell className="text-center">
+                      <Badge className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300 border-0 font-bold">
+                        {p.cantidadTotal}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-right">{formatCurrency(p.precioUnit)}</TableCell>
+                    <TableCell className="text-xs text-right text-amber-600">
+                      {p.descuentoTotal > 0 ? `-${formatCurrency(p.descuentoTotal)}` : "—"}
+                    </TableCell>
+                    <TableCell className="text-xs text-right font-semibold">{formatCurrency(p.subtotalTotal)}</TableCell>
+                    <TableCell className="text-center">
+                      <div className="flex flex-wrap gap-1 justify-center">
+                        {p.facturas.map((fac) => (
+                          <span key={fac} className="text-xs bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-300 rounded px-1.5 py-0.5">{fac}</span>
+                        ))}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+            {/* Total consolidado */}
+            <div className="flex justify-end gap-8 px-6 py-3 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-700">
+              <div className="text-right">
+                <p className="text-xs text-slate-500">Total descuentos</p>
+                <p className="text-sm font-bold text-amber-600">-{formatCurrency(consolidado.reduce((s, p) => s + p.descuentoTotal, 0))}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-xs text-slate-500">Total general</p>
+                <p className="text-sm font-bold text-slate-900 dark:text-white">{formatCurrency(consolidado.reduce((s, p) => s + p.subtotalTotal, 0))}</p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </ProtectedRoute>
+  )
+}

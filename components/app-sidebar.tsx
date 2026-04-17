@@ -22,6 +22,7 @@ import {
   Ellipsis,
   X,
   ArrowLeftRight,
+  ClipboardList,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -51,6 +52,7 @@ const navItems = [
   { href: "/dashboard/facturacion", label: "Facturas", icon: FileText, adminOnly: true },
   { href: "/dashboard/devoluciones", label: "Devoluciones", icon: ArrowLeftRight, adminOnly: true },
   { href: "/dashboard/entregas", label: "Entregas", icon: Truck, adminOnly: true, distributorOnly: true },
+  { href: "/dashboard/cargue", label: "Cargue", icon: ClipboardList, adminOnly: true },
   { href: "/dashboard/compras", label: "Compras", icon: Package, adminOnly: true },
   { href: "/dashboard/gastos", label: "Gastos / Deudas", icon: Receipt, adminOnly: true },
   { href: "/dashboard/inventario", label: "Inventario", icon: Package, adminOnly: true },

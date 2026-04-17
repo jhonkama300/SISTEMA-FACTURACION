@@ -2,6 +2,7 @@
 
 import { ProtectedRoute } from "@/components/protected-route"
 import { useMemo } from "react"
+import { useRouter } from "next/navigation"
 import {
   DollarSign,
   ShoppingCart,
@@ -132,6 +133,7 @@ export default function VentasPage() {
   // State
   const { user } = useAuth()
   const { toast } = useToast()
+  const router = useRouter()
   const [clienteSeleccionado, setClienteSeleccionado] = useState<Cliente | null>(null)
   const [clienteOpen, setClienteOpen] = useState(false)
   const [productoOpen, setProductoOpen] = useState(false)
@@ -441,13 +443,22 @@ export default function VentasPage() {
         metodo_pago: metodoPago,
         tipo: "venta",
         no_afecta_inventario: noAfectaInventario,
+        subtotal: subtotal,
+        descuento_global: descuentoGlobalMonto,
+        descuento_total: descuentoGlobalMonto + descuentoTotalItems,
+        iva_aplicable: false,
+        iva: 0,
         productos: items.map(item => ({
           codigo: item.producto.codigo,
           referencia: item.producto.codigo,
           nombre: item.producto.nombre,
           cantidad: item.cantidad,
           descripcion: item.producto.nombre,
+          precioUnitario: item.precioUnitario,
           vrVenta: item.precioUnitario,
+          descuentoPorcentaje: item.descuentoPorcentaje || 0,
+          descuentoBruto: item.descuentoBruto || 0,
+          subtotal: item.subtotal,
           total: item.subtotal
         })),
         created_at: fechaISO,
@@ -756,7 +767,7 @@ export default function VentasPage() {
                           <TableRow className="bg-muted/50">
                             <TableHead>Producto</TableHead>
                             <TableHead className="text-center w-20">Cant.</TableHead>
-                            <TableHead className="text-right w-28">Precio Unit.</TableHead>
+                            <TableHead className="text-right w-36">Precio Unit.</TableHead>
                             <TableHead className="text-center">Desc. %</TableHead>
                             <TableHead className="text-center">Desc. $</TableHead>
                             <TableHead className="text-center">Total Desc.</TableHead>
@@ -795,7 +806,7 @@ export default function VentasPage() {
                                     type="number"
                                     value={item.precioUnitario}
                                     onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
-                                    className="w-24 text-right"
+                                    className="w-32 text-right"
                                   />
                                 </TableCell>
                                 <TableCell>
@@ -1256,7 +1267,7 @@ export default function VentasPage() {
               <Button variant="outline" onClick={handleNuevaVenta} className="flex-1 bg-transparent">
                 Nueva Venta
               </Button>
-              <Button onClick={() => window.location.href = '/dashboard/facturacion'} className="flex-1">
+              <Button onClick={() => router.push('/dashboard/facturacion')} className="flex-1">
                 <FileText className="h-4 w-4 mr-2" />
                 Ir a Facturación
               </Button>

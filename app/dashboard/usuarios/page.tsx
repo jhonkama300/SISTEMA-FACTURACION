@@ -76,6 +76,11 @@ export default function UsuariosPage() {
   const [selectedUserForRoleChange, setSelectedUserForRoleChange] = useState<{ usuario: Usuario; nuevoRol: UserRole } | null>(null)
   const [showCreateConfirm, setShowCreateConfirm] = useState(false)
   const [showEditConfirm, setShowEditConfirm] = useState(false)
+  const [showChangePasswordDialog, setShowChangePasswordDialog] = useState(false)
+  const [newPasswordValue, setNewPasswordValue] = useState("")
+  const [newPasswordConfirm, setNewPasswordConfirm] = useState("")
+  const [showNewPassword, setShowNewPassword] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
 
   const [dupModalOpen, setDupModalOpen] = useState(false)
   const [dupModalMessage, setDupModalMessage] = useState("")
@@ -1444,54 +1449,37 @@ export default function UsuariosPage() {
                   <div className="space-y-2 md:col-span-2">
                     <Label className="flex items-center gap-2">
                       <Shield className="h-4 w-4 text-muted-foreground" />
-                      Restablecer contraseña
+                      Contraseña
                     </Label>
-                    <div className="flex flex-col gap-2">
-                      <p className="text-xs text-muted-foreground">
-                        El restablecimiento de contraseña debe hacerse via correo desde la pantalla de inicio de sesion.
-                      </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="default"
+                        disabled={saving}
+                        className="gap-2"
+                        onClick={() => { setNewPasswordValue(""); setNewPasswordConfirm(""); setShowChangePasswordDialog(true) }}
+                      >
+                        <Shield className="h-4 w-4" />
+                        Cambiar contraseña
+                      </Button>
                       <Button
                         type="button"
                         variant="outline"
                         disabled={saving}
+                        className="gap-2"
                         onClick={async () => {
                           try {
                             const email = (formData.email || "").trim().toLowerCase()
-                            if (!email) {
-                              toast({
-                                title: "Error",
-                                description: "Usuario sin correo configurado.",
-                                variant: "destructive",
-                              })
-                              return
-                            }
-
+                            if (!email) { toast({ title: "Error", description: "Usuario sin correo configurado.", variant: "destructive" }); return }
                             const insforge = getInsforge()
                             const { error } = await insforge.auth.sendResetPasswordEmail({ email })
-                            if (error) {
-                              toast({
-                                title: "Error",
-                                description: (error as any)?.message || "No se pudo enviar el correo de restablecimiento",
-                                variant: "destructive",
-                              })
-                              return
-                            }
-
-                            toast({
-                              title: "Correo enviado",
-                              description: "Se envio un codigo de restablecimiento al correo del usuario.",
-                            })
-                          } catch (err) {
-                            console.error("[Usuarios] Failed to send reset email:", err)
-                            toast({
-                              title: "Error",
-                              description: "No se pudo enviar el correo de restablecimiento",
-                              variant: "destructive",
-                            })
-                          }
+                            if (error) { toast({ title: "Error", description: (error as any)?.message || "No se pudo enviar el correo", variant: "destructive" }); return }
+                            toast({ title: "Correo enviado", description: "Se envió un enlace de restablecimiento al correo del usuario." })
+                          } catch { toast({ title: "Error", description: "No se pudo enviar el correo de restablecimiento", variant: "destructive" }) }
                         }}
                       >
-                        Enviar codigo de restablecimiento
+                        <Mail className="h-4 w-4" />
+                        Enviar correo de restablecimiento
                       </Button>
                     </div>
                   </div>
@@ -1721,6 +1709,98 @@ export default function UsuariosPage() {
         </Tabs>
 
       </div>
+
+      {/* ── Dialog: Cambiar contraseña directamente ── */}
+      <Dialog open={showChangePasswordDialog} onOpenChange={setShowChangePasswordDialog}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Shield className="h-5 w-5 text-blue-600" />
+              Cambiar contraseña
+            </DialogTitle>
+            <DialogDescription>
+              Establece una nueva contraseña para <span className="font-semibold">{selectedUser?.nombre}</span>.
+              El usuario deberá usar esta contraseña en su próximo inicio de sesión.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="new-pwd">Nueva contraseña</Label>
+              <div className="relative">
+                <Input
+                  id="new-pwd"
+                  type={showNewPassword ? "text" : "password"}
+                  placeholder="Mínimo 6 caracteres"
+                  value={newPasswordValue}
+                  onChange={(e) => setNewPasswordValue(e.target.value)}
+                  className="pr-10"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                  onClick={() => setShowNewPassword(!showNewPassword)}
+                >
+                  {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="new-pwd-confirm">Confirmar contraseña</Label>
+              <Input
+                id="new-pwd-confirm"
+                type={showNewPassword ? "text" : "password"}
+                placeholder="Repite la contraseña"
+                value={newPasswordConfirm}
+                onChange={(e) => setNewPasswordConfirm(e.target.value)}
+              />
+              {newPasswordConfirm && newPasswordValue !== newPasswordConfirm && (
+                <p className="text-xs text-red-500">Las contraseñas no coinciden</p>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setShowChangePasswordDialog(false)} disabled={changingPassword}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={changingPassword || newPasswordValue.length < 6 || newPasswordValue !== newPasswordConfirm}
+              className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
+              onClick={async () => {
+                if (!selectedUser) return
+                setChangingPassword(true)
+                try {
+                  const insforge = getInsforge()
+                  const { data, error } = await insforge.functions.invoke("usuarios-admin", {
+                    body: {
+                      action: "set_password",
+                      usuarioId: selectedUser.id,
+                      newPassword: newPasswordValue,
+                    },
+                  })
+                  if (error) throw error
+                  if (!(data as any)?.ok) throw new Error("No se pudo actualizar la contraseña")
+                  toast({ title: "Contraseña actualizada", description: `La contraseña de ${selectedUser.nombre} fue cambiada exitosamente.` })
+                  setShowChangePasswordDialog(false)
+                  setNewPasswordValue("")
+                  setNewPasswordConfirm("")
+                } catch (err: any) {
+                  toast({ title: "Error", description: err?.message || "No se pudo cambiar la contraseña", variant: "destructive" })
+                } finally {
+                  setChangingPassword(false)
+                }
+              }}
+            >
+              {changingPassword ? <><Loader2 className="h-4 w-4 animate-spin" />Cambiando...</> : <><Shield className="h-4 w-4" />Cambiar contraseña</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
     </ProtectedRoute>
   )
 }

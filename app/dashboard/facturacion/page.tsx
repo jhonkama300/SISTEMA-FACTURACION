@@ -3,7 +3,7 @@
 // Force module refresh
 
 import { ProtectedRoute } from "@/components/protected-route"
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useEffect, useMemo } from "react"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { getInsforge, generateId, nowISO, getNextConsecutivo } from "@/lib/insforge"
@@ -66,6 +66,10 @@ import {
   RotateCcw,
   CreditCard,
   CheckCircle2,
+  Trash2,
+  Plus,
+  ChevronsUpDown,
+  X,
 } from "lucide-react"
 import {
   Select,
@@ -75,6 +79,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { defaultFacturaConfig, hexToRgb, normalizeFacturaConfig } from "@/lib/factura-config"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from "@/components/ui/command"
 
 interface ProductoFactura {
   nombre?: string
@@ -141,6 +147,12 @@ export default function FacturacionPage() {
 
   const [facturas, setFacturas] = useState<Factura[]>([])
   const [searchText, setSearchText] = useState("")
+  const [filterVendedor, setFilterVendedor] = useState("todos")
+  const [filterEstado, setFilterEstado] = useState("todos")
+  const [filterMetodoPago, setFilterMetodoPago] = useState("todos")
+  const [filterCondicion, setFilterCondicion] = useState("todos")
+  const [filterDesde, setFilterDesde] = useState("")
+  const [filterHasta, setFilterHasta] = useState("")
 
   // Detail dialog
   const [selectedFactura, setSelectedFactura] = useState<Factura | null>(null)
@@ -173,6 +185,14 @@ export default function FacturacionPage() {
   const [facturaToEdit, setFacturaToEdit] = useState<Factura | null>(null)
   const [editFormData, setEditFormData] = useState<Partial<Factura>>({})
   const [editando, setEditando] = useState(false)
+  const [productosInventario, setProductosInventario] = useState<any[]>([])
+  const [editPickerOpen, setEditPickerOpen] = useState(false)
+  const [editProductSearch, setEditProductSearch] = useState("")
+  const [editClienteSearch, setEditClienteSearch] = useState("")
+  const [editClienteOpen, setEditClienteOpen] = useState(false)
+  const [clientesLista, setClientesLista] = useState<any[]>([])
+  const [vendedoresLista, setVendedoresLista] = useState<string[]>([])
+  const [editDescGlobalPct, setEditDescGlobalPct] = useState(0)
   
   // Confirmation dialogs
   const [showEditConfirm, setShowEditConfirm] = useState(false)
@@ -264,19 +284,65 @@ export default function FacturacionPage() {
     setFacturaPreviewUrl("")
   }, [facturaOpen, facturaPreviewUrl])
 
+  useEffect(() => {
+    const insforge = getInsforge()
+    Promise.all([
+      insforge.database.from("productos").select(),
+      insforge.database.from("clientes").select(),
+      insforge.database.from("usuarios").select(),
+    ]).then(([{ data: prods }, { data: clientes }, { data: usuarios }]) => {
+      if (prods) setProductosInventario(prods as any[])
+      if (clientes) setClientesLista(clientes as any[])
+      if (usuarios) {
+        const vendedores: string[] = []
+        ;(usuarios as any[]).forEach((u: any) => {
+          if (u.rol === "Vendedor" && u.nombre && !vendedores.includes(u.nombre)) vendedores.push(u.nombre)
+        })
+        setVendedoresLista(vendedores)
+      }
+    })
+  }, [])
+
   const facturasActivas = facturas.filter((f) => !f.anulada)
   const facturasAnuladas = facturas.filter((f) => f.anulada)
   const totalFacturado = facturasActivas.reduce((s, f) => s + (f.vrFactura || f.total || 0), 0)
   const facturasConAfecto = facturasActivas.filter((f) => !f.noAfectaInventario).length
 
-  const filtradas = facturas.filter(
-    (f) =>
-      f.nombreCliente.toLowerCase().includes(searchText.toLowerCase()) ||
-      f.razonSocial.toLowerCase().includes(searchText.toLowerCase()) ||
-      f.noFactura.toLowerCase().includes(searchText.toLowerCase()) ||
-      f.vendedor.toLowerCase().includes(searchText.toLowerCase()) ||
-      (f.poblacion || "").toLowerCase().includes(searchText.toLowerCase())
-  )
+  const vendedoresUnicos = Array.from(new Set(facturas.map((f) => f.vendedor).filter((v): v is string => !!v))).sort()
+  const metodosPagoUnicos = Array.from(new Set(facturas.map((f) => f.metodoPago).filter((v): v is string => !!v))).sort()
+  const condicionesUnicas = Array.from(new Set(facturas.map((f) => f.condicionPago).filter((v): v is string => !!v))).sort()
+
+  const filtradas = facturas.filter((f) => {
+    if (searchText) {
+      const s = searchText.toLowerCase()
+      const matchSearch =
+        f.nombreCliente.toLowerCase().includes(s) ||
+        f.razonSocial.toLowerCase().includes(s) ||
+        f.noFactura.toLowerCase().includes(s) ||
+        f.vendedor.toLowerCase().includes(s) ||
+        (f.poblacion || "").toLowerCase().includes(s)
+      if (!matchSearch) return false
+    }
+    if (filterVendedor !== "todos" && f.vendedor !== filterVendedor) return false
+    if (filterMetodoPago !== "todos" && f.metodoPago !== filterMetodoPago) return false
+    if (filterCondicion !== "todos" && f.condicionPago !== filterCondicion) return false
+    if (filterEstado === "activas" && f.anulada) return false
+    if (filterEstado === "anuladas" && !f.anulada) return false
+    if (filterEstado === "afecta" && (f.anulada || f.noAfectaInventario)) return false
+    if (filterEstado === "fuera" && (f.anulada || !f.noAfectaInventario)) return false
+    if (filterDesde) {
+      const fechaF = new Date(f.fecha)
+      const desde = new Date(filterDesde)
+      if (fechaF < desde) return false
+    }
+    if (filterHasta) {
+      const fechaF = new Date(f.fecha)
+      const hasta = new Date(filterHasta)
+      hasta.setHours(23, 59, 59)
+      if (fechaF > hasta) return false
+    }
+    return true
+  })
 
   const handleOpenDetail = async (factura: Factura) => {
     setSelectedFactura(factura)
@@ -302,8 +368,77 @@ export default function FacturacionPage() {
       productos: factura.productos,
       descuentoGlobal: factura.descuentoGlobal,
       ivaAplicable: factura.ivaAplicable,
-    })
+      metodoPago: factura.metodoPago,
+      condicionPago: factura.condicionPago,
+    } as any)
+    // Inicializar % del descuento global si ya existe un valor en $
+    const bruto = (factura.productos as any[] || []).reduce((s: number, p: any) => {
+      return s + (p.cantidad || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0)
+    }, 0)
+    const globalMonto = factura.descuentoGlobal || 0
+    setEditDescGlobalPct(bruto > 0 && globalMonto > 0 ? Math.round((globalMonto / bruto) * 100 * 100) / 100 : 0)
     setEditOpen(true)
+  }
+
+  const handleEditAddProducto = (prod: any) => {
+    const precioUnitario = prod.precio_venta || prod.precioVenta || prod.precio || 0
+    const newProd = {
+      codigo: prod.codigo || "",
+      referencia: prod.codigo || "",
+      nombre: prod.nombre || "",
+      descripcion: prod.nombre || "",
+      cantidad: 1,
+      precioUnitario,
+      vrVenta: precioUnitario,
+      descuentoPorcentaje: 0,
+      descuentoBruto: 0,
+      subtotal: precioUnitario,
+      total: precioUnitario,
+    }
+    setEditFormData(prev => ({ ...prev, productos: [...((prev.productos as any[]) || []), newProd] }))
+    setEditPickerOpen(false)
+    setEditProductSearch("")
+  }
+
+  const handleEditRemoveProducto = (idx: number) => {
+    setEditFormData(prev => {
+      const up = [...((prev.productos as any[]) || [])]
+      up.splice(idx, 1)
+      return { ...prev, productos: up }
+    })
+  }
+
+  const handleEditUpdateProducto = (idx: number, field: string, value: any) => {
+    setEditFormData(prev => {
+      const up = [...((prev.productos as any[]) || [])]
+      const p = { ...up[idx], [field]: value }
+
+      const qty = field === "cantidad" ? value : (p.cantidad || 0)
+      const price = field === "precioUnitario" ? value : (p.precioUnitario || p.precio || p.vrVenta || 0)
+      const bruto = qty * price
+
+      if (field === "precioUnitario") p.vrVenta = value
+
+      if (field === "descuentoPorcentaje") {
+        const pct = Math.max(0, Math.min(100, value))
+        p.descuentoPorcentaje = pct
+        p.descuentoBruto = Math.round(bruto * pct / 100)
+      } else if (field === "descuentoBruto") {
+        const monto = Math.max(0, value)
+        p.descuentoBruto = monto
+        p.descuentoPorcentaje = bruto > 0 ? Math.round((monto / bruto) * 100 * 100) / 100 : 0
+      } else if (field === "cantidad" || field === "precioUnitario") {
+        const pct = p.descuentoPorcentaje || 0
+        p.descuentoBruto = Math.round(bruto * pct / 100)
+      }
+
+      const desc = p.descuentoBruto || 0
+      p.subtotal = bruto - desc
+      p.total = bruto - desc
+
+      up[idx] = p
+      return { ...prev, productos: up }
+    })
   }
 
   const handleOpenAnulacion = (factura: Factura) => {
@@ -426,6 +561,8 @@ export default function FacturacionPage() {
         direccion: editFormData.direccion || "",
         telefono: editFormData.telefono || "",
         vendedor: editFormData.vendedor || "",
+        metodo_pago: (editFormData as any).metodoPago || "",
+        condicion_pago: (editFormData as any).condicionPago || "",
         productos: nuevosProductos,
         descuento_global: nuevoDescuentoGlobal,
         iva_aplicable: editFormData.ivaAplicable || false,
@@ -438,29 +575,40 @@ export default function FacturacionPage() {
       }).eq("id", facturaToEdit.id)
 
       // ─── 4. Update local state ─────────────────────────────────────────
+      const facturaActualizada = {
+        ...facturaToEdit,
+        nombreCliente: editFormData.nombreCliente || facturaToEdit.nombreCliente,
+        razonSocial: editFormData.razonSocial || facturaToEdit.razonSocial,
+        poblacion: editFormData.poblacion || facturaToEdit.poblacion,
+        direccion: editFormData.direccion || facturaToEdit.direccion,
+        telefono: editFormData.telefono || facturaToEdit.telefono,
+        vendedor: editFormData.vendedor || facturaToEdit.vendedor,
+        metodoPago: (editFormData as any).metodoPago || facturaToEdit.metodoPago,
+        condicionPago: (editFormData as any).condicionPago || facturaToEdit.condicionPago,
+        productos: nuevosProductos,
+        descuentoGlobal: nuevoDescuentoGlobal,
+        ivaAplicable: editFormData.ivaAplicable !== undefined ? editFormData.ivaAplicable : facturaToEdit.ivaAplicable,
+        subtotal: nuevoSubtotal,
+        descuentoTotal: nuevoDescuentoTotal,
+        iva: nuevoIva,
+        vrFactura: nuevoTotal,
+        total: nuevoTotal,
+      }
+
       setFacturas((prev) =>
         prev.map((f) =>
-          f.id === facturaToEdit.id
-            ? {
-                ...f,
-                nombreCliente: editFormData.nombreCliente || f.nombreCliente,
-                razonSocial: editFormData.razonSocial || f.razonSocial,
-                poblacion: editFormData.poblacion || f.poblacion,
-                direccion: editFormData.direccion || f.direccion,
-                telefono: editFormData.telefono || f.telefono,
-                vendedor: editFormData.vendedor || f.vendedor,
-                productos: nuevosProductos,
-                descuentoGlobal: nuevoDescuentoGlobal,
-                ivaAplicable: editFormData.ivaAplicable || f.ivaAplicable,
-                subtotal: nuevoSubtotal,
-                descuentoTotal: nuevoDescuentoTotal,
-                iva: nuevoIva,
-                vrFactura: nuevoTotal,
-                total: nuevoTotal,
-              }
-            : f
+          f.id === facturaToEdit.id ? { ...f, ...facturaActualizada } : f
         )
       )
+
+      if (selectedFacturaDescarga?.id === facturaToEdit.id) {
+        setSelectedFacturaDescarga(facturaActualizada as any)
+        if (facturaOpen) {
+          setFacturaPreviewUrl("")
+          setCargandoVistaPrevia(true)
+          handleDescargarFacturaPDF("preview", facturaActualizada as any, companyData)
+        }
+      }
 
       toast({
         title: "Factura actualizada",
@@ -471,6 +619,7 @@ export default function FacturacionPage() {
       setEditOpen(false)
       setFacturaToEdit(null)
       setEditFormData({})
+      refetch()
     } catch (error) {
       console.error("Error actualizando factura:", error)
       toast({ title: "Error", description: "No se pudo actualizar la factura", variant: "destructive" })
@@ -1018,7 +1167,8 @@ export default function FacturacionPage() {
           pdf.setTextColor(...GRAY)
           const legalParts: string[] = []
           if (facturaDesign.showFooterContact) {
-            if (companyConfig?.razonSocial) legalParts.push(companyConfig.razonSocial)
+            const companyName = companyConfig?.nombre || companyConfig?.razonSocial
+            if (companyName) legalParts.push(companyName)
             if (companyConfig?.nit) legalParts.push(`NIT: ${companyConfig.nit}`)
             if (companyConfig?.telefono) legalParts.push(`Tel: ${companyConfig.telefono}`)
           }
@@ -1082,7 +1232,7 @@ export default function FacturacionPage() {
       pdf.setFont("helvetica", "bold")
       pdf.setFontSize(14)
       pdf.setTextColor(...PRIMARY)
-      pdf.text(companyConfig?.razonSocial || "EMPRESA", companyX, y + 3)
+      pdf.text(companyConfig?.nombre || companyConfig?.razonSocial || "EMPRESA", companyX, y + 3)
 
       pdf.setFont("helvetica", "normal")
       pdf.setFontSize(7)
@@ -1126,66 +1276,133 @@ export default function FacturacionPage() {
 
       y += 1
 
-      const boxH = 36
       const boxW = (contentWidth / 2) - 2
       const metaBoxX = margin + boxW + 4
+      const headerH = 7
+      const boxPad = 3.5
 
-      const addField = (label: string, value: string, x: number, yPos: number): number => {
+      const addField = (label: string, value: string, x: number, yPos: number, maxLen = 32): number => {
         pdf.setFont("helvetica", "bold")
-        pdf.setFontSize(5.5)
-        pdf.setTextColor(...GRAY)
+        pdf.setFontSize(5.8)
+        pdf.setTextColor(...PRIMARY)
         pdf.text(label, x, yPos)
-        const displayValue = value || "—"
         pdf.setFont("helvetica", "normal")
-        pdf.setFontSize(7)
+        pdf.setFontSize(8)
         pdf.setTextColor(...DARK)
-        const maxLen = 38
+        const displayValue = value || "—"
         const truncated = displayValue.length > maxLen ? displayValue.slice(0, maxLen) + "…" : displayValue
-        pdf.text(truncated, x, yPos + 3.2)
-        return yPos + 5.5
+        pdf.text(truncated, x, yPos + 3.8)
+        return yPos + 7
       }
 
-      // Caja Cliente
-      pdf.setFillColor(248, 250, 252)
-      pdf.roundedRect(margin, y, boxW, boxH, 2, 2, "F")
-      pdf.setDrawColor(...LIGHT)
-      pdf.setLineWidth(0.3)
-      pdf.roundedRect(margin, y, boxW, boxH, 2, 2, "S")
-      pdf.setFillColor(...PRIMARY)
-      pdf.rect(margin, y, boxW, 4.5, "F")
-      pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(6)
-      pdf.setTextColor(...WHITE)
-      pdf.text("INFORMACIÓN DEL CLIENTE", margin + 2.5, y + 3.2)
+      // ── Calcular altura dinámica ──────────────────────────────
+      const clientFields = [
+        factura.nombreCliente,
+        factura.razonSocial,
+        factura.telefono,
+        factura.poblacion,
+        factura.direccion,
+      ].filter(Boolean)
 
-      let cY = y + 8
-      cY = addField("CLIENTE", factura.nombreCliente || "—", margin + 2.5, cY)
-      if (factura.razonSocial) cY = addField("RAZÓN SOCIAL", factura.razonSocial, margin + 2.5, cY)
-      if (factura.telefono) cY = addField("TELÉFONO", factura.telefono, margin + 2.5, cY)
-      if (factura.poblacion) cY = addField("POBLACIÓN", factura.poblacion, margin + 2.5, cY)
-      if (factura.direccion) cY = addField("DIRECCIÓN", factura.direccion, margin + 2.5, cY)
+      // Layout 2 columnas para el bloque cliente
+      const col1Fields: [string, string][] = [["CLIENTE", factura.nombreCliente || "—"]]
+      if (factura.telefono) col1Fields.push(["TELÉFONO", factura.telefono])
 
-      // Caja Datos Factura
-      pdf.setFillColor(248, 250, 252)
-      pdf.roundedRect(metaBoxX, y, boxW, boxH, 2, 2, "F")
-      pdf.setDrawColor(...LIGHT)
-      pdf.roundedRect(metaBoxX, y, boxW, boxH, 2, 2, "S")
-      pdf.setFillColor(...PRIMARY)
-      pdf.rect(metaBoxX, y, boxW, 4.5, "F")
-      pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(6)
-      pdf.setTextColor(...WHITE)
-      pdf.text("DATOS DE FACTURA", metaBoxX + 2.5, y + 3.2)
+      const col2Fields: [string, string][] = []
+      if (factura.razonSocial) col2Fields.push(["RAZÓN SOCIAL", factura.razonSocial])
+      if (factura.poblacion) col2Fields.push(["POBLACIÓN", factura.poblacion])
 
-      let mY = y + 8
+      // Dirección va en fila completa debajo de las columnas (evita truncado)
+      const fullWidthFields: [string, string][] = []
+      if (factura.direccion) fullWidthFields.push(["DIRECCIÓN", factura.direccion])
+
+      const metaFields: [string, string][] = []
       const fechaFormateada = factura.fecha
         ? new Date(factura.fecha).toLocaleDateString("es-CO", { day: "2-digit", month: "long", year: "numeric" })
         : "—"
-      mY = addField("FECHA", fechaFormateada, metaBoxX + 2.5, mY)
-      mY = addField("VENDEDOR", factura.vendedor || "—", metaBoxX + 2.5, mY)
-      if (factura.metodoPago) mY = addField("MÉTODO PAGO", factura.metodoPago, metaBoxX + 2.5, mY)
+      metaFields.push(["FECHA", fechaFormateada])
+      metaFields.push(["VENDEDOR", factura.vendedor || "—"])
+      if (factura.metodoPago) metaFields.push(["MÉTODO DE PAGO", factura.metodoPago])
+      if ((factura as any).condicionPago) metaFields.push(["CONDICIÓN DE PAGO", (factura as any).condicionPago])
 
-      y += boxH + 6
+      const maxClientRows = Math.max(col1Fields.length, col2Fields.length)
+      const boxH = headerH + boxPad + maxClientRows * 7 + fullWidthFields.length * 7 + 4
+      const metaMaxRows = Math.ceil(metaFields.length / 2)
+      const metaBoxH = headerH + boxPad + metaMaxRows * 7 + 4
+      const finalBoxH = Math.max(boxH, metaBoxH)
+
+      // ── Caja CLIENTE ─────────────────────────────────────────
+      pdf.setFillColor(248, 250, 252)
+      pdf.roundedRect(margin, y, boxW, finalBoxH, 3, 3, "F")
+      pdf.setDrawColor(...LIGHT)
+      pdf.setLineWidth(0.4)
+      pdf.roundedRect(margin, y, boxW, finalBoxH, 3, 3, "S")
+
+      // Header con esquinas superiores redondeadas (fill rect encima para aplanar abajo)
+      pdf.setFillColor(...PRIMARY)
+      pdf.roundedRect(margin, y, boxW, headerH, 3, 3, "F")
+      pdf.rect(margin, y + headerH / 2, boxW, headerH / 2, "F")
+
+      pdf.setFont("helvetica", "bold")
+      pdf.setFontSize(7.5)
+      pdf.setTextColor(...WHITE)
+      pdf.text("INFORMACIÓN DEL CLIENTE", margin + boxPad, y + 4.8)
+
+      // Columna 1
+      const col1X = margin + boxPad
+      let c1Y = y + headerH + boxPad + 3
+      for (const [label, value] of col1Fields) {
+        c1Y = addField(label, value, col1X, c1Y, 22)
+      }
+
+      // Columna 2
+      if (col2Fields.length > 0) {
+        const col2X = margin + boxW / 2 + 1
+        let c2Y = y + headerH + boxPad + 3
+        for (const [label, value] of col2Fields) {
+          c2Y = addField(label, value, col2X, c2Y, 22)
+        }
+      }
+
+      // Dirección: fila completa bajo las columnas (usa todo el ancho de la caja)
+      if (fullWidthFields.length > 0) {
+        let fwY = y + headerH + boxPad + 3 + maxClientRows * 7
+        for (const [label, value] of fullWidthFields) {
+          fwY = addField(label, value, col1X, fwY, 50)
+        }
+      }
+
+      // ── Caja DATOS FACTURA ───────────────────────────────────
+      pdf.setFillColor(248, 250, 252)
+      pdf.roundedRect(metaBoxX, y, boxW, finalBoxH, 3, 3, "F")
+      pdf.setDrawColor(...LIGHT)
+      pdf.roundedRect(metaBoxX, y, boxW, finalBoxH, 3, 3, "S")
+
+      pdf.setFillColor(...PRIMARY)
+      pdf.roundedRect(metaBoxX, y, boxW, headerH, 3, 3, "F")
+      pdf.rect(metaBoxX, y + headerH / 2, boxW, headerH / 2, "F")
+
+      pdf.setFont("helvetica", "bold")
+      pdf.setFontSize(7.5)
+      pdf.setTextColor(...WHITE)
+      pdf.text("DATOS DE FACTURA", metaBoxX + boxPad, y + 4.8)
+
+      // Dividir en 2 columnas si hay 4+ campos
+      const mCol1 = metaFields.slice(0, 2)
+      const mCol2 = metaFields.slice(2)
+      const m1X = metaBoxX + boxPad
+      const m2X = metaBoxX + boxW / 2 + 1
+      let mY = y + headerH + boxPad + 3
+      let m2Y = y + headerH + boxPad + 3
+
+      for (const [label, value] of mCol1) {
+        mY = addField(label, value, m1X, mY, 22)
+      }
+      for (const [label, value] of mCol2) {
+        m2Y = addField(label, value, m2X, m2Y, 22)
+      }
+
+      y += finalBoxH + 6
 
       // ═══════════════════════════════════════════════════════
       // TABLA DE PRODUCTOS (multi-página, 28 filas por página)
@@ -1205,6 +1422,12 @@ export default function FacturacionPage() {
       const rowH = 8
       const maxRowsPerPage = 28
 
+      // Pre-calcular bruto total para distribuir descuento global proporcionalmente
+      const totalBrutoProductos = productos.reduce((s: number, p: any) => {
+        return s + (p.cantidad || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0)
+      }, 0)
+      const descuentoGlobalTotal = factura.descuentoGlobal || 0
+
       // Cabecera página 1
       y = drawTableHeader(y)
 
@@ -1222,12 +1445,25 @@ export default function FacturacionPage() {
         const codigo = p.codigo || "—"
         const cantidad = p.cantidad || 0
         const precio = p.precioUnitario || p.precio || p.vrVenta || 0
-        const descPct = p.descuentoPorcentaje || 0
         const bruto = cantidad * precio
-        const descuentoValor = bruto * (descPct / 100)
+
+        // Descuento por ítem: explícito o inferido de (bruto - total guardado)
+        const storedTotal = p.total || p.subtotal || 0
+        const descItemInferido = storedTotal > 0 && storedTotal < bruto ? bruto - storedTotal : 0
+        const descItemExplicito = p.descuentoBruto != null && p.descuentoBruto > 0
+          ? p.descuentoBruto
+          : (p.descuentoPorcentaje || 0) > 0
+            ? bruto * ((p.descuentoPorcentaje || 0) / 100)
+            : descItemInferido
+
+        // Descuento global distribuido proporcionalmente
+        const proporcion = totalBrutoProductos > 0 ? bruto / totalBrutoProductos : 0
+        const descGlobalItem = descuentoGlobalTotal * proporcion
+
+        const descuentoValor = descItemExplicito + descGlobalItem
+        const descPct = bruto > 0 ? (descuentoValor / bruto) * 100 : 0
         const totalLinea = bruto - descuentoValor
-        const codigoVisible = codigo === "â€”" ? (p.referencia || p.sku || codigo) : codigo
-        const codigoVisibleFinal = p.codigo || p.referencia || p.sku || codigoVisible
+        const codigoVisibleFinal = p.codigo || p.referencia || p.sku || codigo
 
         // Fondo alterno
         if (idx % 2 === 1) {
@@ -1255,14 +1491,14 @@ export default function FacturacionPage() {
         pdf.text(String(cantidad), COLS.cantidad.x + COLS.cantidad.w / 2, y + 5.4, { align: "center" })
         pdf.text(formatCurrency(precio), COLS.precio.x + COLS.precio.w - 1, y + 5.4, { align: "right" })
 
-        // Descuento % - mostrar 0 si no hay
-        pdf.setTextColor(...ACCENT)
+        // Descuento %
+        pdf.setTextColor(descuentoValor > 0 ? ACCENT[0] : GRAY[0], descuentoValor > 0 ? ACCENT[1] : GRAY[1], descuentoValor > 0 ? ACCENT[2] : GRAY[2])
         pdf.setFont("helvetica", "bold")
-        pdf.text(descPct > 0 ? `${descPct.toFixed(0)}%` : "0", COLS.descuentoPct.x + COLS.descuentoPct.w / 2, y + 5.4, { align: "center" })
+        pdf.text(descuentoValor > 0 ? `${descPct.toFixed(1)}%` : "—", COLS.descuentoPct.x + COLS.descuentoPct.w / 2, y + 5.4, { align: "center" })
 
-        // Descuento valor - mostrar 0 si no hay descuento
-        pdf.setTextColor(...ACCENT)
-        pdf.text(descPct > 0 ? formatCurrency(descuentoValor) : formatCurrency(0), COLS.descuentoVal.x + COLS.descuentoVal.w - 1, y + 5.4, { align: "right" })
+        // Descuento valor
+        pdf.setTextColor(descuentoValor > 0 ? ACCENT[0] : GRAY[0], descuentoValor > 0 ? ACCENT[1] : GRAY[1], descuentoValor > 0 ? ACCENT[2] : GRAY[2])
+        pdf.text(descuentoValor > 0 ? formatCurrency(descuentoValor) : "—", COLS.descuentoVal.x + COLS.descuentoVal.w - 1, y + 5.4, { align: "right" })
 
         // Total línea
         pdf.setTextColor(...DARK)
@@ -1314,14 +1550,22 @@ export default function FacturacionPage() {
         y += lineH
       }
 
-      // Subtotal bruto
-      const subtotalBruto = (factura.subtotal || 0) + (factura.descuentoTotal || 0)
+      // Subtotal bruto: calcular directo de productos (evita inconsistencia de datos guardados)
+      const grossFromProducts = productos.reduce((s: number, p: any) => {
+        return s + (p.cantidad || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0)
+      }, 0)
+      const subtotalBruto = grossFromProducts > 0
+        ? grossFromProducts
+        : (factura.subtotal || 0) + (factura.descuentoTotal || 0)
       if (subtotalBruto > 0) {
         drawTotalRow("SUBTOTAL:", subtotalBruto)
       }
 
-      // Descuento (siempre mostrar, 0 si no hay)
-      drawTotalRow("DESCUENTO:", factura.descuentoTotal || 0, false, GRAY)
+      // Descuento total (incluye global + por producto)
+      const descuentoTotal = factura.descuentoTotal || (factura.descuentoGlobal || 0)
+      if (descuentoTotal > 0) {
+        drawTotalRow("DESCUENTO:", descuentoTotal, false, GRAY, true)
+      }
 
       // IVA
       if (factura.ivaAplicable && (factura.iva || 0) > 0) {
@@ -1438,7 +1682,7 @@ export default function FacturacionPage() {
         const nextPreviewUrl = URL.createObjectURL(pdfBlob)
         setFacturaPreviewUrl(nextPreviewUrl)
       } else {
-        pdf.save(`Factura_${factura.noFactura}.pdf`)
+        pdf.save(`${factura.noFactura}.pdf`)
       }
 
       if (mode !== "download") return
@@ -1463,6 +1707,77 @@ export default function FacturacionPage() {
     }
   }
 
+  // ── Datos pre-computados para el dialog de detalle ──────────────────────────
+  // ── Edit dialog computed values ────────────────────────────────────────
+  const editProds = (editFormData.productos as any[]) || []
+  const editSubtotalBruto = editProds.reduce((s: number, p: any) => {
+    const qty = p.cantidad || 0
+    const price = p.precioUnitario || p.precio || p.vrVenta || 0
+    return s + qty * price
+  }, 0)
+  const editDescuentoItems = editProds.reduce((s: number, p: any) => {
+    const qty = p.cantidad || 0
+    const price = p.precioUnitario || p.precio || p.vrVenta || 0
+    const bruto = qty * price
+    const pct = p.descuentoPorcentaje || 0
+    const desc = p.descuentoBruto != null ? p.descuentoBruto : bruto * (pct / 100)
+    return s + desc
+  }, 0)
+  const editDescuentoGlobalVal = editFormData.descuentoGlobal || 0
+  const editDescuentoTotal = editDescuentoItems + editDescuentoGlobalVal
+  const editIva = (editFormData.ivaAplicable ? (editSubtotalBruto - editDescuentoTotal) * 0.19 : 0)
+  const editTotal = editSubtotalBruto - editDescuentoTotal + editIva
+
+  const editProductosFiltrados = editProductSearch
+    ? productosInventario.filter((p: any) => {
+        const s = editProductSearch.toLowerCase()
+        return (p.nombre || "").toLowerCase().includes(s) || (p.codigo || "").toLowerCase().includes(s)
+      })
+    : productosInventario
+
+  const editClientesFiltrados = editClienteSearch
+    ? clientesLista.filter((c: any) => {
+        const s = editClienteSearch.toLowerCase()
+        return (c.nombre || "").toLowerCase().includes(s) || (c.negocio || "").toLowerCase().includes(s)
+      })
+    : clientesLista
+
+  const detailProds = (selectedFactura?.productos as any[]) || []
+  const detailTotalBruto = detailProds.reduce(
+    (s: number, p: any) => s + (p.cantidad || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0), 0
+  )
+  const detailDescGlobal = selectedFactura?.descuentoGlobal || 0
+  const detailSubtotal = detailTotalBruto || selectedFactura?.subtotal || 0
+
+  const detailRows = detailProds.map((producto: any, idx: number) => {
+    const cantidad = producto.cantidad || 0
+    const precio = producto.precioUnitario || producto.precio || producto.vrVenta || 0
+    const bruto = cantidad * precio
+    const storedItemTotal = producto.total || producto.subtotal || 0
+    const diffBruto = bruto - storedItemTotal
+    const descItemInferido = storedItemTotal && diffBruto > 0 ? diffBruto : 0
+    const descBruto = producto.descuentoBruto || 0
+    const descPorcentaje = producto.descuentoPorcentaje || 0
+    const descItemExplicito = descBruto
+      ? descBruto
+      : descPorcentaje
+        ? bruto * (descPorcentaje / 100)
+        : descItemInferido
+    const proporcion = detailTotalBruto ? bruto / detailTotalBruto : 0
+    const descuentoValor = descItemExplicito + detailDescGlobal * proporcion
+    const descPct = bruto ? (descuentoValor / bruto) * 100 : 0
+    const totalLinea = bruto - descuentoValor
+    const hasDiscount = descuentoValor > 0
+    return {
+      idx,
+      productName: producto.nombre || producto.descripcion || `Producto ${idx + 1}`,
+      codigoVisibleFinal: producto.codigo || producto.referencia || producto.sku || "-",
+      cantidad, precio, totalLinea,
+      descPctStr: hasDiscount ? `${descPct.toFixed(1)}%` : "-",
+      descValStr: hasDiscount ? `-${formatCurrency(descuentoValor)}` : "-",
+    }
+  })
+
   return (
     <ProtectedRoute>
       <div className="space-y-8">
@@ -1476,81 +1791,149 @@ export default function FacturacionPage() {
         </div>
 
         {/* ── Tarjetas resumen ── */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          <Card className="border-0 shadow-lg bg-linear-to-br from-blue-600 to-blue-700 text-white hover:shadow-xl transition-shadow">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-semibold text-blue-100 flex items-center gap-2">
-                <DollarSign className="h-5 w-5 text-blue-200" />
-                Total Facturado
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-white">{formatCurrency(totalFacturado)}</div>
-              <p className="text-blue-100 text-xs mt-2">{facturasActivas.length} facturas activas</p>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-lg bg-linear-to-br from-emerald-600 to-emerald-700 text-white hover:shadow-xl transition-shadow">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-semibold text-emerald-100 flex items-center gap-2">
-                <Package className="h-5 w-5 text-emerald-200" />
-                Afectan Inventario
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-white">{facturasConAfecto}</div>
-              <p className="text-emerald-100 text-xs mt-2">
-                {formatCurrency(
-                  facturasActivas.filter((f) => !f.noAfectaInventario).reduce((s, f) => s + (f.vrFactura || 0), 0)
-                )}
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-lg bg-linear-to-br from-orange-600 to-orange-700 text-white hover:shadow-xl transition-shadow">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-semibold text-orange-100 flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-orange-200" />
-                Fuera de Inventario
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-white">
-                {facturasActivas.filter((f) => f.noAfectaInventario).length}
-              </div>
-              <p className="text-orange-100 text-xs mt-2">
-                {formatCurrency(
-                  facturasActivas.filter((f) => f.noAfectaInventario).reduce((s, f) => s + (f.vrFactura || 0), 0)
-                )}
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="border-0 shadow-lg bg-linear-to-br from-red-600 to-red-700 text-white hover:shadow-xl transition-shadow">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-sm font-semibold text-red-100 flex items-center gap-2">
-                <Ban className="h-5 w-5 text-red-200" />
-                Anuladas
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-3xl font-bold text-white">{facturasAnuladas.length}</div>
-              <p className="text-red-100 text-xs mt-2">
-                {formatCurrency(facturasAnuladas.reduce((s, f) => s + (f.vrFactura || 0), 0))}
-              </p>
-            </CardContent>
-          </Card>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow flex items-center gap-3">
+            <DollarSign className="h-8 w-8 text-blue-200 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs text-blue-100 font-medium">Total Facturado</p>
+              <p className="text-lg font-bold truncate">{formatCurrency(totalFacturado)}</p>
+              <p className="text-xs text-blue-200">{facturasActivas.length} activas</p>
+            </div>
+          </div>
+          <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-emerald-600 to-emerald-700 text-white shadow flex items-center gap-3">
+            <Package className="h-8 w-8 text-emerald-200 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs text-emerald-100 font-medium">Afectan Inventario</p>
+              <p className="text-lg font-bold">{facturasConAfecto}</p>
+              <p className="text-xs text-emerald-200 truncate">{formatCurrency(facturasActivas.filter((f) => !f.noAfectaInventario).reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+            </div>
+          </div>
+          <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-orange-600 to-orange-700 text-white shadow flex items-center gap-3">
+            <TrendingUp className="h-8 w-8 text-orange-200 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs text-orange-100 font-medium">Fuera de Inventario</p>
+              <p className="text-lg font-bold">{facturasActivas.filter((f) => f.noAfectaInventario).length}</p>
+              <p className="text-xs text-orange-200 truncate">{formatCurrency(facturasActivas.filter((f) => f.noAfectaInventario).reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+            </div>
+          </div>
+          <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-red-600 to-red-700 text-white shadow flex items-center gap-3">
+            <Ban className="h-8 w-8 text-red-200 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs text-red-100 font-medium">Anuladas</p>
+              <p className="text-lg font-bold">{facturasAnuladas.length}</p>
+              <p className="text-xs text-red-200 truncate">{formatCurrency(facturasAnuladas.reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+            </div>
+          </div>
         </div>
 
-        {/* ── Búsqueda ── */}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-          <Input
-            placeholder="Buscar por cliente, empresa, factura, vendedor o población..."
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            className="pl-10 py-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-white placeholder:text-slate-400 rounded-lg shadow-sm"
-          />
+        {/* ── Búsqueda + Filtros ── */}
+        <div className="flex flex-col gap-2">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <Input
+              placeholder="Buscar por cliente, empresa, factura, vendedor o población..."
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              className="pl-10 py-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-white placeholder:text-slate-400 rounded-lg shadow-sm"
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2 items-center">
+            {/* Vendedor */}
+            <Select value={filterVendedor} onValueChange={setFilterVendedor}>
+              <SelectTrigger className="w-44 h-8 text-xs bg-white dark:bg-slate-900">
+                <SelectValue placeholder="Vendedor" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos los vendedores</SelectItem>
+                {vendedoresUnicos.map((v) => (
+                  <SelectItem key={v} value={v}>{v}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Estado */}
+            <Select value={filterEstado} onValueChange={setFilterEstado}>
+              <SelectTrigger className="w-36 h-8 text-xs bg-white dark:bg-slate-900">
+                <SelectValue placeholder="Estado" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos los estados</SelectItem>
+                <SelectItem value="activas">Activas</SelectItem>
+                <SelectItem value="afecta">Afecta inventario</SelectItem>
+                <SelectItem value="fuera">Fuera de inventario</SelectItem>
+                <SelectItem value="anuladas">Anuladas</SelectItem>
+              </SelectContent>
+            </Select>
+
+            {/* Método pago */}
+            <Select value={filterMetodoPago} onValueChange={setFilterMetodoPago}>
+              <SelectTrigger className="w-36 h-8 text-xs bg-white dark:bg-slate-900">
+                <SelectValue placeholder="Método pago" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todos los métodos</SelectItem>
+                {metodosPagoUnicos.map((m) => (
+                  <SelectItem key={m} value={m}>{m}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Condición */}
+            <Select value={filterCondicion} onValueChange={setFilterCondicion}>
+              <SelectTrigger className="w-36 h-8 text-xs bg-white dark:bg-slate-900">
+                <SelectValue placeholder="Condición" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="todos">Todas las condiciones</SelectItem>
+                {condicionesUnicas.map((c) => (
+                  <SelectItem key={c} value={c}>{c}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            {/* Fecha desde */}
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-slate-500 whitespace-nowrap">Desde</span>
+              <Input
+                type="date"
+                value={filterDesde}
+                onChange={(e) => setFilterDesde(e.target.value)}
+                className="h-8 text-xs w-36 bg-white dark:bg-slate-900"
+              />
+            </div>
+
+            {/* Fecha hasta */}
+            <div className="flex items-center gap-1">
+              <span className="text-xs text-slate-500 whitespace-nowrap">Hasta</span>
+              <Input
+                type="date"
+                value={filterHasta}
+                onChange={(e) => setFilterHasta(e.target.value)}
+                className="h-8 text-xs w-36 bg-white dark:bg-slate-900"
+              />
+            </div>
+
+            {/* Limpiar filtros */}
+            {(filterVendedor !== "todos" || filterEstado !== "todos" || filterMetodoPago !== "todos" || filterCondicion !== "todos" || filterDesde || filterHasta) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 text-xs text-slate-500 hover:text-slate-700 gap-1"
+                onClick={() => {
+                  setFilterVendedor("todos")
+                  setFilterEstado("todos")
+                  setFilterMetodoPago("todos")
+                  setFilterCondicion("todos")
+                  setFilterDesde("")
+                  setFilterHasta("")
+                }}
+              >
+                <X className="h-3 w-3" />
+                Limpiar
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* ── Tabla ── */}
@@ -1586,6 +1969,7 @@ export default function FacturacionPage() {
                       <TableHead className="font-bold text-slate-900 dark:text-white px-6 hidden xl:table-cell">Población</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white px-6 hidden md:table-cell">Vendedor</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white px-6">Fecha</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white px-6 hidden xl:table-cell">Método Pago</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-right px-6">Total</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6">Estado</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6 hidden lg:table-cell">Devolucion</TableHead>
@@ -1646,6 +2030,13 @@ export default function FacturacionPage() {
                           {factura.fecha ? new Date(factura.fecha).toLocaleDateString("es-CO") : "—"}
                         </TableCell>
 
+                        <TableCell className="px-6 py-4 hidden xl:table-cell">
+                          <span className="flex items-center gap-1 text-sm text-slate-700 dark:text-slate-300">
+                            <CreditCard className="h-3.5 w-3.5 text-slate-400" />
+                            {factura.metodoPago || "—"}
+                          </span>
+                        </TableCell>
+
                         <TableCell className="text-right px-6 py-4">
                           {factura.devolucionEstado === "Aprobada" ? (
                             <div className="text-right">
@@ -1701,26 +2092,26 @@ export default function FacturacionPage() {
                           )}
                         </TableCell>
 
-                        <TableCell className="text-center px-6 py-4">
-                          <div className="flex items-center justify-center gap-2">
+                        <TableCell className="text-center px-2 py-2">
+                          <div className="flex items-center justify-center gap-0.5">
                             <Button
                               variant="ghost"
                               size="sm"
                               onClick={() => handleOpenDetail(factura)}
-                              className="h-8 w-8 p-0 text-green-600 hover:bg-green-50 dark:hover:bg-green-950"
+                              className="h-7 w-7 p-0 text-green-600 hover:bg-green-50 dark:hover:bg-green-950"
                               title="Ver detalle de la factura"
                             >
-                              <FileText className="h-4 w-4" />
+                              <FileText className="h-3.5 w-3.5" />
                             </Button>
 
                             <Button
                               variant="ghost"
                               size="sm"
                               onClick={() => handleOpenFactura(factura)}
-                              className="h-8 w-8 p-0 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950"
+                              className="h-7 w-7 p-0 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950"
                               title="Vista previa de factura"
                             >
-                              <Eye className="h-4 w-4" />
+                              <Eye className="h-3.5 w-3.5" />
                             </Button>
 
                             {!factura.anulada && factura.devolucionEstado !== "Aprobada" && (
@@ -1728,10 +2119,10 @@ export default function FacturacionPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenEdit(factura)}
-                                className="h-8 w-8 p-0 text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950"
+                                className="h-7 w-7 p-0 text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950"
                                 title="Editar factura"
                               >
-                                <Pencil className="h-4 w-4" />
+                                <Pencil className="h-3.5 w-3.5" />
                               </Button>
                             )}
 
@@ -1740,10 +2131,10 @@ export default function FacturacionPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenDevolucion(factura)}
-                                className="h-8 w-8 p-0 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950"
+                                className="h-7 w-7 p-0 text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950"
                                 title="Crear devolucion"
                               >
-                                <ArrowLeftRight className="h-4 w-4" />
+                                <ArrowLeftRight className="h-3.5 w-3.5" />
                               </Button>
                             )}
 
@@ -1752,10 +2143,10 @@ export default function FacturacionPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenNotaCredito(factura)}
-                                className="h-8 w-8 p-0 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
+                                className="h-7 w-7 p-0 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950"
                                 title="Descargar Nota de Credito"
                               >
-                                <CreditCard className="h-4 w-4" />
+                                <CreditCard className="h-3.5 w-3.5" />
                               </Button>
                             )}
 
@@ -1764,10 +2155,10 @@ export default function FacturacionPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenAsignarDistribuidor(factura)}
-                                className="h-8 w-8 p-0 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950"
+                                className="h-7 w-7 p-0 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950"
                                 title="Asignar distribuidor / crear entrega"
                               >
-                                <Truck className="h-4 w-4" />
+                                <Truck className="h-3.5 w-3.5" />
                               </Button>
                             )}
 
@@ -1776,10 +2167,10 @@ export default function FacturacionPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenAnulacion(factura)}
-                                className="h-8 w-8 p-0 text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
+                                className="h-7 w-7 p-0 text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
                                 title="Anular factura"
                               >
-                                <Ban className="h-4 w-4" />
+                                <Ban className="h-3.5 w-3.5" />
                               </Button>
                             )}
                           </div>
@@ -1892,32 +2283,19 @@ export default function FacturacionPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {selectedFactura.productos && selectedFactura.productos.length > 0 ? (
-                          selectedFactura.productos.map((producto: any, idx) => {
-                            const productName = producto.nombre || producto.descripcion || `Producto ${idx + 1}`
-                            const codigo = producto.codigo || "—"
-                            const cantidad = producto.cantidad || 0
-                            const precio = producto.precioUnitario || producto.precio || producto.vrVenta || 0
-                            const descPct = producto.descuentoPorcentaje || 0
-                            const bruto = cantidad * precio
-                            const descuentoValor = bruto * (descPct / 100)
-                            const totalLinea = bruto - descuentoValor
-                            const codigoVisibleFinal = producto.codigo || producto.referencia || producto.sku || codigo
-                            const codigoVisible = codigo === "â€”" ? (producto.referencia || producto.sku || codigo) : codigo
-                            return (
-                              <TableRow key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                <TableCell className="py-3 px-4 text-sm text-center text-slate-600 dark:text-slate-400">{idx + 1}</TableCell>
-                                <TableCell className="py-3 px-4 text-sm font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">{codigoVisibleFinal}</TableCell>
-                                <TableCell className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-white max-w-[240px] truncate">{productName}</TableCell>
-                                <TableCell className="py-3 px-4 text-sm text-center text-slate-700 dark:text-slate-300">{cantidad}</TableCell>
-                                <TableCell className="py-3 px-4 text-sm text-right text-slate-700 dark:text-slate-300 whitespace-nowrap">{formatCurrency(precio)}</TableCell>
-                                <TableCell className="py-3 px-4 text-sm text-center text-orange-600 font-semibold">{descPct > 0 ? `${descPct}%` : "—"}</TableCell>
-                                <TableCell className="py-3 px-4 text-sm text-right text-red-600 font-semibold whitespace-nowrap">{descPct > 0 ? `-${formatCurrency(descuentoValor)}` : "—"}</TableCell>
-                                <TableCell className="py-3 px-4 text-sm text-right font-bold text-slate-900 dark:text-white whitespace-nowrap">{formatCurrency(totalLinea)}</TableCell>
-                              </TableRow>
-                            )
-                          })
-                        ) : (
+                        {detailRows.map((row) => (
+                          <TableRow key={row.idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                            <TableCell className="py-3 px-4 text-sm text-center text-slate-600 dark:text-slate-400">{row.idx + 1}</TableCell>
+                            <TableCell className="py-3 px-4 text-sm font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">{row.codigoVisibleFinal}</TableCell>
+                            <TableCell className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-white max-w-[240px] truncate">{row.productName}</TableCell>
+                            <TableCell className="py-3 px-4 text-sm text-center text-slate-700 dark:text-slate-300">{row.cantidad}</TableCell>
+                            <TableCell className="py-3 px-4 text-sm text-right text-slate-700 dark:text-slate-300 whitespace-nowrap">{formatCurrency(row.precio)}</TableCell>
+                            <TableCell className="py-3 px-4 text-sm text-center text-orange-600 font-semibold">{row.descPctStr}</TableCell>
+                            <TableCell className="py-3 px-4 text-sm text-right text-red-600 font-semibold whitespace-nowrap">{row.descValStr}</TableCell>
+                            <TableCell className="py-3 px-4 text-sm text-right font-bold text-slate-900 dark:text-white whitespace-nowrap">{formatCurrency(row.totalLinea)}</TableCell>
+                          </TableRow>
+                        ))}
+                        {detailRows.length === 0 && (
                           <TableRow>
                             <TableCell colSpan={8} className="py-4 text-center text-sm text-slate-500">Sin productos</TableCell>
                           </TableRow>
@@ -1930,41 +2308,48 @@ export default function FacturacionPage() {
                 <Separator />
 
                 {/* ── TOTALES ── */}
-                <div className="space-y-2">
-                  {/* Total Descuento */}
-                  {(selectedFactura.descuentoTotal || 0) > 0 && (
-                    <div className="flex justify-between p-3 rounded-lg bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800">
-                      <span className="font-semibold text-red-700 dark:text-red-400">Total Descuento:</span>
-                      <span className="font-bold text-red-700 dark:text-red-400 text-lg">
-                        -{formatCurrency(selectedFactura.descuentoTotal || 0)}
+                <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 shadow-sm">
+                  {detailSubtotal ? (
+                    <div className="flex justify-between items-center px-4 py-3 bg-slate-50 dark:bg-slate-800/60">
+                      <div className="flex items-center gap-2">
+                        <div className="w-1 h-4 rounded-full bg-slate-400 dark:bg-slate-500" />
+                        <span className="text-sm font-semibold text-slate-600 dark:text-slate-400 tracking-wide uppercase">Subtotal</span>
+                      </div>
+                      <span className="font-semibold text-slate-900 dark:text-white tabular-nums">{formatCurrency(detailSubtotal)}</span>
+                    </div>
+                  ) : null}
+
+                  {(selectedFactura.descuentoTotal || selectedFactura.descuentoGlobal) ? (
+                    <div className="flex justify-between items-center px-4 py-3 bg-red-50 dark:bg-red-950/30 border-t border-red-100 dark:border-red-900/40">
+                      <div className="flex items-center gap-2">
+                        <div className="w-1 h-4 rounded-full bg-red-400" />
+                        <span className="text-sm font-semibold text-red-600 dark:text-red-400 tracking-wide uppercase">Descuento</span>
+                      </div>
+                      <span className="font-bold text-red-600 dark:text-red-400 tabular-nums">
+                        -{formatCurrency(selectedFactura.descuentoTotal || selectedFactura.descuentoGlobal || 0)}
                       </span>
                     </div>
-                  )}
+                  ) : null}
 
-                  {/* Subtotal */}
-                  {(selectedFactura.subtotal || 0) > 0 && (
-                    <div className="flex justify-between p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">Subtotal:</span>
-                      <span className="font-semibold text-slate-900 dark:text-white text-lg">
-                        {formatCurrency(selectedFactura.subtotal || 0)}
-                      </span>
-                    </div>
-                  )}
-
-                  {/* IVA */}
-                  {selectedFactura.ivaAplicable && (selectedFactura.iva || 0) > 0 && (
-                    <div className="flex justify-between p-3 rounded-lg bg-purple-50 dark:bg-purple-950/20 border border-purple-200 dark:border-purple-800">
-                      <span className="font-semibold text-purple-700 dark:text-purple-400">IVA (19%):</span>
-                      <span className="font-semibold text-purple-700 dark:text-purple-400 text-lg">
+                  {(selectedFactura.ivaAplicable && selectedFactura.iva) ? (
+                    <div className="flex justify-between items-center px-4 py-3 bg-purple-50 dark:bg-purple-950/20 border-t border-purple-100 dark:border-purple-900/40">
+                      <div className="flex items-center gap-2">
+                        <div className="w-1 h-4 rounded-full bg-purple-400" />
+                        <span className="text-sm font-semibold text-purple-600 dark:text-purple-400 tracking-wide uppercase">IVA (19%)</span>
+                      </div>
+                      <span className="font-semibold text-purple-700 dark:text-purple-400 tabular-nums">
                         {formatCurrency(selectedFactura.iva || 0)}
                       </span>
                     </div>
-                  )}
+                  ) : null}
 
                   {/* Total Final */}
-                  <div className="flex justify-between p-4 rounded-lg bg-blue-50 dark:bg-blue-950/20 border-2 border-blue-300 dark:border-blue-700">
-                    <span className="font-bold text-blue-900 dark:text-blue-200 text-base">TOTAL FACTURA:</span>
-                    <span className="font-bold text-blue-900 dark:text-blue-200 text-xl">
+                  <div className="flex justify-between items-center px-4 py-4 bg-blue-600 dark:bg-blue-700">
+                    <div className="flex items-center gap-2">
+                      <div className="w-1 h-5 rounded-full bg-blue-300" />
+                      <span className="font-bold text-white text-sm tracking-widest uppercase">Total Factura</span>
+                    </div>
+                    <span className="font-extrabold text-white text-xl tabular-nums">
                       {formatCurrency(selectedFactura.vrFactura || selectedFactura.total || 0)}
                     </span>
                   </div>
@@ -2058,22 +2443,22 @@ export default function FacturacionPage() {
                   </DialogDescription>
                 </DialogHeader>
 
-                <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm bg-slate-100 dark:bg-slate-900">
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm bg-slate-100 dark:bg-slate-900" style={{ height: "78vh" }}>
                   {cargandoVistaPrevia ? (
-                    <div className="h-[75vh] flex items-center justify-center">
+                    <div className="h-full flex items-center justify-center">
                       <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300">
                         <Loader2 className="h-5 w-5 animate-spin" />
-                        <span className="text-sm font-medium">Generando vista previa del PDF...</span>
+                        <span className="text-sm font-medium">Generando vista previa...</span>
                       </div>
                     </div>
                   ) : facturaPreviewUrl ? (
-                    <iframe
-                      title={`Vista previa factura ${selectedFacturaDescarga.noFactura}`}
-                      src={facturaPreviewUrl}
-                      className="h-[75vh] w-full bg-white"
+                    <embed
+                      src={facturaPreviewUrl + "#toolbar=1&navpanes=0&scrollbar=1&zoom=page-fit"}
+                      type="application/pdf"
+                      className="h-full w-full"
                     />
                   ) : (
-                    <div className="h-[75vh] flex items-center justify-center px-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                    <div className="h-full flex items-center justify-center px-6 text-center text-sm text-slate-500 dark:text-slate-400">
                       No se pudo generar la vista previa del PDF.
                     </div>
                   )}
@@ -2155,6 +2540,21 @@ export default function FacturacionPage() {
 
                 <DialogFooter className="mt-2">
                   <Button variant="outline" onClick={() => setFacturaOpen(false)}>Cerrar</Button>
+                  {facturaPreviewUrl && (
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        const a = document.createElement("a")
+                        a.href = facturaPreviewUrl
+                        a.download = `${selectedFacturaDescarga?.noFactura || "factura"}.pdf`
+                        a.click()
+                      }}
+                      className="gap-2"
+                    >
+                      <Eye className="h-4 w-4" />
+                      Abrir en nueva pestaña
+                    </Button>
+                  )}
                   <Button
                     onClick={() => handleDescargarFacturaPDF("download")}
                     disabled={descargandoPdf}
@@ -2226,200 +2626,209 @@ export default function FacturacionPage() {
 
         {/* ── Dialog editar factura ── */}
         <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogContent className="w-[98vw] max-w-[1400px] sm:max-w-[1400px] max-h-[92vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-slate-900 dark:text-white">
                 <Pencil className="h-5 w-5 text-blue-600" />
-                Editar Factura
+                Editar Factura — {facturaToEdit?.noFactura}
               </DialogTitle>
-              <DialogDescription className="text-slate-500 dark:text-slate-400">
-                Editando factura Nº {facturaToEdit?.noFactura}
+              <DialogDescription className="text-slate-500 dark:text-slate-400 sr-only">
+                Editor de factura
               </DialogDescription>
             </DialogHeader>
 
             {facturaToEdit && (
-              <div className="space-y-6 mt-2">
-                <div className="space-y-4">
-                  <h4 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <div className="space-y-5 mt-1">
+
+                {/* ── SECCIÓN: Cliente + Vendedor ───────────────────── */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                  <div className="flex items-center gap-2 px-4 py-2.5 bg-blue-50 dark:bg-blue-950/30 border-b border-blue-100 dark:border-blue-900/40">
                     <Building2 className="h-4 w-4 text-blue-600" />
-                    Información del Cliente
-                  </h4>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                        Nombre Cliente <span className="text-red-500">*</span>
+                    <span className="text-sm font-semibold text-blue-800 dark:text-blue-300">Cliente y Vendedor</span>
+                  </div>
+                  <div className="p-4 grid grid-cols-2 gap-4">
+                    {/* Cliente combobox — ocupa fila completa */}
+                    <div className="space-y-1.5 col-span-2">
+                      <Label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
+                        Cliente <span className="text-red-500">*</span>
                       </Label>
-                      <Input
-                        value={editFormData.nombreCliente || ""}
-                        onChange={(e) => setEditFormData({ ...editFormData, nombreCliente: e.target.value })}
-                        placeholder="Nombre del cliente"
-                        className="border-slate-300 dark:border-slate-600"
-                      />
+                      <Popover open={editClienteOpen} onOpenChange={setEditClienteOpen}>
+                        <PopoverTrigger asChild>
+                          <Button
+                            variant="outline"
+                            role="combobox"
+                            className="w-full justify-between border-slate-200 dark:border-slate-700 font-normal h-9"
+                          >
+                            <span className="truncate text-sm">
+                              {editFormData.nombreCliente || "Seleccionar cliente..."}
+                            </span>
+                            <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-[520px] p-0" align="start">
+                          <Command>
+                            <CommandInput
+                              placeholder="Buscar por nombre o negocio..."
+                              value={editClienteSearch}
+                              onValueChange={setEditClienteSearch}
+                            />
+                            <CommandList className="max-h-60">
+                              <CommandEmpty>Sin resultados.</CommandEmpty>
+                              <CommandGroup>
+                                {editClientesFiltrados.slice(0, 60).map((c: any) => (
+                                  <CommandItem
+                                    key={c.id}
+                                    value={c.nombre}
+                                    onSelect={() => {
+                                      setEditFormData({
+                                        ...editFormData,
+                                        nombreCliente: c.nombre,
+                                        razonSocial: c.negocio || c.nombre,
+                                        poblacion: c.poblacion || "",
+                                        direccion: c.direccion || "",
+                                        telefono: c.telefono || "",
+                                      })
+                                      setEditClienteOpen(false)
+                                      setEditClienteSearch("")
+                                    }}
+                                    className="cursor-pointer"
+                                  >
+                                    <div className="flex flex-col py-0.5">
+                                      <span className="font-medium text-sm">{c.nombre}</span>
+                                      <span className="text-xs text-muted-foreground">
+                                        {c.negocio && c.negocio !== c.nombre ? `${c.negocio} · ` : ""}{c.poblacion}
+                                      </span>
+                                    </div>
+                                  </CommandItem>
+                                ))}
+                              </CommandGroup>
+                            </CommandList>
+                          </Command>
+                        </PopoverContent>
+                      </Popover>
                     </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Razón Social</Label>
-                      <Input
-                        value={editFormData.razonSocial || ""}
-                        onChange={(e) => setEditFormData({ ...editFormData, razonSocial: e.target.value })}
-                        placeholder="Razón social"
-                        className="border-slate-300 dark:border-slate-600"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Población</Label>
-                      <Input
-                        value={editFormData.poblacion || ""}
-                        onChange={(e) => setEditFormData({ ...editFormData, poblacion: e.target.value })}
-                        placeholder="Población"
-                        className="border-slate-300 dark:border-slate-600"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Dirección</Label>
-                      <Input
-                        value={editFormData.direccion || ""}
-                        onChange={(e) => setEditFormData({ ...editFormData, direccion: e.target.value })}
-                        placeholder="Dirección"
-                        className="border-slate-300 dark:border-slate-600"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Teléfono</Label>
-                      <Input
-                        value={editFormData.telefono || ""}
-                        onChange={(e) => setEditFormData({ ...editFormData, telefono: e.target.value })}
-                        placeholder="Teléfono"
-                        className="border-slate-300 dark:border-slate-600"
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Vendedor</Label>
-                      <Input
-                        value={editFormData.vendedor || ""}
-                        onChange={(e) => setEditFormData({ ...editFormData, vendedor: e.target.value })}
-                        placeholder="Vendedor"
-                        className="border-slate-300 dark:border-slate-600"
-                      />
-                    </div>
-                  </div>
-                </div>
 
-                <Separator />
-
-                <div className="space-y-4">
-                  <h4 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                    <ShoppingCart className="h-4 w-4 text-emerald-600" />
-                    Productos
-                  </h4>
-                  <div className="space-y-3">
-                    {(editFormData.productos || []).map((producto: any, idx) => (
-                      <div key={idx} className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-3">
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-2">
-                            <Label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Producto</Label>
-                            <Input
-                              value={producto.nombre || producto.descripcion || ""}
-                              onChange={(e) => {
-                                const up = [...(editFormData.productos || [])]
-                                up[idx] = { ...up[idx], nombre: e.target.value, descripcion: e.target.value }
-                                setEditFormData({ ...editFormData, productos: up })
-                              }}
-                              className="border-slate-300 dark:border-slate-600"
-                            />
+                    {/* Info del cliente — solo lectura */}
+                    {editFormData.nombreCliente && (
+                      <div className="col-span-2 grid grid-cols-3 gap-2">
+                        {[
+                          { label: "Razón Social", value: editFormData.razonSocial },
+                          { label: "Población", value: editFormData.poblacion },
+                          { label: "Dirección", value: editFormData.direccion },
+                          { label: "Teléfono", value: editFormData.telefono },
+                        ].filter(f => f.value).map(f => (
+                          <div key={f.label} className="rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 px-3 py-2">
+                            <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-wide mb-0.5">{f.label}</p>
+                            <p className="text-sm font-medium text-slate-800 dark:text-white truncate">{f.value}</p>
                           </div>
-                          <div className="space-y-2">
-                            <Label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Código</Label>
-                            <Input
-                              value={producto.codigo || ""}
-                              onChange={(e) => {
-                                const up = [...(editFormData.productos || [])]
-                                up[idx] = { ...up[idx], codigo: e.target.value }
-                                setEditFormData({ ...editFormData, productos: up })
-                              }}
-                              className="border-slate-300 dark:border-slate-600"
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Cantidad</Label>
-                            <Input
-                              type="number"
-                              value={producto.cantidad || 0}
-                              onChange={(e) => {
-                                const up = [...(editFormData.productos || [])]
-                                up[idx] = { ...up[idx], cantidad: Number(e.target.value) }
-                                setEditFormData({ ...editFormData, productos: up })
-                              }}
-                              className="border-slate-300 dark:border-slate-600"
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Precio Unitario</Label>
-                            <Input
-                              type="number"
-                              value={producto.precioUnitario || producto.precio || producto.vrVenta || 0}
-                              onChange={(e) => {
-                                const up = [...(editFormData.productos || [])]
-                                up[idx] = { ...up[idx], precioUnitario: Number(e.target.value), precio: Number(e.target.value), vrVenta: Number(e.target.value) }
-                                setEditFormData({ ...editFormData, productos: up })
-                              }}
-                              className="border-slate-300 dark:border-slate-600"
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Descuento (%)</Label>
-                            <Input
-                              type="number"
-                              value={producto.descuentoPorcentaje || 0}
-                              onChange={(e) => {
-                                const up = [...(editFormData.productos || [])]
-                                up[idx] = { ...up[idx], descuentoPorcentaje: Number(e.target.value) }
-                                setEditFormData({ ...editFormData, productos: up })
-                              }}
-                              className="border-slate-300 dark:border-slate-600"
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label className="text-xs font-semibold text-slate-600 dark:text-slate-400">Subtotal</Label>
-                            <Input
-                              value={formatCurrency(
-                                producto.subtotal || producto.total ||
-                                ((producto.cantidad || 0) * (producto.precioUnitario || producto.precio || producto.vrVenta || 0))
-                              )}
-                              disabled
-                              className="border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-900"
-                            />
-                          </div>
-                        </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
+
+                    {/* Vendedor */}
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Vendedor</Label>
+                      <Select
+                        value={editFormData.vendedor || ""}
+                        onValueChange={(v) => setEditFormData({ ...editFormData, vendedor: v })}
+                      >
+                        <SelectTrigger className="border-slate-200 dark:border-slate-700 h-9 text-sm">
+                          <SelectValue placeholder="Seleccionar vendedor..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {vendedoresLista.map((v) => (
+                            <SelectItem key={v} value={v}>{v}</SelectItem>
+                          ))}
+                          {editFormData.vendedor && !vendedoresLista.includes(editFormData.vendedor || "") && (
+                            <SelectItem value={editFormData.vendedor}>{editFormData.vendedor}</SelectItem>
+                          )}
+                        </SelectContent>
+                      </Select>
+                    </div>
                   </div>
                 </div>
 
-                <Separator />
+                {/* ── SECCIÓN: Pago ─────────────────────────────────── */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                  <div className="flex items-center gap-2 px-4 py-2.5 bg-purple-50 dark:bg-purple-950/30 border-b border-purple-100 dark:border-purple-900/40">
+                    <CreditCard className="h-4 w-4 text-purple-600" />
+                    <span className="text-sm font-semibold text-purple-800 dark:text-purple-300">Pago y Condiciones</span>
+                  </div>
+                  <div className="p-4 grid grid-cols-5 gap-4">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Condición de Pago</Label>
+                      <Select
+                        value={(editFormData as any).condicionPago || ""}
+                        onValueChange={(v) => setEditFormData({ ...editFormData, condicionPago: v } as any)}
+                      >
+                        <SelectTrigger className="border-slate-200 dark:border-slate-700 h-9 text-sm">
+                          <SelectValue placeholder="Seleccionar..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {["Contado", "Credito"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Método de Pago</Label>
+                      <Select
+                        value={(editFormData as any).metodoPago || ""}
+                        onValueChange={(v) => setEditFormData({ ...editFormData, metodoPago: v } as any)}
+                      >
+                        <SelectTrigger className="border-slate-200 dark:border-slate-700 h-9 text-sm">
+                          <SelectValue placeholder="Seleccionar..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {["Efectivo","Tarjeta","Transferencia","Nequi","Daviplata","Mixto","Por cobrar","Otro"].map(v => (
+                            <SelectItem key={v} value={v}>{v}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
 
-                <div className="space-y-4">
-                  <h4 className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                    <DollarSign className="h-4 w-4 text-purple-600" />
-                    Configuración de Factura
-                  </h4>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold text-slate-700 dark:text-slate-300">Descuento Global</Label>
+                    {/* Descuento global — % y $ sincronizados */}
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Desc. Global (%)</Label>
                       <Input
                         type="number"
-                        value={editFormData.descuentoGlobal || 0}
-                        onChange={(e) => setEditFormData({ ...editFormData, descuentoGlobal: Number(e.target.value) })}
-                        className="border-slate-300 dark:border-slate-600"
+                        min={0}
+                        max={100}
+                        step={0.5}
+                        value={editDescGlobalPct}
+                        onChange={(e) => {
+                          const pct = Number(e.target.value)
+                          setEditDescGlobalPct(pct)
+                          setEditFormData({ ...editFormData, descuentoGlobal: Math.round(editSubtotalBruto * pct / 100) })
+                        }}
+                        className="border-slate-200 dark:border-slate-700 h-9 text-sm"
+                        placeholder="0"
                       />
                     </div>
-                    <div className="space-y-2">
-                      <Label className="text-sm font-semibold text-slate-700 dark:text-slate-300">IVA Aplicable</Label>
-                      <div className="flex items-center gap-2 mt-2">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Desc. Global ($)</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        value={editFormData.descuentoGlobal || 0}
+                        onChange={(e) => {
+                          const monto = Number(e.target.value)
+                          setEditFormData({ ...editFormData, descuentoGlobal: monto })
+                          setEditDescGlobalPct(editSubtotalBruto > 0 ? Math.round((monto / editSubtotalBruto) * 10000) / 100 : 0)
+                        }}
+                        className="border-slate-200 dark:border-slate-700 h-9 text-sm"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">IVA</Label>
+                      <div className="h-9 flex items-center gap-2 px-3 rounded-md border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        onClick={() => setEditFormData({ ...editFormData, ivaAplicable: !editFormData.ivaAplicable })}>
                         <input
                           type="checkbox"
                           checked={editFormData.ivaAplicable || false}
                           onChange={(e) => setEditFormData({ ...editFormData, ivaAplicable: e.target.checked })}
-                          className="h-4 w-4"
+                          className="h-4 w-4 accent-blue-600"
+                          onClick={(e) => e.stopPropagation()}
                         />
                         <span className="text-sm text-slate-700 dark:text-slate-300">
                           {editFormData.ivaAplicable ? "Con IVA (19%)" : "Sin IVA"}
@@ -2429,9 +2838,180 @@ export default function FacturacionPage() {
                   </div>
                 </div>
 
-                <Separator />
+                {/* ── SECCIÓN: Productos ────────────────────────────── */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                  <div className="flex items-center justify-between px-4 py-2.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
+                    <div className="flex items-center gap-2">
+                      <ShoppingCart className="h-4 w-4 text-emerald-600" />
+                      <span className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+                        Productos {editProds.length > 0 && <span className="font-normal text-emerald-600">({editProds.length})</span>}
+                      </span>
+                    </div>
+                    <Popover open={editPickerOpen} onOpenChange={setEditPickerOpen}>
+                      <PopoverTrigger asChild>
+                        <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 h-7 text-xs">
+                          <Plus className="h-3 w-3" />
+                          Agregar
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[420px] p-0" align="end">
+                        <Command>
+                          <CommandInput
+                            placeholder="Buscar por nombre o código..."
+                            value={editProductSearch}
+                            onValueChange={setEditProductSearch}
+                          />
+                          <CommandList className="max-h-64">
+                            <CommandEmpty>Sin resultados.</CommandEmpty>
+                            <CommandGroup>
+                              {editProductosFiltrados.slice(0, 50).map((p: any) => (
+                                <CommandItem
+                                  key={p.id}
+                                  value={p.nombre}
+                                  onSelect={() => handleEditAddProducto(p)}
+                                  className="cursor-pointer"
+                                >
+                                  <div className="flex flex-col flex-1 py-0.5 gap-0.5">
+                                    <span className="font-medium text-sm">{p.codigo} — {p.nombre}</span>
+                                    <span className="text-xs text-muted-foreground">
+                                      Precio: {formatCurrency(p.precio_venta || p.precioVenta || p.precio || 0)} · Stock: {p.stock ?? "—"}
+                                    </span>
+                                  </div>
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
 
-                <DialogFooter>
+                  {editProds.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-10 text-slate-400">
+                      <Package className="h-8 w-8 mb-2 opacity-40" />
+                      <p className="text-sm">Sin productos. Usa "Agregar".</p>
+                    </div>
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow className="bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-50">
+                          <TableHead className="text-xs font-semibold pl-4">Cód.</TableHead>
+                          <TableHead className="text-xs font-semibold">Producto</TableHead>
+                          <TableHead className="text-xs font-semibold text-center w-20">Cant.</TableHead>
+                          <TableHead className="text-xs font-semibold text-right w-32">Precio Unit.</TableHead>
+                          <TableHead className="text-xs font-semibold text-center w-20">Desc. %</TableHead>
+                          <TableHead className="text-xs font-semibold text-right w-28">Desc. $</TableHead>
+                          <TableHead className="text-xs font-semibold text-right w-32">Subtotal</TableHead>
+                          <TableHead className="w-9" />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {editProds.map((p: any, idx: number) => {
+                          const qty = p.cantidad || 0
+                          const price = p.precioUnitario || p.precio || p.vrVenta || 0
+                          const pct = p.descuentoPorcentaje || 0
+                          const descValorCalc = qty * price * (pct / 100)
+                          const descValor = p.descuentoBruto != null ? p.descuentoBruto : descValorCalc
+                          const lineTotal = qty * price - descValor
+                          return (
+                            <TableRow key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
+                              <TableCell className="py-1.5 pl-4 text-xs text-slate-500 w-24">{p.codigo || "—"}</TableCell>
+                              <TableCell className="py-1.5">
+                                <Input
+                                  value={p.nombre || p.descripcion || ""}
+                                  onChange={(e) => handleEditUpdateProducto(idx, "nombre", e.target.value)}
+                                  className="h-7 text-xs border-slate-200 dark:border-slate-700"
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5 text-center">
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  value={qty}
+                                  onChange={(e) => handleEditUpdateProducto(idx, "cantidad", Number(e.target.value))}
+                                  className="h-7 text-xs text-center border-slate-200 dark:border-slate-700 w-16 mx-auto"
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  value={price}
+                                  onChange={(e) => handleEditUpdateProducto(idx, "precioUnitario", Number(e.target.value))}
+                                  className="h-7 text-xs text-right border-slate-200 dark:border-slate-700"
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5 text-center">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={pct}
+                                  onChange={(e) => handleEditUpdateProducto(idx, "descuentoPorcentaje", Number(e.target.value))}
+                                  className="h-7 text-xs text-center border-slate-200 dark:border-slate-700 w-16 mx-auto"
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5">
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  value={descValor}
+                                  onChange={(e) => handleEditUpdateProducto(idx, "descuentoBruto", Number(e.target.value))}
+                                  className="h-7 text-xs text-right border-slate-200 dark:border-slate-700 text-amber-600 font-semibold"
+                                />
+                              </TableCell>
+                              <TableCell className="py-1.5 text-right text-sm font-semibold text-slate-900 dark:text-white tabular-nums pr-3">
+                                {formatCurrency(lineTotal)}
+                              </TableCell>
+                              <TableCell className="py-1.5 pr-2">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => handleEditRemoveProducto(idx)}
+                                  className="h-7 w-7 p-0 text-red-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              </TableCell>
+                            </TableRow>
+                          )
+                        })}
+                      </TableBody>
+                    </Table>
+                  )}
+
+                  {/* Totales live */}
+                  {editProds.length > 0 && (
+                    <div className="border-t border-slate-200 dark:border-slate-700">
+                      <div className="flex justify-end">
+                        <div className="w-72">
+                          <div className="flex justify-between items-center px-4 py-2 bg-slate-50 dark:bg-slate-800/60">
+                            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Subtotal</span>
+                            <span className="text-sm font-semibold tabular-nums">{formatCurrency(editSubtotalBruto)}</span>
+                          </div>
+                          {editDescuentoTotal > 0 && (
+                            <div className="flex justify-between items-center px-4 py-2 bg-red-50 dark:bg-red-950/20">
+                              <span className="text-xs font-semibold text-red-500 uppercase tracking-wide">Descuento</span>
+                              <span className="text-sm font-semibold text-red-600 tabular-nums">-{formatCurrency(editDescuentoTotal)}</span>
+                            </div>
+                          )}
+                          {editFormData.ivaAplicable && editIva > 0 && (
+                            <div className="flex justify-between items-center px-4 py-2 bg-purple-50 dark:bg-purple-950/20">
+                              <span className="text-xs font-semibold text-purple-500 uppercase tracking-wide">IVA (19%)</span>
+                              <span className="text-sm font-semibold text-purple-600 tabular-nums">{formatCurrency(editIva)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between items-center px-4 py-3 bg-blue-600 dark:bg-blue-700">
+                            <span className="text-xs font-bold text-white uppercase tracking-widest">Total</span>
+                            <span className="text-base font-extrabold text-white tabular-nums">{formatCurrency(editTotal)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <DialogFooter className="pt-2">
                   <Button
                     variant="outline"
                     onClick={() => { setEditOpen(false); setFacturaToEdit(null); setEditFormData({}) }}

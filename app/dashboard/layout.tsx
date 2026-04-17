@@ -21,7 +21,7 @@ export default function DashboardLayout({
           className="min-h-screen transition-all duration-300 ease-in-out pb-[72px] lg:pb-0"
           style={{ marginLeft: isDesktop ? `${sidebarWidth}px` : 0 }}
         >
-          <div className="mx-auto p-3 sm:p-4 md:p-6 lg:p-8 max-w-[1600px]">
+          <div className="mx-auto p-3 sm:p-4 md:p-5 lg:p-6 max-w-480">
             {children}
           </div>
         </main>
