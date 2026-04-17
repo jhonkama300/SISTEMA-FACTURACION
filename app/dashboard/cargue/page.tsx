@@ -165,11 +165,16 @@ export default function CarguePage() {
           f.razonSocial.toLowerCase().includes(s)
         if (!matchSearch) return false
       }
-      if (filterDesde) {
-        if (new Date(f.fecha) < filterDesde) return false
-      }
-      if (filterHasta) {
-        if (new Date(f.fecha) > filterHasta) return false
+      if (filterDesde || filterHasta) {
+        const fechaStr = f.fecha?.slice(0, 10) ?? ""
+        if (filterDesde) {
+          const desdeStr = filterDesde.toLocaleDateString("en-CA")
+          if (fechaStr < desdeStr) return false
+        }
+        if (filterHasta) {
+          const hastaStr = filterHasta.toLocaleDateString("en-CA")
+          if (fechaStr > hastaStr) return false
+        }
       }
       return true
     })
