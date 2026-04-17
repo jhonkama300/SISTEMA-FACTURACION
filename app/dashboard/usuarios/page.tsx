@@ -137,7 +137,7 @@ export default function UsuariosPage() {
       toast({ title: "Error", description: "Error al cargar los usuarios", variant: "destructive" })
       return []
     }
-    return (data as any[]).map(u => ({
+    return ((data || []) as any[]).map(u => ({
       id: u.id,
       identificacion: u.identificacion || "",
       nombre: u.nombre || "",

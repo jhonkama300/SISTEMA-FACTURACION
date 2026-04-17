@@ -1594,17 +1594,6 @@ export default function FacturacionPage() {
 
       y += totalBoxH + 6
 
-      // Nota IVA
-      pdf.setFont("helvetica", "italic")
-      pdf.setFontSize(6)
-      pdf.setTextColor(...GRAY)
-      if (factura.ivaAplicable && (factura.iva || 0) > 0) {
-        pdf.text(`* Incluye IVA del 19% por valor de ${formatCurrency(factura.iva || 0)}`, margin, y)
-      } else {
-        pdf.text("* Factura sin IVA aplicable", margin, y)
-      }
-      y += 5
-
       // Nota anulada
       if (factura.anulada && factura.motivoAnulacion) {
         pdf.setFillColor(254, 242, 242)
@@ -2543,12 +2532,7 @@ export default function FacturacionPage() {
                   {facturaPreviewUrl && (
                     <Button
                       variant="outline"
-                      onClick={() => {
-                        const a = document.createElement("a")
-                        a.href = facturaPreviewUrl
-                        a.download = `${selectedFacturaDescarga?.noFactura || "factura"}.pdf`
-                        a.click()
-                      }}
+                      onClick={() => window.open(facturaPreviewUrl, "_blank")}
                       className="gap-2"
                     >
                       <Eye className="h-4 w-4" />

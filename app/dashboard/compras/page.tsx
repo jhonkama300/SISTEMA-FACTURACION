@@ -132,21 +132,21 @@ export default function ComprasPage() {
         insforge.database.from("compras").select().order("created_at", { ascending: false }),
       ])
 
-    const proveedores: Proveedor[] = (proveedoresData as any[]).map(d => ({
+    const proveedores: Proveedor[] = ((proveedoresData || []) as any[]).map(d => ({
       id: d.id,
       nombre: d.nombre || "",
       empresa: d.empresa || "",
       nit: d.nit || "",
     }))
 
-    const productos: Producto[] = (productosData as any[]).map(d => ({
+    const productos: Producto[] = ((productosData || []) as any[]).map(d => ({
       id: d.id,
       codigo: d.codigo || "",
       nombre: d.nombre || "",
       precioCompra: d.precio_compra || 0,
     }))
 
-    const compras: Compra[] = (comprasData as any[]).map(d => ({
+    const compras: Compra[] = ((comprasData || []) as any[]).map(d => ({
       id: d.id,
       numeroCompra: d.numero_compra || "",
       proveedorId: d.proveedor_id || "",
