@@ -55,8 +55,10 @@ import {
   ShoppingCart,
 } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Switch } from "@/components/ui/switch"
 import Image from "next/image"
 import { getInsforge, nowISO, deleteAllBucketFiles, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/insforge"
+import { defaultFacturaConfig, type FacturaConfig, normalizeFacturaConfig } from "@/lib/factura-config"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import * as XLSX from "xlsx"
@@ -83,6 +85,14 @@ interface InventoryConfig {
   stockMedio: number
 }
 
+type FacturaToggleKey =
+  | "showLogo"
+  | "showVendor"
+  | "showPaymentMethod"
+  | "showClientPhone"
+  | "showTerms"
+  | "showFooterContact"
+
 const initialData: CompanyData = {
   nombre: "",
   nit: "",
@@ -101,6 +111,19 @@ const initialData: CompanyData = {
 
 const BRANDING_BUCKET = "empresa-assets"
 
+const FACTURA_TOGGLE_OPTIONS: Array<{
+  key: FacturaToggleKey
+  label: string
+  description: string
+}> = [
+  { key: "showLogo", label: "Mostrar logo", description: "Incluye el logo en el encabezado del PDF." },
+  { key: "showVendor", label: "Mostrar vendedor", description: "Muestra el nombre del vendedor en datos de factura." },
+  { key: "showPaymentMethod", label: "Mostrar método de pago", description: "Incluye el método de pago en la factura." },
+  { key: "showClientPhone", label: "Mostrar teléfono del cliente", description: "Agrega el teléfono del cliente en su bloque." },
+  { key: "showTerms", label: "Mostrar términos", description: "Imprime el bloque final de términos y condiciones." },
+  { key: "showFooterContact", label: "Mostrar contacto en el pie", description: "Incluye email, NIT y teléfono en el pie." },
+]
+
 export default function ConfiguracionPage() {
   const { user } = useAuth()
   const { toast } = useToast()
@@ -108,8 +131,12 @@ export default function ConfiguracionPage() {
   const [originalData, setOriginalData] = useState<CompanyData>(initialData)
   const [inventoryConfig, setInventoryConfig] = useState<InventoryConfig>({ stockBajo: 10, stockMedio: 50 })
   const [originalInventoryConfig, setOriginalInventoryConfig] = useState<InventoryConfig>({ stockBajo: 10, stockMedio: 50 })
+  const [facturaConfig, setFacturaConfig] = useState<FacturaConfig>(defaultFacturaConfig)
+  const [originalFacturaConfig, setOriginalFacturaConfig] = useState<FacturaConfig>(defaultFacturaConfig)
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false)
   const [confirmResetOpen, setConfirmResetOpen] = useState(false)
+  const [globalConfirmSaveOpen, setGlobalConfirmSaveOpen] = useState(false)
+  const [globalConfirmResetOpen, setGlobalConfirmResetOpen] = useState(false)
   const [confirmRemoveLogoOpen, setConfirmRemoveLogoOpen] = useState(false)
   const [confirmRemoveLoginMediaOpen, setConfirmRemoveLoginMediaOpen] = useState(false)
   const [confirmImportOpen, setConfirmImportOpen] = useState(false)
@@ -196,9 +223,10 @@ export default function ConfiguracionPage() {
       }
       const stockBajo = Number(data.stock_bajo ?? data.stockBajo) || 10
       const stockMedio = Number(data.stock_medio ?? data.stockMedio) || 50
-      return { companyData, inventoryConfig: { stockBajo, stockMedio } }
+      const facturaConfig = normalizeFacturaConfig(data.factura_config)
+      return { companyData, inventoryConfig: { stockBajo, stockMedio }, facturaConfig }
     }
-    return { companyData: initialData, inventoryConfig: { stockBajo: 10, stockMedio: 50 } }
+    return { companyData: initialData, inventoryConfig: { stockBajo: 10, stockMedio: 50 }, facturaConfig: defaultFacturaConfig }
   }, [])
 
   // Realtime subscription
@@ -211,6 +239,8 @@ export default function ConfiguracionPage() {
       setOriginalData(realtimeData.companyData)
       setInventoryConfig(realtimeData.inventoryConfig)
       setOriginalInventoryConfig(realtimeData.inventoryConfig)
+      setFacturaConfig(realtimeData.facturaConfig || defaultFacturaConfig)
+      setOriginalFacturaConfig(realtimeData.facturaConfig || defaultFacturaConfig)
     }
   }, [realtimeData])
 
@@ -230,6 +260,12 @@ export default function ConfiguracionPage() {
 
   const handleInputChange = useCallback((field: keyof CompanyData, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }))
+    setSuccessMessage(null)
+    setErrorMessage(null)
+  }, [])
+
+  const handleFacturaConfigChange = useCallback(<K extends keyof FacturaConfig>(field: K, value: FacturaConfig[K]) => {
+    setFacturaConfig((prev) => ({ ...prev, [field]: value }))
     setSuccessMessage(null)
     setErrorMessage(null)
   }, [])
@@ -375,6 +411,7 @@ export default function ConfiguracionPage() {
         login_media_tipo: formData.loginMediaTipo,
         stock_bajo: inventoryConfig.stockBajo,
         stock_medio: inventoryConfig.stockMedio,
+        factura_config: facturaConfig,
         updated_at: nowISO(),
       }
 
@@ -386,6 +423,7 @@ export default function ConfiguracionPage() {
 
       setOriginalData(formData)
       setOriginalInventoryConfig(inventoryConfig)
+      setOriginalFacturaConfig(facturaConfig)
       setSuccessMessage("Configuración guardada exitosamente")
       setConfirmSaveOpen(false)
 
@@ -407,15 +445,16 @@ export default function ConfiguracionPage() {
     } finally {
       setSaving(false)
     }
-  }, [formData, inventoryConfig, originalData.loginMediaUrl])
+  }, [facturaConfig, formData, inventoryConfig, originalData.loginMediaUrl])
 
   const handleReset = useCallback(() => {
     setFormData(originalData)
     setInventoryConfig(originalInventoryConfig)
+    setFacturaConfig(originalFacturaConfig)
     setConfirmResetOpen(false)
     setSuccessMessage(null)
     setErrorMessage(null)
-  }, [originalData, originalInventoryConfig])
+  }, [originalData, originalFacturaConfig, originalInventoryConfig])
 
   // ─── Importacion Masiva Functions (XLSX) ───────────────────────────────────
 
@@ -758,7 +797,34 @@ export default function ConfiguracionPage() {
 
   const hasChanges = 
     JSON.stringify(formData) !== JSON.stringify(originalData) ||
-    JSON.stringify(inventoryConfig) !== JSON.stringify(originalInventoryConfig)
+    JSON.stringify(inventoryConfig) !== JSON.stringify(originalInventoryConfig) ||
+    JSON.stringify(facturaConfig) !== JSON.stringify(originalFacturaConfig)
+
+  const renderSettingsActions = () => (
+    <div className="flex justify-end gap-2">
+      <Button
+        variant="outline"
+        className="bg-transparent"
+        onClick={() => setGlobalConfirmResetOpen(true)}
+        disabled={!hasChanges || saving}
+      >
+        <RotateCcw className="h-4 w-4 mr-2" />
+        Restablecer
+      </Button>
+      <Button
+        className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg hover:shadow-xl transition-all"
+        onClick={() => setGlobalConfirmSaveOpen(true)}
+        disabled={!hasChanges || saving}
+      >
+        {saving ? (
+          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+        ) : (
+          <Save className="h-4 w-4 mr-2" />
+        )}
+        Guardar Cambios
+      </Button>
+    </div>
+  )
 
   const StatCard = ({ icon: Icon, title, value }: {
     icon: React.ElementType
@@ -810,10 +876,14 @@ export default function ConfiguracionPage() {
 
         {/* Main Tabs: Configuracion | Importacion Masiva */}
         <Tabs value={mainTab} onValueChange={setMainTab} className="space-y-6">
-          <TabsList className="grid w-full max-w-lg grid-cols-3 h-11">
+          <TabsList className="grid w-full max-w-3xl grid-cols-4 h-11">
             <TabsTrigger value="config" className="gap-2 text-sm">
               <Settings className="h-4 w-4" />
               Configuracion
+            </TabsTrigger>
+            <TabsTrigger value="invoice" className="gap-2 text-sm">
+              <FileText className="h-4 w-4" />
+              Factura
             </TabsTrigger>
             <TabsTrigger value="import" className="gap-2 text-sm">
               <FileSpreadsheet className="h-4 w-4" />
@@ -827,29 +897,7 @@ export default function ConfiguracionPage() {
 
           {/* ─── TAB: Configuracion ─────────────────────────────────────── */}
           <TabsContent value="config" className="space-y-6">
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="outline"
-                className="bg-transparent"
-                onClick={() => setConfirmResetOpen(true)}
-                disabled={!hasChanges || saving}
-              >
-                <RotateCcw className="h-4 w-4 mr-2" />
-                Restablecer
-              </Button>
-              <Button
-                className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg hover:shadow-xl transition-all"
-                onClick={() => setConfirmSaveOpen(true)}
-                disabled={!hasChanges || saving}
-              >
-                {saving ? (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4 mr-2" />
-                )}
-                Guardar Cambios
-              </Button>
-            </div>
+            {renderSettingsActions()}
 
         {/* Quick Stats */}
         <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
@@ -1285,6 +1333,194 @@ export default function ConfiguracionPage() {
       </TabsContent>
 
       {/* ─── TAB: Importacion Masiva ──────────────────────────────────── */}
+      <TabsContent value="invoice" className="space-y-6">
+        {renderSettingsActions()}
+
+        <div className="grid gap-6 lg:grid-cols-5">
+          <Card className="border-border shadow-sm lg:col-span-3">
+            <CardHeader>
+              <CardTitle className="text-xl font-semibold">Diseñador de Factura</CardTitle>
+              <CardDescription>Define colores, bloques visibles y textos del PDF para ajustarlo a tu marca.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="factura-primary-color">Color principal</Label>
+                  <div className="flex items-center gap-3">
+                    <Input
+                      id="factura-primary-color"
+                      type="color"
+                      value={facturaConfig.primaryColor}
+                      onChange={(e) => handleFacturaConfigChange("primaryColor", e.target.value)}
+                      className="h-11 w-16 p-1"
+                    />
+                    <Input
+                      value={facturaConfig.primaryColor}
+                      onChange={(e) => handleFacturaConfigChange("primaryColor", e.target.value)}
+                      placeholder="#1e407d"
+                      className="bg-background border-input"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="factura-accent-color">Color de acento</Label>
+                  <div className="flex items-center gap-3">
+                    <Input
+                      id="factura-accent-color"
+                      type="color"
+                      value={facturaConfig.accentColor}
+                      onChange={(e) => handleFacturaConfigChange("accentColor", e.target.value)}
+                      className="h-11 w-16 p-1"
+                    />
+                    <Input
+                      value={facturaConfig.accentColor}
+                      onChange={(e) => handleFacturaConfigChange("accentColor", e.target.value)}
+                      placeholder="#10b981"
+                      className="bg-background border-input"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="factura-header-title">Título del encabezado</Label>
+                <Input
+                  id="factura-header-title"
+                  value={facturaConfig.headerTitle}
+                  onChange={(e) => handleFacturaConfigChange("headerTitle", e.target.value)}
+                  placeholder="FACTURA DE VENTA"
+                  className="bg-background border-input"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="factura-footer-message">Mensaje de cierre</Label>
+                <Input
+                  id="factura-footer-message"
+                  value={facturaConfig.footerMessage}
+                  onChange={(e) => handleFacturaConfigChange("footerMessage", e.target.value)}
+                  placeholder="Gracias por su confianza y preferencia."
+                  className="bg-background border-input"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="factura-legal-notes">Términos y condiciones</Label>
+                <Textarea
+                  id="factura-legal-notes"
+                  value={facturaConfig.legalNotes}
+                  onChange={(e) => handleFacturaConfigChange("legalNotes", e.target.value)}
+                  placeholder="Escribe una línea por condición..."
+                  rows={6}
+                  className="bg-background border-input resize-none"
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                {FACTURA_TOGGLE_OPTIONS.map((item) => (
+                  <div key={item.key} className="flex items-start justify-between gap-4 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-foreground">{item.label}</p>
+                      <p className="text-xs text-muted-foreground">{item.description}</p>
+                    </div>
+                    <Switch
+                      checked={facturaConfig[item.key]}
+                      onCheckedChange={(checked) => handleFacturaConfigChange(item.key, checked)}
+                    />
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="border-border shadow-sm lg:col-span-2">
+            <CardHeader>
+              <CardTitle className="text-xl font-semibold">Vista previa</CardTitle>
+              <CardDescription>Una referencia rápida del estilo que tendrá la factura.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="overflow-hidden rounded-2xl border border-border bg-white shadow-sm">
+                <div className="h-3 w-full" style={{ backgroundColor: facturaConfig.primaryColor }} />
+                <div className="space-y-4 p-5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-2">
+                      {facturaConfig.showLogo ? (
+                        <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500">
+                          <Building2 className="h-6 w-6" />
+                        </div>
+                      ) : null}
+                      <div>
+                        <p className="text-lg font-bold" style={{ color: facturaConfig.primaryColor }}>
+                          {formData.nombre || "Tu empresa"}
+                        </p>
+                        <p className="text-xs text-slate-500">{formData.nit || "NIT"} · {formData.telefono || "Teléfono"}</p>
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl px-4 py-3 text-right text-white" style={{ backgroundColor: facturaConfig.primaryColor }}>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide">{facturaConfig.headerTitle || "FACTURA DE VENTA"}</p>
+                      <p className="mt-1 text-lg font-bold">Nº FAC-001</p>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <p className="text-[11px] font-semibold text-slate-500">CLIENTE</p>
+                      <p className="mt-1 text-sm font-semibold text-slate-900">Cliente ejemplo</p>
+                      {facturaConfig.showClientPhone ? <p className="text-xs text-slate-500">300 000 0000</p> : null}
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <p className="text-[11px] font-semibold text-slate-500">DATOS DE FACTURA</p>
+                      <p className="mt-1 text-xs text-slate-700">Fecha: 16/04/2026</p>
+                      {facturaConfig.showVendor ? <p className="text-xs text-slate-700">Vendedor: Equipo comercial</p> : null}
+                      {facturaConfig.showPaymentMethod ? <p className="text-xs text-slate-700">Pago: Transferencia</p> : null}
+                    </div>
+                  </div>
+
+                  <div className="overflow-hidden rounded-xl border border-slate-200">
+                    <div className="grid grid-cols-[1fr_auto] px-3 py-2 text-xs font-semibold text-white" style={{ backgroundColor: facturaConfig.primaryColor }}>
+                      <span>Producto</span>
+                      <span>Total</span>
+                    </div>
+                    <div className="grid grid-cols-[1fr_auto] px-3 py-3 text-sm">
+                      <span className="text-slate-700">Escoba industrial x 5</span>
+                      <span className="font-semibold text-slate-900">$25.000</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-xl px-4 py-3 text-white" style={{ backgroundColor: facturaConfig.accentColor }}>
+                    <span className="text-sm font-semibold">TOTAL</span>
+                    <span className="text-lg font-bold">$25.000</span>
+                  </div>
+
+                  {facturaConfig.showTerms ? (
+                    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: facturaConfig.primaryColor }}>
+                        Términos y condiciones
+                      </p>
+                      <p className="whitespace-pre-line text-xs text-slate-600">
+                        {facturaConfig.legalNotes || "Sin términos configurados."}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <div className="border-t border-slate-200 pt-3 text-center">
+                    <p className="text-sm font-semibold" style={{ color: facturaConfig.primaryColor }}>
+                      {facturaConfig.footerMessage || "Gracias por su confianza y preferencia."}
+                    </p>
+                    {facturaConfig.showFooterContact ? (
+                      <p className="mt-1 text-xs text-slate-500">
+                        {formData.email || "correo@empresa.com"} · {formData.telefono || "Teléfono"} · {formData.nit || "NIT"}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </TabsContent>
+
           <TabsContent value="import" className="space-y-6">
             <Card className="border-0 shadow-lg">
               <CardHeader className="bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-t-lg">
@@ -1564,7 +1800,87 @@ export default function ConfiguracionPage() {
           </TabsContent>
         </Tabs>
 
+        <AlertDialog open={confirmSaveOpen} onOpenChange={setConfirmSaveOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Confirmar Cambios</AlertDialogTitle>
+              <AlertDialogDescription>
+                ¿Estás seguro de que deseas guardar los cambios en la configuración de la empresa?
+                Esta información se actualizará en todo el sistema.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={saving}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleSave}
+                className="bg-primary text-primary-foreground"
+                disabled={saving}
+              >
+                {saving ? "Guardando..." : "Guardar Cambios"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={confirmResetOpen} onOpenChange={setConfirmResetOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Restablecer Configuración</AlertDialogTitle>
+              <AlertDialogDescription>
+                ¿Estás seguro de que deseas restablecer toda la configuración a los valores guardados?
+                Todos los cambios no guardados se perderán.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={handleReset} className="bg-destructive text-destructive-foreground">
+                Restablecer
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         {/* ─── Preview Modal ─────────────────────────────────────────────── */}
+        <AlertDialog open={globalConfirmSaveOpen} onOpenChange={setGlobalConfirmSaveOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Confirmar Cambios</AlertDialogTitle>
+              <AlertDialogDescription>
+                ¿Estás seguro de que deseas guardar los cambios en la configuración de la empresa?
+                Esta información se actualizará en todo el sistema.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={saving}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleSave}
+                className="bg-primary text-primary-foreground"
+                disabled={saving}
+              >
+                {saving ? "Guardando..." : "Guardar Cambios"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={globalConfirmResetOpen} onOpenChange={setGlobalConfirmResetOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Restablecer Configuración</AlertDialogTitle>
+              <AlertDialogDescription>
+                ¿Estás seguro de que deseas restablecer toda la configuración a los valores guardados?
+                Todos los cambios no guardados se perderán.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={handleReset} className="bg-destructive text-destructive-foreground">
+                Restablecer
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
         <Dialog open={showPreviewModal} onOpenChange={setShowPreviewModal}>
           <DialogContent className="max-w-4xl max-h-[80vh] flex flex-col">
             <DialogHeader>

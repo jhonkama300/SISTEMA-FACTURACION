@@ -107,14 +107,36 @@ function AlertDialogTitle({
 
 function AlertDialogDescription({
   className,
+  children,
+  asChild,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Description>) {
+  if (asChild) {
+    return (
+      <AlertDialogPrimitive.Description
+        data-slot="alert-dialog-description"
+        className={cn('text-muted-foreground text-sm', className)}
+        asChild
+        {...props}
+      >
+        {children}
+      </AlertDialogPrimitive.Description>
+    )
+  }
+
   return (
     <AlertDialogPrimitive.Description
       data-slot="alert-dialog-description"
-      className={cn('text-muted-foreground text-sm', className)}
+      asChild
       {...props}
-    />
+    >
+      <div
+        data-slot="alert-dialog-description"
+        className={cn('text-muted-foreground text-sm', className)}
+      >
+        {children}
+      </div>
+    </AlertDialogPrimitive.Description>
   )
 }
 

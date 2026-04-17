@@ -202,7 +202,7 @@ const formatDate = (date?: any) => {
 const formatTime = (date?: any) => {
   const d = toDateValue(date)
   if (!d) return "-"
-  return d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" })
+  return d.toLocaleTimeString("es-CO", { hour: "numeric", minute: "2-digit", hour12: true })
 }
 
 const toISO = (date: Date) => date.toISOString()

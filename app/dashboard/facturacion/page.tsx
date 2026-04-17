@@ -59,6 +59,7 @@ import {
   Building2,
   Printer,
   Download,
+  Eye,
   Truck,
   Pencil,
   ArrowLeftRight,
@@ -73,6 +74,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { defaultFacturaConfig, hexToRgb, normalizeFacturaConfig } from "@/lib/factura-config"
 
 interface ProductoFactura {
   nombre?: string
@@ -115,6 +117,7 @@ interface Factura {
   descuentoTotal?: number
   iva?: number
   ivaAplicable?: boolean
+  condicionPago?: string
   metodoPago?: string
   devolucionEstado?: string
   devolucionId?: string
@@ -153,6 +156,8 @@ export default function FacturacionPage() {
   const [facturaOpen, setFacturaOpen] = useState(false)
   const [selectedFacturaDescarga, setSelectedFacturaDescarga] = useState<Factura | null>(null)
   const [descargandoPdf, setDescargandoPdf] = useState(false)
+  const [cargandoVistaPrevia, setCargandoVistaPrevia] = useState(false)
+  const [facturaPreviewUrl, setFacturaPreviewUrl] = useState("")
   const [companyData, setCompanyData] = useState<any>(null)
 
   // Asignar distribuidor dialog
@@ -215,6 +220,8 @@ export default function FacturacionPage() {
       descuentoTotal: Number(row.descuento_total || 0),
       iva: Number(row.iva || 0),
       ivaAplicable: Boolean(row.iva_aplicable || false),
+      condicionPago: (row.condicion_pago as string) || "Contado",
+      metodoPago: (row.metodo_pago as string) || "Efectivo",
       devolucionEstado: (row.devolucion_estado as string) || "Ninguna",
       devolucionId: (row.devolucion_id as string) || null,
       vrDevolucion: Number(row.vr_devolucion || 0),
@@ -248,6 +255,14 @@ export default function FacturacionPage() {
       setVentasConEntrega(realtimeData.ventasConEntrega)
     }
   }, [realtimeData])
+
+  useEffect(() => {
+    if (facturaOpen) return
+    if (!facturaPreviewUrl) return
+
+    URL.revokeObjectURL(facturaPreviewUrl)
+    setFacturaPreviewUrl("")
+  }, [facturaOpen, facturaPreviewUrl])
 
   const facturasActivas = facturas.filter((f) => !f.anulada)
   const facturasAnuladas = facturas.filter((f) => f.anulada)
@@ -467,12 +482,17 @@ export default function FacturacionPage() {
   const handleOpenFactura = async (factura: Factura) => {
     setSelectedFacturaDescarga(factura)
     setFacturaOpen(true)
+    setFacturaPreviewUrl("")
+    setCargandoVistaPrevia(true)
     try {
       const insforge = getInsforge()
       const { data } = await insforge.database.from("configuracion").select().limit(1)
+      const configData = data && data.length > 0 ? data[0] : companyData
       if (data && data.length > 0) setCompanyData(data[0])
+      await handleDescargarFacturaPDF("preview", factura, configData)
     } catch (error) {
       console.error("Error loading company data:", error)
+      setCargandoVistaPrevia(false)
     }
   }
 
@@ -928,13 +948,33 @@ export default function FacturacionPage() {
   // ─────────────────────────────────────────────────────────────────────────────
   // PDF GENERACIÓN – Diseño profesional con soporte multi-página
   // ─────────────────────────────────────────────────────────────────────────────
-  const handleDescargarFacturaPDF = async () => {
-    if (!selectedFacturaDescarga) return
+  const handleDescargarFacturaPDF = async (
+    mode: "download" | "preview" = "download",
+    facturaSource: Factura | null = selectedFacturaDescarga,
+    companyConfig: any = companyData,
+  ) => {
+    if (!facturaSource) return
 
     try {
-      setDescargandoPdf(true)
+      if (mode === "download") {
+        setDescargandoPdf(true)
+      } else {
+        setCargandoVistaPrevia(true)
+      }
 
-      const factura = selectedFacturaDescarga
+      const facturaDesign = normalizeFacturaConfig(companyConfig?.factura_config)
+      const factura = {
+        ...facturaSource,
+        telefono: facturaDesign.showClientPhone ? facturaSource.telefono : "",
+        vendedor: facturaDesign.showVendor ? facturaSource.vendedor : "",
+        metodoPago: facturaDesign.showPaymentMethod ? facturaSource.metodoPago : "",
+      }
+      const customTerms = facturaDesign.showTerms
+        ? (facturaDesign.legalNotes || defaultFacturaConfig.legalNotes)
+            .split("\n")
+            .map((line) => line.trim())
+            .filter(Boolean)
+        : []
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "letter" })
 
       const pageWidth = pdf.internal.pageSize.getWidth()
@@ -944,14 +984,14 @@ export default function FacturacionPage() {
       const usableHeight = pageHeight - 24 // espacio para footer
 
       // Paleta de colores
-      const PRIMARY: [number, number, number] = [30, 64, 125]
+      const PRIMARY: [number, number, number] = hexToRgb(facturaDesign.primaryColor, [30, 64, 125])
       const DARK: [number, number, number] = [31, 41, 55]
       const GRAY: [number, number, number] = [107, 114, 128]
       const LIGHT: [number, number, number] = [229, 231, 235]
       const ROW_ALT: [number, number, number] = [249, 250, 251]
       const ACCENT: [number, number, number] = [245, 158, 11]
       const WHITE: [number, number, number] = [255, 255, 255]
-      const SUCCESS: [number, number, number] = [16, 185, 129]
+      const SUCCESS: [number, number, number] = hexToRgb(facturaDesign.accentColor, [16, 185, 129])
       const RED: [number, number, number] = [220, 38, 38]
 
       const productos = factura.productos || []
@@ -969,17 +1009,25 @@ export default function FacturacionPage() {
           pdf.setFontSize(7.5)
           pdf.setTextColor(...PRIMARY)
           pdf.text("¡Gracias por su confianza y preferencia!", pageWidth / 2, footerY, { align: "center" })
+          pdf.setFillColor(...WHITE)
+          pdf.rect(pageWidth / 2 - 50, footerY - 3.2, 100, 5, "F")
+          pdf.setTextColor(...PRIMARY)
+          pdf.text(facturaDesign.footerMessage || defaultFacturaConfig.footerMessage, pageWidth / 2, footerY, { align: "center" })
           pdf.setFont("helvetica", "normal")
           pdf.setFontSize(6)
           pdf.setTextColor(...GRAY)
           const legalParts: string[] = []
-          if (companyData?.razonSocial) legalParts.push(companyData.razonSocial)
-          if (companyData?.nit) legalParts.push(`NIT: ${companyData.nit}`)
-          if (companyData?.telefono) legalParts.push(`Tel: ${companyData.telefono}`)
+          if (facturaDesign.showFooterContact) {
+            if (companyConfig?.razonSocial) legalParts.push(companyConfig.razonSocial)
+            if (companyConfig?.nit) legalParts.push(`NIT: ${companyConfig.nit}`)
+            if (companyConfig?.telefono) legalParts.push(`Tel: ${companyConfig.telefono}`)
+          }
           const legalText = legalParts.join("  |  ")
-          pdf.text(legalText, pageWidth / 2, footerY + 3.5, { align: "center" })
-          if (companyData?.email) {
-            pdf.text(companyData.email, pageWidth / 2, footerY + 6.5, { align: "center" })
+          if (legalText) {
+            pdf.text(legalText, pageWidth / 2, footerY + 3.5, { align: "center" })
+          }
+          if (facturaDesign.showFooterContact && companyConfig?.email) {
+            pdf.text(companyConfig.email, pageWidth / 2, footerY + 6.5, { align: "center" })
           }
           pdf.text(`Página ${i} de ${totalPages}`, pageWidth - margin, footerY + 6.5, { align: "right" })
         }
@@ -989,28 +1037,28 @@ export default function FacturacionPage() {
       const drawTableHeader = (yPos: number): number => {
         const COLS = {
           num: { x: margin, w: 8 },
-          codigo: { x: margin + 8, w: 18 },
-          nombre: { x: margin + 26, w: 55 },
-          cantidad: { x: margin + 81, w: 14 },
-          precio: { x: margin + 95, w: 22 },
-          descuentoPct: { x: margin + 117, w: 16 },
-          descuentoVal: { x: margin + 133, w: 22 },
-          total: { x: margin + 155, w: contentWidth - 155 }
+          codigo: { x: margin + 8, w: 24 },
+          nombre: { x: margin + 32, w: 59 },
+          cantidad: { x: margin + 91, w: 12 },
+          precio: { x: margin + 103, w: 23 },
+          descuentoPct: { x: margin + 126, w: 14 },
+          descuentoVal: { x: margin + 140, w: 23 },
+          total: { x: margin + 163, w: contentWidth - 163 }
         }
-        const rowH = 6.5
+        const rowH = 8
         pdf.setFillColor(...PRIMARY)
         pdf.rect(margin, yPos, contentWidth, rowH, "F")
         pdf.setFont("helvetica", "bold")
         pdf.setFontSize(6)
         pdf.setTextColor(...WHITE)
-        pdf.text("#", COLS.num.x + 1, yPos + 4.8, { align: "center" })
+        pdf.text("#", COLS.num.x + COLS.num.w / 2, yPos + 5.4, { align: "center" })
         pdf.text("CÓDIGO", COLS.codigo.x + 1, yPos + 4.8)
         pdf.text("DESCRIPCIÓN", COLS.nombre.x + 1, yPos + 4.8)
-        pdf.text("CANT.", COLS.cantidad.x + 1, yPos + 4.8, { align: "center" })
-        pdf.text("P. UNIT.", COLS.precio.x + 1, yPos + 4.8, { align: "right" })
-        pdf.text("DESC.%", COLS.descuentoPct.x + 1, yPos + 4.8, { align: "center" })
-        pdf.text("VLR.DESC.", COLS.descuentoVal.x + 1, yPos + 4.8, { align: "right" })
-        pdf.text("TOTAL", COLS.total.x + 1, yPos + 4.8, { align: "right" })
+        pdf.text("CANT.", COLS.cantidad.x + COLS.cantidad.w / 2, yPos + 5.4, { align: "center" })
+        pdf.text("P. UNIT.", COLS.precio.x + COLS.precio.w - 1, yPos + 5.4, { align: "right" })
+        pdf.text("DESC.%", COLS.descuentoPct.x + COLS.descuentoPct.w / 2, yPos + 5.4, { align: "center" })
+        pdf.text("VLR.DESC.", COLS.descuentoVal.x + COLS.descuentoVal.w - 1, yPos + 5.4, { align: "right" })
+        pdf.text("TOTAL", COLS.total.x + COLS.total.w - 1, yPos + 5.4, { align: "right" })
         return yPos + rowH
       }
 
@@ -1025,8 +1073,8 @@ export default function FacturacionPage() {
       let y = 14
 
       // Logo
-      if (companyData?.logo) {
-        try { pdf.addImage(companyData.logo, "PNG", margin, y, 22, 11, undefined, "FAST") } catch {}
+      if (facturaDesign.showLogo && companyConfig?.logo) {
+        try { pdf.addImage(companyConfig.logo, "PNG", margin, y, 22, 11, undefined, "FAST") } catch {}
       }
 
       // Datos empresa
@@ -1034,17 +1082,17 @@ export default function FacturacionPage() {
       pdf.setFont("helvetica", "bold")
       pdf.setFontSize(14)
       pdf.setTextColor(...PRIMARY)
-      pdf.text(companyData?.razonSocial || "EMPRESA", companyX, y + 3)
+      pdf.text(companyConfig?.razonSocial || "EMPRESA", companyX, y + 3)
 
       pdf.setFont("helvetica", "normal")
       pdf.setFontSize(7)
       pdf.setTextColor(...GRAY)
 
       const empInfo: string[] = []
-      if (companyData?.nit) empInfo.push(`NIT: ${companyData.nit}`)
-      if (companyData?.direccion) empInfo.push(companyData.direccion)
-      if (companyData?.telefono) empInfo.push(`Tel: ${companyData.telefono}`)
-      if (companyData?.email) empInfo.push(companyData.email)
+      if (companyConfig?.nit) empInfo.push(`NIT: ${companyConfig.nit}`)
+      if (companyConfig?.direccion) empInfo.push(companyConfig.direccion)
+      if (companyConfig?.telefono) empInfo.push(`Tel: ${companyConfig.telefono}`)
+      if (companyConfig?.email) empInfo.push(companyConfig.email)
       empInfo.forEach((line, i) => { pdf.text(line, companyX, y + 7 + (i * 3.2)) })
 
       // Número de factura (caja derecha)
@@ -1057,7 +1105,7 @@ export default function FacturacionPage() {
       pdf.setFont("helvetica", "bold")
       pdf.setFontSize(6.5)
       pdf.setTextColor(...WHITE)
-      pdf.text("FACTURA DE VENTA", numBoxX + numBoxW / 2, numBoxY + 5, { align: "center" })
+      pdf.text(facturaDesign.headerTitle || defaultFacturaConfig.headerTitle, numBoxX + numBoxW / 2, numBoxY + 5, { align: "center" })
       pdf.setFontSize(12)
       pdf.text(`Nº ${factura.noFactura}`, numBoxX + numBoxW / 2, numBoxY + 11, { align: "center" })
 
@@ -1070,13 +1118,13 @@ export default function FacturacionPage() {
       pdf.setLineWidth(0.5)
       pdf.line(margin, separatorY, pageWidth - margin, separatorY)
 
-      y = separatorY + 7
+      y = separatorY + 2
 
       // ═══════════════════════════════════════════════════════
       // CAJAS DE INFORMACIÓN (con espacio separado)
       // ═══════════════════════════════════════════════════════
 
-      y += 6  // ← Espacio separador entre línea azul y cajas
+      y += 1
 
       const boxH = 36
       const boxW = (contentWidth / 2) - 2
@@ -1135,7 +1183,6 @@ export default function FacturacionPage() {
         : "—"
       mY = addField("FECHA", fechaFormateada, metaBoxX + 2.5, mY)
       mY = addField("VENDEDOR", factura.vendedor || "—", metaBoxX + 2.5, mY)
-      mY = addField("ESTADO", factura.anulada ? "ANULADA" : "PAGADA", metaBoxX + 2.5, mY)
       if (factura.metodoPago) mY = addField("MÉTODO PAGO", factura.metodoPago, metaBoxX + 2.5, mY)
 
       y += boxH + 6
@@ -1146,16 +1193,16 @@ export default function FacturacionPage() {
 
       const COLS = {
         num: { x: margin, w: 8 },
-        codigo: { x: margin + 8, w: 18 },
-        nombre: { x: margin + 26, w: 55 },
-        cantidad: { x: margin + 81, w: 14 },
-        precio: { x: margin + 95, w: 22 },
-        descuentoPct: { x: margin + 117, w: 16 },
-        descuentoVal: { x: margin + 133, w: 22 },
-        total: { x: margin + 155, w: contentWidth - 155 }
+        codigo: { x: margin + 8, w: 24 },
+        nombre: { x: margin + 32, w: 59 },
+        cantidad: { x: margin + 91, w: 12 },
+        precio: { x: margin + 103, w: 23 },
+        descuentoPct: { x: margin + 126, w: 14 },
+        descuentoVal: { x: margin + 140, w: 23 },
+        total: { x: margin + 163, w: contentWidth - 163 }
       }
 
-      const rowH = 6.5
+      const rowH = 8
       const maxRowsPerPage = 28
 
       // Cabecera página 1
@@ -1179,6 +1226,8 @@ export default function FacturacionPage() {
         const bruto = cantidad * precio
         const descuentoValor = bruto * (descPct / 100)
         const totalLinea = bruto - descuentoValor
+        const codigoVisible = codigo === "â€”" ? (p.referencia || p.sku || codigo) : codigo
+        const codigoVisibleFinal = p.codigo || p.referencia || p.sku || codigoVisible
 
         // Fondo alterno
         if (idx % 2 === 1) {
@@ -1193,30 +1242,32 @@ export default function FacturacionPage() {
         pdf.setFont("helvetica", "normal")
         pdf.setFontSize(6.5)
         pdf.setTextColor(...DARK)
-        pdf.text(String(idx + 1), COLS.num.x + 1, y + 4.8, { align: "center" })
+        pdf.text(String(idx + 1), COLS.num.x + COLS.num.w / 2, y + 5.4, { align: "center" })
 
         const codigoText = codigo.length > 8 ? codigo.slice(0, 8) + "…" : codigo
-        pdf.text(codigoText, COLS.codigo.x + 1, y + 4.8)
+        const codigoTextVisible = codigoVisibleFinal.length > 14 ? `${codigoVisibleFinal.slice(0, 14)}...` : codigoVisibleFinal
+        pdf.text(codigoTextVisible, COLS.codigo.x + 1, y + 5.4)
 
         const nombreText = nombre.length > 28 ? nombre.slice(0, 28) + "…" : nombre
-        pdf.text(nombreText, COLS.nombre.x + 1, y + 4.8)
+        const nombreTextVisible = nombre.length > 34 ? `${nombre.slice(0, 34)}...` : nombre
+        pdf.text(nombreTextVisible, COLS.nombre.x + 1, y + 5.4)
 
-        pdf.text(String(cantidad), COLS.cantidad.x + 1, y + 4.8, { align: "center" })
-        pdf.text(formatCurrency(precio), COLS.precio.x + 1, y + 4.8, { align: "right" })
+        pdf.text(String(cantidad), COLS.cantidad.x + COLS.cantidad.w / 2, y + 5.4, { align: "center" })
+        pdf.text(formatCurrency(precio), COLS.precio.x + COLS.precio.w - 1, y + 5.4, { align: "right" })
 
         // Descuento % - mostrar 0 si no hay
         pdf.setTextColor(...ACCENT)
         pdf.setFont("helvetica", "bold")
-        pdf.text(descPct > 0 ? `${descPct.toFixed(0)}%` : "0", COLS.descuentoPct.x + 1, y + 4.8, { align: "center" })
+        pdf.text(descPct > 0 ? `${descPct.toFixed(0)}%` : "0", COLS.descuentoPct.x + COLS.descuentoPct.w / 2, y + 5.4, { align: "center" })
 
         // Descuento valor - mostrar 0 si no hay descuento
         pdf.setTextColor(...ACCENT)
-        pdf.text(descPct > 0 ? formatCurrency(descuentoValor) : formatCurrency(0), COLS.descuentoVal.x + 1, y + 4.8, { align: "right" })
+        pdf.text(descPct > 0 ? formatCurrency(descuentoValor) : formatCurrency(0), COLS.descuentoVal.x + COLS.descuentoVal.w - 1, y + 5.4, { align: "right" })
 
         // Total línea
         pdf.setTextColor(...DARK)
         pdf.setFont("helvetica", "normal")
-        pdf.text(formatCurrency(totalLinea), COLS.total.x + 1, y + 4.8, { align: "right" })
+        pdf.text(formatCurrency(totalLinea), COLS.total.x + COLS.total.w - 1, y + 5.4, { align: "right" })
 
         y += rowH
       }
@@ -1346,25 +1397,69 @@ export default function FacturacionPage() {
       ]
       terms.forEach(term => { pdf.text(term, margin, y); y += 3 })
 
+      const oldTermsStartY = y - 16
+      const termsBlockHeight = Math.max(22, customTerms.length * 3 + 9)
+      const termsStartY = customTerms.length > 0
+        ? Math.max(y + 3, usableHeight - termsBlockHeight - 1)
+        : oldTermsStartY
+      pdf.setFillColor(...WHITE)
+      pdf.rect(
+        margin - 1,
+        oldTermsStartY - 4,
+        contentWidth,
+        Math.max(termsBlockHeight + 8, termsStartY - oldTermsStartY + termsBlockHeight + 4),
+        "F"
+      )
+      y = termsStartY
+      if (customTerms.length > 0) {
+        pdf.setFont("helvetica", "bold")
+        pdf.setFontSize(7)
+        pdf.setTextColor(...PRIMARY)
+        pdf.text("TERMINOS Y CONDICIONES", margin, y)
+        y += 4
+        pdf.setFont("helvetica", "normal")
+        pdf.setFontSize(6)
+        pdf.setTextColor(...GRAY)
+        customTerms.forEach((term) => {
+          pdf.text(term, margin, y)
+          y += 3
+        })
+      }
+
       // Footer en todas las páginas
       drawFooter()
 
       // Guardar
-      pdf.save(`Factura_${factura.noFactura}.pdf`)
+      if (mode === "preview") {
+        if (facturaPreviewUrl) {
+          URL.revokeObjectURL(facturaPreviewUrl)
+        }
+        const pdfBlob = pdf.output("blob")
+        const nextPreviewUrl = URL.createObjectURL(pdfBlob)
+        setFacturaPreviewUrl(nextPreviewUrl)
+      } else {
+        pdf.save(`Factura_${factura.noFactura}.pdf`)
+      }
+
+      if (mode !== "download") return
 
       toast({
         title: "PDF generado exitosamente",
         description: `La factura ${factura.noFactura} se descargó correctamente.`,
       })
     } catch (error) {
-      console.error("Error descargando PDF:", error)
+      console.error(mode === "preview" ? "Error generando vista previa PDF:" : "Error descargando PDF:", error)
       toast({
         title: "Error",
-        description: "No se pudo descargar la factura",
+        description: mode === "preview" ? "No se pudo generar la vista previa de la factura" : "No se pudo descargar la factura",
         variant: "destructive",
       })
     } finally {
-      setDescargandoPdf(false)
+      if (mode === "download") {
+        setDescargandoPdf(false)
+      } else {
+        setCargandoVistaPrevia(false)
+      }
     }
   }
 
@@ -1611,11 +1706,21 @@ export default function FacturacionPage() {
                             <Button
                               variant="ghost"
                               size="sm"
-                              onClick={() => handleOpenFactura(factura)}
+                              onClick={() => handleOpenDetail(factura)}
                               className="h-8 w-8 p-0 text-green-600 hover:bg-green-50 dark:hover:bg-green-950"
-                              title="Descargar factura PDF"
+                              title="Ver detalle de la factura"
                             >
                               <FileText className="h-4 w-4" />
+                            </Button>
+
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleOpenFactura(factura)}
+                              className="h-8 w-8 p-0 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950"
+                              title="Vista previa de factura"
+                            >
+                              <Eye className="h-4 w-4" />
                             </Button>
 
                             {!factura.anulada && factura.devolucionEstado !== "Aprobada" && (
@@ -1623,7 +1728,7 @@ export default function FacturacionPage() {
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => handleOpenEdit(factura)}
-                                className="h-8 w-8 p-0 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950"
+                                className="h-8 w-8 p-0 text-sky-600 hover:bg-sky-50 dark:hover:bg-sky-950"
                                 title="Editar factura"
                               >
                                 <Pencil className="h-4 w-4" />
@@ -1690,7 +1795,7 @@ export default function FacturacionPage() {
 
         {/* ── Dialog detalle ── */}
         <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogContent className="w-[96vw] max-w-[96vw] sm:w-[1280px] sm:max-w-[1280px] max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-slate-900 dark:text-white">
                 <FileText className="h-5 w-5 text-blue-600" />
@@ -1733,6 +1838,22 @@ export default function FacturacionPage() {
                       {selectedFactura.fecha ? new Date(selectedFactura.fecha).toLocaleDateString("es-CO") : "—"}
                     </p>
                   </div>
+                  <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase">
+                      Condicion de pago
+                    </p>
+                    <p className="font-semibold text-slate-900 dark:text-white mt-1">
+                      {selectedFactura.condicionPago || "Contado"}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase">
+                      Metodo de pago
+                    </p>
+                    <p className="font-semibold text-slate-900 dark:text-white mt-1">
+                      {selectedFactura.metodoPago || "Efectivo"}
+                    </p>
+                  </div>
                 </div>
 
                 <Separator />
@@ -1760,7 +1881,7 @@ export default function FacturacionPage() {
                     <Table>
                       <TableHeader>
                         <TableRow className="bg-slate-100 dark:bg-slate-800">
-                          <TableHead className="font-bold text-xs py-2 px-3">#</TableHead>
+                          <TableHead className="font-bold text-xs py-3 px-4">#</TableHead>
                           <TableHead className="font-bold text-xs py-2 px-3">Código</TableHead>
                           <TableHead className="font-bold text-xs py-2 px-3">Descripción</TableHead>
                           <TableHead className="font-bold text-xs py-2 px-3 text-center">Cant.</TableHead>
@@ -1781,16 +1902,18 @@ export default function FacturacionPage() {
                             const bruto = cantidad * precio
                             const descuentoValor = bruto * (descPct / 100)
                             const totalLinea = bruto - descuentoValor
+                            const codigoVisibleFinal = producto.codigo || producto.referencia || producto.sku || codigo
+                            const codigoVisible = codigo === "â€”" ? (producto.referencia || producto.sku || codigo) : codigo
                             return (
                               <TableRow key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                                <TableCell className="py-2 px-3 text-sm text-center text-slate-600 dark:text-slate-400">{idx + 1}</TableCell>
-                                <TableCell className="py-2 px-3 text-sm font-mono text-slate-700 dark:text-slate-300">{codigo}</TableCell>
-                                <TableCell className="py-2 px-3 text-sm font-medium text-slate-900 dark:text-white max-w-[150px] truncate">{productName}</TableCell>
-                                <TableCell className="py-2 px-3 text-sm text-center text-slate-700 dark:text-slate-300">{cantidad}</TableCell>
-                                <TableCell className="py-2 px-3 text-sm text-right text-slate-700 dark:text-slate-300">{formatCurrency(precio)}</TableCell>
-                                <TableCell className="py-2 px-3 text-sm text-center text-orange-600 font-semibold">{descPct > 0 ? `${descPct}%` : "—"}</TableCell>
-                                <TableCell className="py-2 px-3 text-sm text-right text-red-600 font-semibold">{descPct > 0 ? `-${formatCurrency(descuentoValor)}` : "—"}</TableCell>
-                                <TableCell className="py-2 px-3 text-sm text-right font-bold text-slate-900 dark:text-white">{formatCurrency(totalLinea)}</TableCell>
+                                <TableCell className="py-3 px-4 text-sm text-center text-slate-600 dark:text-slate-400">{idx + 1}</TableCell>
+                                <TableCell className="py-3 px-4 text-sm font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">{codigoVisibleFinal}</TableCell>
+                                <TableCell className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-white max-w-[240px] truncate">{productName}</TableCell>
+                                <TableCell className="py-3 px-4 text-sm text-center text-slate-700 dark:text-slate-300">{cantidad}</TableCell>
+                                <TableCell className="py-3 px-4 text-sm text-right text-slate-700 dark:text-slate-300 whitespace-nowrap">{formatCurrency(precio)}</TableCell>
+                                <TableCell className="py-3 px-4 text-sm text-center text-orange-600 font-semibold">{descPct > 0 ? `${descPct}%` : "—"}</TableCell>
+                                <TableCell className="py-3 px-4 text-sm text-right text-red-600 font-semibold whitespace-nowrap">{descPct > 0 ? `-${formatCurrency(descuentoValor)}` : "—"}</TableCell>
+                                <TableCell className="py-3 px-4 text-sm text-right font-bold text-slate-900 dark:text-white whitespace-nowrap">{formatCurrency(totalLinea)}</TableCell>
                               </TableRow>
                             )
                           })
@@ -1922,28 +2045,49 @@ export default function FacturacionPage() {
 
         {/* ── Dialog descarga PDF ── */}
         <Dialog open={facturaOpen && !!selectedFacturaDescarga} onOpenChange={setFacturaOpen}>
-          <DialogContent className="max-w-lg">
+          <DialogContent className="w-[94vw] max-w-[94vw] sm:w-[1020px] sm:max-w-[1020px] max-h-[90vh] overflow-y-auto">
             {selectedFacturaDescarga && (
               <>
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2">
                     <FileText className="h-5 w-5 text-blue-600" />
-                    Descargar Factura PDF
+                    Vista previa de factura
                   </DialogTitle>
                   <DialogDescription>
                     Factura Nº {selectedFacturaDescarga.noFactura} — {selectedFacturaDescarga.nombreCliente}
                   </DialogDescription>
                 </DialogHeader>
 
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm bg-slate-100 dark:bg-slate-900">
+                  {cargandoVistaPrevia ? (
+                    <div className="h-[75vh] flex items-center justify-center">
+                      <div className="flex items-center gap-3 text-slate-600 dark:text-slate-300">
+                        <Loader2 className="h-5 w-5 animate-spin" />
+                        <span className="text-sm font-medium">Generando vista previa del PDF...</span>
+                      </div>
+                    </div>
+                  ) : facturaPreviewUrl ? (
+                    <iframe
+                      title={`Vista previa factura ${selectedFacturaDescarga.noFactura}`}
+                      src={facturaPreviewUrl}
+                      className="h-[75vh] w-full bg-white"
+                    />
+                  ) : (
+                    <div className="h-[75vh] flex items-center justify-center px-6 text-center text-sm text-slate-500 dark:text-slate-400">
+                      No se pudo generar la vista previa del PDF.
+                    </div>
+                  )}
+                </div>
+
                 {/* Vista previa compacta */}
-                <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+                <div className="hidden rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
                   {/* Mini header azul */}
                   <div className="bg-blue-600 px-4 py-3 flex justify-between items-center">
                     <span className="text-white font-bold text-sm">FACTURA</span>
                     <span className="text-blue-100 font-mono text-sm">{selectedFacturaDescarga.noFactura}</span>
                   </div>
 
-                  <div className="p-4 space-y-3 bg-white dark:bg-slate-900">
+                  <div className="p-5 space-y-4 bg-white dark:bg-slate-900">
                     {/* Cliente */}
                     <div className="grid grid-cols-2 gap-3 text-sm">
                       <div>
@@ -1968,14 +2112,21 @@ export default function FacturacionPage() {
 
                     {/* Productos resumido */}
                     <div>
-                      <p className="text-xs text-slate-500 font-semibold uppercase mb-2">
+                      <p className="text-xs text-slate-500 font-semibold uppercase mb-3">
                         Productos ({selectedFacturaDescarga.productos?.length || 0})
                       </p>
-                      <div className="space-y-1">
+                      <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-700 p-3">
                         {(selectedFacturaDescarga.productos || []).slice(0, 4).map((p: any, i) => (
-                          <div key={i} className="flex justify-between text-xs text-slate-700 dark:text-slate-300">
-                            <span className="truncate max-w-[180px]">{p.nombre || p.descripcion || `Producto ${i + 1}`}</span>
-                            <span className="font-mono">
+                          <div key={i} className="flex items-start justify-between gap-4 rounded-md bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
+                            <div className="min-w-0 space-y-1">
+                              <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                {p.codigo || p.referencia || p.sku || "—"}
+                              </p>
+                              <p className="truncate max-w-[320px] font-medium text-slate-900 dark:text-white">
+                                {p.nombre || p.descripcion || `Producto ${i + 1}`}
+                              </p>
+                            </div>
+                            <span className="font-mono whitespace-nowrap">
                               {p.cantidad}× {formatCurrency(p.precioUnitario || p.precio || p.vrVenta || 0)}
                             </span>
                           </div>
@@ -2005,7 +2156,7 @@ export default function FacturacionPage() {
                 <DialogFooter className="mt-2">
                   <Button variant="outline" onClick={() => setFacturaOpen(false)}>Cerrar</Button>
                   <Button
-                    onClick={handleDescargarFacturaPDF}
+                    onClick={() => handleDescargarFacturaPDF("download")}
                     disabled={descargandoPdf}
                     className="gap-2 bg-blue-600 hover:bg-blue-700 text-white"
                   >

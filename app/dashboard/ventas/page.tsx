@@ -120,8 +120,13 @@ interface Venta {
   vendedor: string
   noFactura: string
   estado: "completada" | "pendiente" | "anulada"
+  condicionPago?: string
+  metodoPago?: string
   noAfectaInventario?: boolean
 }
+
+const CONDICIONES_PAGO = ["Contado", "Credito"] as const
+const METODOS_PAGO = ["Efectivo", "Tarjeta", "Transferencia", "Nequi", "Daviplata", "Mixto", "Por cobrar", "Otro"] as const
 
 export default function VentasPage() {
   // State
@@ -133,6 +138,8 @@ export default function VentasPage() {
   const [items, setItems] = useState<ItemVenta[]>([])
   const [vendedorSeleccionado, setVendedorSeleccionado] = useState("")
   const [distribuidorSeleccionado, setDistribuidorSeleccionado] = useState("")
+  const [condicionPago, setCondicionPago] = useState<(typeof CONDICIONES_PAGO)[number]>("Contado")
+  const [metodoPago, setMetodoPago] = useState<(typeof METODOS_PAGO)[number]>("Efectivo")
   const [descuentoGlobal, setDescuentoGlobal] = useState(0)
   const [busquedaCliente, setBusquedaCliente] = useState("")
   const [busquedaProducto, setBusquedaProducto] = useState("")
@@ -148,6 +155,15 @@ export default function VentasPage() {
       setVendedorSeleccionado(user.nombre)
     }
   }, [user])
+
+  useEffect(() => {
+    if (condicionPago === "Credito" && metodoPago === "Efectivo") {
+      setMetodoPago("Por cobrar")
+    }
+    if (condicionPago === "Contado" && metodoPago === "Por cobrar") {
+      setMetodoPago("Efectivo")
+    }
+  }, [condicionPago, metodoPago])
 
   // Realtime data loading for ventas
   const loadVentasData = useCallback(async () => {
@@ -367,7 +383,9 @@ export default function VentasPage() {
         total: total,
         vendedor: vendedorSeleccionado,
         noFactura: noFactura,
-        estado: "completada"
+        estado: "completada",
+        condicionPago,
+        metodoPago,
       }
 
       // Save sale
@@ -394,6 +412,8 @@ export default function VentasPage() {
         vendedor: vendedorSeleccionado,
         vendedor_id: user.id,
         vendedor_nombre: user.nombre,
+        condicion_pago: condicionPago,
+        metodo_pago: metodoPago,
         no_afecta_inventario: noAfectaInventario,
         estado: "completada",
         created_at: fechaISO,
@@ -417,10 +437,14 @@ export default function VentasPage() {
         vr_devolucion: 0,
         abono: 0,
         total: nuevaVenta.total,
+        condicion_pago: condicionPago,
+        metodo_pago: metodoPago,
         tipo: "venta",
         no_afecta_inventario: noAfectaInventario,
         productos: items.map(item => ({
+          codigo: item.producto.codigo,
           referencia: item.producto.codigo,
+          nombre: item.producto.nombre,
           cantidad: item.cantidad,
           descripcion: item.producto.nombre,
           vrVenta: item.precioUnitario,
@@ -499,6 +523,8 @@ export default function VentasPage() {
         setVendedorSeleccionado("")
       }
       setDescuentoGlobal(0)
+      setCondicionPago("Contado")
+      setMetodoPago("Efectivo")
     } catch (error) {
       console.error("Error creating venta:", error)
       toast({
@@ -1045,6 +1071,49 @@ export default function VentasPage() {
                   )}
                 </div>
 
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Condicion de pago</label>
+                  <Select
+                    value={condicionPago}
+                    onValueChange={(value) => setCondicionPago(value as (typeof CONDICIONES_PAGO)[number])}
+                  >
+                    <SelectTrigger className="bg-transparent">
+                      <SelectValue placeholder="Seleccionar condicion" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CONDICIONES_PAGO.map((condicion) => (
+                        <SelectItem key={condicion} value={condicion}>
+                          {condicion}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Metodo de pago</label>
+                  <Select
+                    value={metodoPago}
+                    onValueChange={(value) => setMetodoPago(value as (typeof METODOS_PAGO)[number])}
+                  >
+                    <SelectTrigger className="bg-transparent">
+                      <SelectValue placeholder="Seleccionar metodo de pago" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {METODOS_PAGO.map((metodo) => (
+                        <SelectItem key={metodo} value={metodo}>
+                          {metodo}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {condicionPago === "Credito"
+                      ? "Para ventas a credito puedes dejar 'Por cobrar' o registrar el medio usado."
+                      : "Selecciona como se recibió el pago de esta venta."}
+                  </p>
+                </div>
+
                 <Button
                   className="w-full h-12 text-base btn-press"
                   size="lg"
@@ -1095,6 +1164,14 @@ export default function VentasPage() {
                       <div className="flex justify-between">
                         <span className="text-muted-foreground">Vendedor:</span>
                         <span className="font-medium text-foreground">{vendedorSeleccionado}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Condicion:</span>
+                        <span className="font-medium text-foreground">{condicionPago}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Metodo:</span>
+                        <span className="font-medium text-foreground">{metodoPago}</span>
                       </div>
                       <div className="flex justify-between pt-2 border-t">
                         <span className="font-semibold text-foreground">Total:</span>
@@ -1159,6 +1236,14 @@ export default function VentasPage() {
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Cliente:</span>
                   <span className="font-medium">{ultimaVenta.cliente?.nombre}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Condicion:</span>
+                  <span className="font-medium">{ultimaVenta.condicionPago}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Metodo:</span>
+                  <span className="font-medium">{ultimaVenta.metodoPago}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Total:</span>

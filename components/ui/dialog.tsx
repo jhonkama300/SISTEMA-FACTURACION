@@ -118,14 +118,36 @@ function DialogTitle({
 
 function DialogDescription({
   className,
+  children,
+  asChild,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Description>) {
+  if (asChild) {
+    return (
+      <DialogPrimitive.Description
+        data-slot="dialog-description"
+        className={cn('text-muted-foreground text-sm', className)}
+        asChild
+        {...props}
+      >
+        {children}
+      </DialogPrimitive.Description>
+    )
+  }
+
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn('text-muted-foreground text-sm', className)}
+      asChild
       {...props}
-    />
+    >
+      <div
+        data-slot="dialog-description"
+        className={cn('text-muted-foreground text-sm', className)}
+      >
+        {children}
+      </div>
+    </DialogPrimitive.Description>
   )
 }
 

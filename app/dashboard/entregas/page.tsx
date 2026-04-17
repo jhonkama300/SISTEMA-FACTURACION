@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -87,6 +88,33 @@ interface Entrega {
 
 const ESTADOS = ["todos", "Pendiente", "Entregada", "Cancelada"] as const
 
+const formatHora12h = (hora?: string) => {
+  if (!hora) return ""
+
+  const normalizedHora = hora.trim()
+  const match = normalizedHora.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/)
+
+  if (match) {
+    const [, hours, minutes, seconds] = match
+    const date = new Date()
+    date.setHours(Number(hours), Number(minutes), Number(seconds || 0), 0)
+    return date.toLocaleTimeString("es-CO", {
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    })
+  }
+
+  const parsed = new Date(`1970-01-01T${normalizedHora}`)
+  if (Number.isNaN(parsed.getTime())) return normalizedHora
+
+  return parsed.toLocaleTimeString("es-CO", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  })
+}
+
 function EstadoBadge({ estado }: { estado: string }) {
   if (estado === "Entregada") {
     return (
@@ -156,10 +184,18 @@ function EntregaRow({
   entrega: Entrega
   onVerDetalle: (e: Entrega) => void
 }) {
+  const fechaSource = entrega.estado === "Entregada" ? entrega.fechaEntrega : entrega.fechaCreacion
   const fecha =
-    entrega.fechaCreacion?.toDate?.()?.toLocaleDateString?.("es-CO") ||
-    (entrega.fechaCreacion?.seconds
-      ? new Date(entrega.fechaCreacion.seconds * 1000).toLocaleDateString("es-CO")
+    (fechaSource instanceof Date
+      ? fechaSource.toLocaleDateString("es-CO")
+      : typeof fechaSource === "string"
+        ? (() => {
+            const parsed = new Date(fechaSource)
+            return Number.isNaN(parsed.getTime()) ? "-" : parsed.toLocaleDateString("es-CO")
+          })()
+        : fechaSource?.toDate?.()?.toLocaleDateString?.("es-CO")) ||
+    (fechaSource?.seconds
+      ? new Date(fechaSource.seconds * 1000).toLocaleDateString("es-CO")
       : "-")
 
   return (
@@ -227,7 +263,7 @@ function EntregaRow({
         {entrega.horaEntrega && (
           <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-1">
             <Clock className="h-3 w-3 flex-shrink-0" />
-            <span>{entrega.horaEntrega}</span>
+            <span>{formatHora12h(entrega.horaEntrega)}</span>
           </p>
         )}
       </div>
@@ -267,10 +303,18 @@ function DistribuidorEntregaCard({
   onCancelar: (e: Entrega) => void
   onVerDetalle: (e: Entrega) => void
 }) {
+  const fechaSource = entrega.estado === "Entregada" ? entrega.fechaEntrega : entrega.fechaCreacion
   const fecha =
-    entrega.fechaCreacion?.toDate?.()?.toLocaleDateString?.("es-CO") ||
-    (entrega.fechaCreacion?.seconds
-      ? new Date(entrega.fechaCreacion.seconds * 1000).toLocaleDateString("es-CO")
+    (fechaSource instanceof Date
+      ? fechaSource.toLocaleDateString("es-CO")
+      : typeof fechaSource === "string"
+        ? (() => {
+            const parsed = new Date(fechaSource)
+            return Number.isNaN(parsed.getTime()) ? "-" : parsed.toLocaleDateString("es-CO")
+          })()
+        : fechaSource?.toDate?.()?.toLocaleDateString?.("es-CO")) ||
+    (fechaSource?.seconds
+      ? new Date(fechaSource.seconds * 1000).toLocaleDateString("es-CO")
       : "-")
 
   const isPendiente = entrega.estado === "Pendiente"
@@ -392,7 +436,7 @@ function DistribuidorEntregaCard({
                       } else if (fecha?.seconds) {
                         fechaStr = new Date(fecha.seconds * 1000).toLocaleDateString("es-CO")
                       }
-                      return fechaStr + (entrega.horaEntrega ? ` a las ${entrega.horaEntrega}` : "")
+                      return fechaStr + (entrega.horaEntrega ? ` a las ${formatHora12h(entrega.horaEntrega)}` : "")
                     })()
                   : ""}
               </p>
@@ -580,21 +624,23 @@ export default function EntregasPage() {
       const insforge = getInsforge()
       const now = new Date()
       const horaFormato = now.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false })
-      await insforge.database.from("entregas").update({
+      const { error } = await insforge.database.from("entregas").update({
         estado: "Entregada",
         fecha_entrega: nowISO(),
         hora_entrega: horaFormato,
         updated_at: nowISO(),
       }).eq("id", entregaToDeliver.id)
+      if (error) throw error
       const update = { estado: "Entregada" as const, fechaEntrega: new Date(), horaEntrega: horaFormato }
       setEntregas((prev) => prev.map((e) => (e.id === entregaToDeliver.id ? { ...e, ...update } : e)))
       setSelectedEntrega((prev) => (prev?.id === entregaToDeliver.id ? { ...prev, ...update } : prev))
-      toast({ title: "Entrega completada", description: `Marcada como entregada a las ${horaFormato}` })
+      toast({ title: "Entrega completada", description: `Marcada como entregada a las ${formatHora12h(horaFormato)}` })
       setShowDeliveredConfirm(false)
       setEntregaToDeliver(null)
       setShowDetailModal(false)
-    } catch (error) {
-      toast({ title: "Error", description: "No se pudo actualizar la entrega", variant: "destructive" })
+    } catch (error: any) {
+      console.error("Error updating entrega:", error)
+      toast({ title: "Error", description: error?.message || "No se pudo actualizar la entrega", variant: "destructive" })
     }
   }
 
@@ -604,19 +650,21 @@ export default function EntregasPage() {
       setAssigningDistribuidor(true)
       const insforge = getInsforge()
       const selectedDist = distribuidores.find((d) => d.id === selectedDistribuidor)
-      await insforge.database.from("entregas").update({
+      const { error } = await insforge.database.from("entregas").update({
         distribuidor_id: selectedDistribuidor,
         distribuidor_nombre: selectedDist?.nombre || "No asignado",
         updated_at: nowISO(),
       }).eq("id", selectedEntrega.id)
+      if (error) throw error
       const update = { distribuidorId: selectedDistribuidor, distribuidorNombre: selectedDist?.nombre || "No asignado" }
       setEntregas((prev) => prev.map((e) => (e.id === selectedEntrega.id ? { ...e, ...update } : e)))
       setSelectedEntrega((prev) => (prev ? { ...prev, ...update } : prev))
       toast({ title: "Distribuidor asignado", description: selectedDist?.nombre })
       setShowAssignDialog(false)
       setSelectedDistribuidor("")
-    } catch (error) {
-      toast({ title: "Error", description: "No se pudo asignar el distribuidor", variant: "destructive" })
+    } catch (error: any) {
+      console.error("Error assigning distribuidor:", error)
+      toast({ title: "Error", description: error?.message || "No se pudo asignar el distribuidor", variant: "destructive" })
     } finally {
       setAssigningDistribuidor(false)
     }
@@ -633,7 +681,8 @@ export default function EntregasPage() {
     try {
       setSavingDescription(true)
       const insforge = getInsforge()
-      await insforge.database.from("entregas").update({ descripcion: descToSave, updated_at: nowISO() }).eq("id", entregaToSaveDesc.id)
+      const { error } = await insforge.database.from("entregas").update({ descripcion: descToSave, updated_at: nowISO() }).eq("id", entregaToSaveDesc.id)
+      if (error) throw error
       setEntregas((prev) => prev.map((e) => (e.id === entregaToSaveDesc.id ? { ...e, descripcion: descToSave } : e)))
       if (selectedEntrega?.id === entregaToSaveDesc.id) setSelectedEntrega({ ...selectedEntrega, descripcion: descToSave })
       toast({ title: "Guardado", description: "Descripción actualizada correctamente" })
@@ -655,20 +704,22 @@ export default function EntregasPage() {
     try {
       setCancelingEntrega(true)
       const insforge = getInsforge()
-      await insforge.database.from("entregas").update({
+      const { error } = await insforge.database.from("entregas").update({
         estado: "Cancelada",
         fecha_cancelacion: nowISO(),
         motivo_cancelacion: cancelationReason,
         updated_at: nowISO(),
       }).eq("id", entrega.id)
+      if (error) throw error
       const update = { estado: "Cancelada" as const, fechaCancelacion: new Date(), motivoCancelacion: cancelationReason }
       setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, ...update } : e)))
       if (selectedEntrega?.id === entrega.id) setSelectedEntrega({ ...selectedEntrega, ...update })
       toast({ title: "Entrega cancelada", description: "La entrega fue cancelada correctamente" })
       setShowCancelConfirm(false)
       setCancelationReason("")
-    } catch (error) {
-      toast({ title: "Error", description: "No se pudo cancelar la entrega", variant: "destructive" })
+    } catch (error: any) {
+      console.error("Error canceling entrega:", error)
+      toast({ title: "Error", description: error?.message || "No se pudo cancelar la entrega", variant: "destructive" })
     } finally {
       setCancelingEntrega(false)
     }
@@ -931,6 +982,9 @@ export default function EntregasPage() {
                   {selectedEntrega?.id.slice(0, 12)}...
                 </code>
               </div>
+              <DialogDescription className="sr-only">
+                Revisa los datos del cliente, productos, novedades y acciones disponibles para la entrega seleccionada.
+              </DialogDescription>
             </DialogHeader>
 
             {selectedEntrega && (
@@ -1039,6 +1093,9 @@ export default function EntregasPage() {
                                 const fecha = selectedEntrega.fechaEntrega
                                 if (fecha instanceof Date) {
                                   return fecha.toLocaleDateString("es-CO")
+                                } else if (typeof fecha === "string") {
+                                  const parsed = new Date(fecha)
+                                  return Number.isNaN(parsed.getTime()) ? "-" : parsed.toLocaleDateString("es-CO")
                                 } else if (fecha?.toDate) {
                                   return fecha.toDate().toLocaleDateString("es-CO")
                                 } else if (fecha?.seconds) {
@@ -1051,7 +1108,9 @@ export default function EntregasPage() {
                       </div>
                       <div>
                         <p className="text-xs text-emerald-600 dark:text-emerald-500 font-medium">Hora</p>
-                        <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300 mt-0.5">{selectedEntrega.horaEntrega || "No registrada"}</p>
+                        <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300 mt-0.5">
+                          {selectedEntrega.horaEntrega ? formatHora12h(selectedEntrega.horaEntrega) : "No registrada"}
+                        </p>
                       </div>
                     </div>
                   </div>
@@ -1146,6 +1205,9 @@ export default function EntregasPage() {
                 <User className="h-5 w-5 text-primary" />
                 Asignar Distribuidor
               </DialogTitle>
+              <DialogDescription className="sr-only">
+                Selecciona el distribuidor que se encargará de esta entrega.
+              </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 pt-2">
               <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1">
@@ -1222,7 +1284,7 @@ export default function EntregasPage() {
                 <CheckCircle2 className="h-5 w-5 text-emerald-600" />
                 ¿Marcar como Entregada?
               </AlertDialogTitle>
-              <AlertDialogDescription>
+              <div className="text-muted-foreground text-sm">
                 {entregaToDeliver && (
                   <div className="space-y-3 mt-3">
                     <p>Confirmas que la entrega <span className="font-semibold text-slate-900">{entregaToDeliver.consecutivo}</span> ha sido entregada exitosamente.</p>
@@ -1245,7 +1307,7 @@ export default function EntregasPage() {
                     </p>
                   </div>
                 )}
-              </AlertDialogDescription>
+              </div>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
@@ -1268,7 +1330,7 @@ export default function EntregasPage() {
                 <MessageSquareText className="h-5 w-5 text-blue-600" />
                 ¿Guardar Novedades?
               </AlertDialogTitle>
-              <AlertDialogDescription>
+              <div className="text-muted-foreground text-sm">
                 {entregaToSaveDesc && (
                   <div className="space-y-3 mt-3">
                     <p>Estás por guardar las novedades para la entrega <span className="font-semibold text-slate-900">{entregaToSaveDesc.consecutivo}</span></p>
@@ -1279,7 +1341,7 @@ export default function EntregasPage() {
                     )}
                   </div>
                 )}
-              </AlertDialogDescription>
+              </div>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
