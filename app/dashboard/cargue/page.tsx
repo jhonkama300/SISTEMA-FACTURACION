@@ -33,7 +33,9 @@ import {
   ClipboardList,
   TrendingDown,
   DollarSign,
+  X,
 } from "lucide-react"
+import { DateTimePicker } from "@/components/ui/datetime-picker"
 
 interface Producto {
   codigo?: string
@@ -92,6 +94,8 @@ export default function CarguePage() {
   const [expandidas, setExpandidas] = useState<Set<string>>(new Set())
   const [searchFactura, setSearchFactura] = useState("")
   const [mostrarConsolidado, setMostrarConsolidado] = useState(false)
+  const [filterDesde, setFilterDesde] = useState<Date | null>(null)
+  const [filterHasta, setFilterHasta] = useState<Date | null>(null)
 
   // Cargar vendedores
   useEffect(() => {
@@ -152,15 +156,24 @@ export default function CarguePage() {
   const colapsarTodas = () => setExpandidas(new Set())
 
   const facturasFiltradas = useMemo(() => {
-    if (!searchFactura) return facturas
-    const s = searchFactura.toLowerCase()
-    return facturas.filter(
-      (f) =>
-        f.noFactura.toLowerCase().includes(s) ||
-        f.nombreCliente.toLowerCase().includes(s) ||
-        f.razonSocial.toLowerCase().includes(s)
-    )
-  }, [facturas, searchFactura])
+    return facturas.filter((f) => {
+      if (searchFactura) {
+        const s = searchFactura.toLowerCase()
+        const matchSearch =
+          f.noFactura.toLowerCase().includes(s) ||
+          f.nombreCliente.toLowerCase().includes(s) ||
+          f.razonSocial.toLowerCase().includes(s)
+        if (!matchSearch) return false
+      }
+      if (filterDesde) {
+        if (new Date(f.fecha) < filterDesde) return false
+      }
+      if (filterHasta) {
+        if (new Date(f.fecha) > filterHasta) return false
+      }
+      return true
+    })
+  }, [facturas, searchFactura, filterDesde, filterHasta])
 
   // Consolidado de productos
   const consolidado = useMemo((): ProductoConsolidado[] => {
@@ -240,6 +253,30 @@ export default function CarguePage() {
               className="pl-9 h-9 bg-white dark:bg-slate-900"
             />
           </div>
+
+          <DateTimePicker
+            value={filterDesde}
+            onChange={setFilterDesde}
+            placeholder="Desde"
+            className="h-9 text-xs w-44 bg-white dark:bg-slate-900"
+          />
+          <DateTimePicker
+            value={filterHasta}
+            onChange={setFilterHasta}
+            placeholder="Hasta"
+            className="h-9 text-xs w-44 bg-white dark:bg-slate-900"
+          />
+          {(filterDesde || filterHasta) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 text-xs text-slate-500 hover:text-slate-700 gap-1 px-2"
+              onClick={() => { setFilterDesde(null); setFilterHasta(null) }}
+            >
+              <X className="h-3 w-3" />
+              Limpiar fechas
+            </Button>
+          )}
 
           <div className="flex gap-2 ml-auto">
             <Button variant="outline" size="sm" onClick={expandirTodas} disabled={facturasFiltradas.length === 0}>

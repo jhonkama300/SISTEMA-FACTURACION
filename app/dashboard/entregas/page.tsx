@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
+import { Label } from "@/components/ui/label"
 import {
   Dialog,
   DialogContent,
@@ -52,7 +53,7 @@ import {
   Ban,
   Loader2,
 } from "lucide-react"
-import { getInsforge, nowISO } from "@/lib/insforge"
+import { getInsforge, nowISO, getNextConsecutivo } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
@@ -297,11 +298,13 @@ function DistribuidorEntregaCard({
   onMarcarEntregada,
   onCancelar,
   onVerDetalle,
+  onCrearDevolucion,
 }: {
   entrega: Entrega
   onMarcarEntregada: (e: Entrega) => void
   onCancelar: (e: Entrega) => void
   onVerDetalle: (e: Entrega) => void
+  onCrearDevolucion: (e: Entrega) => void
 }) {
   const fechaSource = entrega.estado === "Entregada" ? entrega.fechaEntrega : entrega.fechaCreacion
   const fecha =
@@ -485,17 +488,32 @@ function DistribuidorEntregaCard({
             </>
           )}
           {!isPendiente && (
-            <Button
-              variant="outline"
-              className="w-full border-border text-foreground hover:bg-muted h-10"
-              onClick={(e) => {
-                e.stopPropagation()
-                onVerDetalle(entrega)
-              }}
-            >
-              <Eye className="h-4 w-4 mr-2" />
-              Ver Detalles
-            </Button>
+            <div className="flex flex-col gap-2">
+              <Button
+                variant="outline"
+                className="w-full border-border text-foreground hover:bg-muted h-10"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onVerDetalle(entrega)
+                }}
+              >
+                <Eye className="h-4 w-4 mr-2" />
+                Ver Detalles
+              </Button>
+              {entrega.estado === "Entregada" && (
+                <Button
+                  variant="outline"
+                  className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    onCrearDevolucion(entrega)
+                  }}
+                >
+                  <ArrowRight className="h-4 w-4 mr-2 rotate-180" />
+                  Crear devolución
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -530,6 +548,13 @@ export default function EntregasPage() {
   const [showAssignDialog, setShowAssignDialog] = useState(false)
   const [selectedDistribuidor, setSelectedDistribuidor] = useState("")
   const [assigningDistribuidor, setAssigningDistribuidor] = useState(false)
+
+  // Devolucion state
+  const [showDevolucionDialog, setShowDevolucionDialog] = useState(false)
+  const [entregaParaDevolucion, setEntregaParaDevolucion] = useState<Entrega | null>(null)
+  const [devolucionItems, setDevolucionItems] = useState<{ nombre: string; codigo: string; cantidadOriginal: number; cantidadDevuelta: number; precioUnitario: number; motivo: string }[]>([])
+  const [devolucionMotivoGeneral, setDevolucionMotivoGeneral] = useState("")
+  const [creandoDevolucion, setCreandoDevolucion] = useState(false)
 
   const filteredEntregas = entregas.filter((entrega) => {
     const matchesBusqueda =
@@ -641,6 +666,87 @@ export default function EntregasPage() {
     } catch (error: any) {
       console.error("Error updating entrega:", error)
       toast({ title: "Error", description: error?.message || "No se pudo actualizar la entrega", variant: "destructive" })
+    }
+  }
+
+  const handleAbrirDevolucion = (entrega: Entrega) => {
+    setEntregaParaDevolucion(entrega)
+    setDevolucionItems(
+      (entrega.productos || []).map((p) => ({
+        nombre: p.nombre,
+        codigo: p.codigo,
+        cantidadOriginal: p.cantidad,
+        cantidadDevuelta: 0,
+        precioUnitario: p.precioUnitario,
+        motivo: "",
+      }))
+    )
+    setDevolucionMotivoGeneral("")
+    setShowDevolucionDialog(true)
+  }
+
+  const handleConfirmarDevolucion = async () => {
+    if (!entregaParaDevolucion) return
+    const itemsADevolver = devolucionItems.filter((i) => i.cantidadDevuelta > 0)
+    if (itemsADevolver.length === 0) {
+      toast({ title: "Sin productos", description: "Selecciona al menos un producto y cantidad a devolver.", variant: "destructive" })
+      return
+    }
+    if (!devolucionMotivoGeneral.trim()) {
+      toast({ title: "Motivo requerido", description: "Ingresa el motivo general de la devolución.", variant: "destructive" })
+      return
+    }
+    setCreandoDevolucion(true)
+    try {
+      const insforge = getInsforge()
+
+      // Buscar la factura asociada al venta_id
+      const { data: facturasData } = await insforge.database
+        .from("facturas")
+        .select("id,no_factura,cliente_id,nombre_cliente,vendedor")
+        .eq("venta_id", entregaParaDevolucion.ventaId)
+        .limit(1)
+      const factura = facturasData && facturasData.length > 0 ? facturasData[0] as any : null
+
+      const productosDevolucion = itemsADevolver.map((p) => ({
+        productoId: "",
+        nombre: p.nombre,
+        codigo: p.codigo,
+        cantidadOriginal: p.cantidadOriginal,
+        cantidadDevuelta: p.cantidadDevuelta,
+        precioUnitario: p.precioUnitario,
+        subtotal: p.cantidadDevuelta * p.precioUnitario,
+        motivo: p.motivo || devolucionMotivoGeneral,
+      }))
+      const totalDevolucion = productosDevolucion.reduce((s, p) => s + p.subtotal, 0)
+      const consecutivo = await getNextConsecutivo("devoluciones", "consecutivo", "DEV-", 3)
+
+      await insforge.database.from("devoluciones").insert({
+        consecutivo,
+        factura_id: factura?.id || "",
+        no_factura: factura?.no_factura || entregaParaDevolucion.consecutivo,
+        cliente_id: entregaParaDevolucion.clienteId || "",
+        cliente_nombre: entregaParaDevolucion.clienteNombre,
+        vendedor: factura?.vendedor || "",
+        productos: productosDevolucion,
+        total: totalDevolucion,
+        motivo: devolucionMotivoGeneral,
+        estado: "Pendiente",
+        creada_por: user?.email || user?.nombre || "Distribuidor",
+        fecha_creacion: nowISO(),
+        stock_restaurado: false,
+      })
+
+      toast({ title: "Devolución creada", description: `${consecutivo} fue enviada para aprobación del administrador.` })
+      setShowDevolucionDialog(false)
+      setEntregaParaDevolucion(null)
+      setDevolucionItems([])
+      setDevolucionMotivoGeneral("")
+    } catch (err: any) {
+      console.error("Error creando devolucion:", err)
+      toast({ title: "Error", description: err?.message || "No se pudo crear la devolución", variant: "destructive" })
+    } finally {
+      setCreandoDevolucion(false)
     }
   }
 
@@ -859,6 +965,7 @@ export default function EntregasPage() {
                           setSelectedEntrega(e)
                           setShowDetailModal(true)
                         }}
+                        onCrearDevolucion={handleAbrirDevolucion}
                       />
                     ))}
                   </div>
@@ -1366,6 +1473,111 @@ export default function EntregasPage() {
           </AlertDialogContent>
         </AlertDialog>
       </div>
+
+      {/* ── Dialog: Crear devolución desde entrega ── */}
+      <Dialog open={showDevolucionDialog} onOpenChange={setShowDevolucionDialog}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-600">
+              <ArrowRight className="h-5 w-5 rotate-180" />
+              Crear devolución
+            </DialogTitle>
+            <DialogDescription>
+              Entrega: <span className="font-semibold">{entregaParaDevolucion?.consecutivo}</span> —{" "}
+              <span className="font-semibold">{entregaParaDevolucion?.clienteNombre}</span>
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {/* Motivo general */}
+            <div className="space-y-1.5">
+              <Label className="text-sm font-medium">Motivo general de la devolución <span className="text-red-500">*</span></Label>
+              <Textarea
+                placeholder="Explica el motivo de la devolución..."
+                value={devolucionMotivoGeneral}
+                onChange={(e) => setDevolucionMotivoGeneral(e.target.value)}
+                rows={2}
+              />
+            </div>
+
+            {/* Productos */}
+            <div>
+              <Label className="text-sm font-medium mb-2 block">Productos a devolver</Label>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+                <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-500 uppercase">
+                  <div className="col-span-5">Producto</div>
+                  <div className="col-span-2 text-center">Cant. orig.</div>
+                  <div className="col-span-2 text-center">A devolver</div>
+                  <div className="col-span-3">Motivo específico</div>
+                </div>
+                {devolucionItems.map((item, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 px-3 py-2.5 border-t border-slate-100 dark:border-slate-700 items-center">
+                    <div className="col-span-5">
+                      <p className="text-sm font-medium leading-tight">{item.nombre}</p>
+                      {item.codigo && <p className="text-xs text-slate-400">{item.codigo}</p>}
+                    </div>
+                    <div className="col-span-2 text-center">
+                      <span className="text-sm font-semibold">{item.cantidadOriginal}</span>
+                    </div>
+                    <div className="col-span-2 text-center">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={item.cantidadOriginal}
+                        value={item.cantidadDevuelta}
+                        onChange={(e) => {
+                          const val = Math.min(item.cantidadOriginal, Math.max(0, parseInt(e.target.value) || 0))
+                          setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, cantidadDevuelta: val } : p))
+                        }}
+                        className="h-8 text-center text-sm w-full"
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <Input
+                        placeholder="Opcional"
+                        value={item.motivo}
+                        onChange={(e) => setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, motivo: e.target.value } : p))}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Resumen */}
+            {devolucionItems.some((i) => i.cantidadDevuelta > 0) && (
+              <div className="rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 px-4 py-3">
+                <p className="text-sm font-semibold text-amber-700 dark:text-amber-300 mb-1">Resumen de devolución</p>
+                {devolucionItems.filter((i) => i.cantidadDevuelta > 0).map((i, idx) => (
+                  <div key={idx} className="flex justify-between text-xs text-amber-600 dark:text-amber-400">
+                    <span>{i.cantidadDevuelta}x {i.nombre}</span>
+                    <span>${(i.cantidadDevuelta * i.precioUnitario).toLocaleString("es-CO")}</span>
+                  </div>
+                ))}
+                <div className="flex justify-between text-sm font-bold text-amber-700 dark:text-amber-300 border-t border-amber-200 dark:border-amber-700 mt-2 pt-2">
+                  <span>Total a devolver</span>
+                  <span>${devolucionItems.filter((i) => i.cantidadDevuelta > 0).reduce((s, i) => s + i.cantidadDevuelta * i.precioUnitario, 0).toLocaleString("es-CO")}</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setShowDevolucionDialog(false)} disabled={creandoDevolucion}>
+              Cancelar
+            </Button>
+            <Button
+              className="bg-amber-600 hover:bg-amber-700 text-white gap-2"
+              disabled={creandoDevolucion || !devolucionMotivoGeneral.trim() || !devolucionItems.some((i) => i.cantidadDevuelta > 0)}
+              onClick={handleConfirmarDevolucion}
+            >
+              {creandoDevolucion ? <><Loader2 className="h-4 w-4 animate-spin" />Enviando...</> : <><ArrowRight className="h-4 w-4 rotate-180" />Enviar devolución</>}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
     </ProtectedRoute>
   )
 }
