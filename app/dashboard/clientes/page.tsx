@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { getInsforge } from "@/lib/insforge"
+import { notif } from "@/lib/notifications"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -263,6 +264,7 @@ export default function ClientesPage() {
 
       if (error) throw error
 
+      void notif.clienteCreado(cliNombre)
       toast({
         title: "Éxito",
         description: "Cliente registrado correctamente"
@@ -365,6 +367,7 @@ export default function ClientesPage() {
       const insforge = getInsforge()
       await insforge.database.from("clientes").delete().eq("id", selectedCliente.id)
 
+      void notif.clienteEliminado(selectedCliente.nombre || "")
       toast({
         title: "Éxito",
         description: "Cliente eliminado correctamente"

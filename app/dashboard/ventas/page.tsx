@@ -1,5 +1,6 @@
 "use client"
 
+import { notif } from "@/lib/notifications"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useMemo } from "react"
 import { useRouter } from "next/navigation"
@@ -472,6 +473,10 @@ export default function VentasPage() {
             const prod = prodData[0] as any
             const newStock = Math.max(0, (prod.stock || 0) - item.cantidad)
             await insforge.database.from("productos").update({ stock: newStock }).eq("id", String(item.producto.id))
+            const minimo = prod.stock_minimo ?? prod.stockMinimo ?? 10
+            if (newStock <= minimo) {
+              void notif.stockBajo(prod.nombre || item.producto.nombre, newStock)
+            }
           }
         }
       }
@@ -519,6 +524,7 @@ export default function VentasPage() {
       setConfirmVentaOpen(false)
       setNoAfectaInventario(false)
       setVentaExitosa(true)
+      void notif.ventaCreada(noFactura, clienteSeleccionado?.nombre || "Cliente Mostrador")
 
       toast({
         title: "Éxito",
@@ -1193,7 +1199,7 @@ export default function VentasPage() {
                 </div>
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <div className="flex items-center gap-3 bg-blue-50 p-4 rounded-lg border border-blue-200 mt-4">
+            <div className="flex items-center gap-3 bg-blue-50 dark:bg-blue-950/30 p-4 rounded-lg border border-blue-200 dark:border-blue-800 mt-4">
               <Checkbox
                 id="no-afecta-inventario"
                 checked={noAfectaInventario}

@@ -1,9 +1,9 @@
 "use client"
 
-// Force module refresh
-
+import { notif } from "@/lib/notifications"
 import { ProtectedRoute } from "@/components/protected-route"
-import { useState, useCallback, useEffect, useMemo } from "react"
+import { useState, useCallback, useEffect, useMemo, useRef } from "react"
+import { useSearchParams, useRouter } from "next/navigation"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { getInsforge, generateId, nowISO, getNextConsecutivo } from "@/lib/insforge"
@@ -144,6 +144,9 @@ const formatCurrency = (value: number) =>
 export default function FacturacionPage() {
   const { user } = useAuth()
   const { toast } = useToast()
+  const searchParams = useSearchParams()
+  const router = useRouter()
+  const autoOpenRef = useRef<string | null>(searchParams.get("preview"))
 
   const [facturas, setFacturas] = useState<Factura[]>([])
   const [searchText, setSearchText] = useState("")
@@ -275,6 +278,20 @@ export default function FacturacionPage() {
       setVentasConEntrega(realtimeData.ventasConEntrega)
     }
   }, [realtimeData])
+
+  // Auto-open preview when navigated from a notification link (?preview=FAC-XXXX)
+  useEffect(() => {
+    const noFactura = autoOpenRef.current
+    if (!noFactura || !facturas.length) return
+    const target = facturas.find(
+      (f) => f.noFactura === noFactura || f.noFactura === decodeURIComponent(noFactura)
+    )
+    if (!target) return
+    autoOpenRef.current = null // only open once
+    handleOpenFactura(target)
+    // Remove query param from URL without reloading
+    router.replace("/dashboard/facturacion", { scroll: false })
+  }, [facturas])
 
   useEffect(() => {
     if (facturaOpen) return
@@ -546,6 +563,10 @@ export default function FacturacionPage() {
               }).eq("id", producto.id)
 
               console.log(`[Edit Factura] Stock deducted: ${producto.nombre} -${deductQty} (was ${currentStock}, now ${newStock})`)
+              const minimo = producto.stock_minimo ?? 10
+              if (newStock <= minimo) {
+                void notif.stockBajo(producto.nombre, newStock)
+              }
             }
           } else {
             console.warn(`[Edit Factura] Product not found in inventory: ${key}`)
@@ -729,6 +750,7 @@ export default function FacturacionPage() {
       )
 
       const stockMsg = !facturaToAnular.noAfectaInventario ? " El inventario fue restaurado." : ""
+      void notif.facturaAnulada(facturaToAnular.noFactura)
       toast({
         title: "Factura anulada",
         description: `La factura ${facturaToAnular.noFactura} fue anulada correctamente${facturaToAnular.ventaId ? " y su entrega fue cancelada." : "."}${stockMsg}`,
@@ -808,6 +830,7 @@ export default function FacturacionPage() {
         no_factura: facturaParaEntrega.noFactura,
       })
 
+      void notif.entregaCreada(consecutivo, facturaParaEntrega?.nombreCliente || "")
       toast({ title: "Entrega creada", description: `Entrega ${consecutivo} asignada a ${dist?.nombre}` })
       setShowEntregaConfirm(false)
       setAsignarDistribuidorOpen(false)
@@ -895,6 +918,8 @@ export default function FacturacionPage() {
         fecha_creacion: nowISO(),
         stock_restaurado: false,
       })
+
+      await notif.devolucionCreada(consecutivo, facturaParaDevolucion.nombreCliente || "Cliente Mostrador")
 
       toast({
         title: "Devolucion creada",
@@ -2010,7 +2035,7 @@ export default function FacturacionPage() {
                               <p className="text-sm text-slate-400 line-through">
                                 {formatCurrency((factura.vrFactura || 0) + (factura.totalDevuelto || 0))}
                               </p>
-                              <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400 line-through">
+                              <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
                                 {formatCurrency(factura.vrFactura || factura.total || 0)}
                               </p>
                               <p className="text-[10px] text-emerald-600 dark:text-emerald-500">

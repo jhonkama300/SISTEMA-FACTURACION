@@ -1,5 +1,6 @@
 "use client"
 
+import { notif } from "@/lib/notifications"
 import React, { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -52,6 +53,7 @@ import {
   Navigation,
   Ban,
   Loader2,
+  RotateCcw,
 } from "lucide-react"
 import { getInsforge, nowISO, getNextConsecutivo } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
@@ -85,6 +87,7 @@ interface Entrega {
   distribuidorNombre: string
   descripcion?: string
   motivoCancelacion?: string
+  devolucion?: { consecutivo: string; estado: string; total: number }
 }
 
 const ESTADOS = ["todos", "Pendiente", "Entregada", "Cancelada"] as const
@@ -137,6 +140,31 @@ function EstadoBadge({ estado }: { estado: string }) {
     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
       <Zap className="h-3 w-3" />
       Pendiente
+    </span>
+  )
+}
+
+function DevolucionBadge({ estado }: { estado: string }) {
+  if (estado === "Aprobada") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+        <RotateCcw className="h-3 w-3" />
+        Dev. Aprobada
+      </span>
+    )
+  }
+  if (estado === "Rechazada") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800">
+        <RotateCcw className="h-3 w-3" />
+        Dev. Rechazada
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
+      <RotateCcw className="h-3 w-3" />
+      Dev. Pendiente
     </span>
   )
 }
@@ -277,8 +305,9 @@ function EntregaRow({
       </div>
 
       {/* Estado */}
-      <div className="w-32 flex-shrink-0 px-4 py-3.5">
+      <div className="w-32 flex-shrink-0 px-4 py-3.5 space-y-1">
         <EstadoBadge estado={entrega.estado} />
+        {entrega.devolucion && <DevolucionBadge estado={entrega.devolucion.estado} />}
       </div>
 
       {/* Acción */}
@@ -340,6 +369,7 @@ function DistribuidorEntregaCard({
         <div className="flex items-start justify-between">
           <div className="flex flex-col gap-1">
             <EstadoBadge estado={entrega.estado} />
+            {entrega.devolucion && <DevolucionBadge estado={entrega.devolucion.estado} />}
             <p className="text-[11px] font-mono font-semibold text-muted-foreground">{entrega.consecutivo}</p>
           </div>
           <div className="text-right">
@@ -500,7 +530,7 @@ function DistribuidorEntregaCard({
                 <Eye className="h-4 w-4 mr-2" />
                 Ver Detalles
               </Button>
-              {entrega.estado === "Entregada" && (
+              {entrega.estado === "Entregada" && !entrega.devolucion && (
                 <Button
                   variant="outline"
                   className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
@@ -596,6 +626,19 @@ export default function EntregasPage() {
       motivoCancelacion: (d.motivo_cancelacion as string) || undefined,
     }))
 
+    const { data: devolucionesData } = await insforge.database
+      .from("devoluciones")
+      .select("consecutivo,estado,total,entrega_id,no_factura")
+    const devoluciones = (devolucionesData || []) as any[]
+    const devById = new Map(devoluciones.filter((d) => d.entrega_id).map((d) => [d.entrega_id, d]))
+    const devByConsecutivo = new Map(devoluciones.filter((d) => !d.entrega_id && d.no_factura).map((d) => [d.no_factura, d]))
+    entregasList = entregasList.map((e) => {
+      const dev = devById.get(e.id) || devByConsecutivo.get(e.consecutivo)
+      return dev
+        ? { ...e, devolucion: { consecutivo: dev.consecutivo, estado: dev.estado, total: Number(dev.total || 0) } }
+        : e
+    })
+
     if (user?.rol === "Distribuidor") {
       entregasList = entregasList.filter((e) => e.distribuidorId === user.id)
     } else if (user?.rol !== "Administrador") {
@@ -606,7 +649,7 @@ export default function EntregasPage() {
 
   const { data: entregasRealtime, loading: entregasLoading } = useRealtimeData(
     loadEntregasData,
-    ["entregas"],
+    ["entregas", "devoluciones"],
     !!user?.id
   )
 
@@ -659,6 +702,7 @@ export default function EntregasPage() {
       const update = { estado: "Entregada" as const, fechaEntrega: new Date(), horaEntrega: horaFormato }
       setEntregas((prev) => prev.map((e) => (e.id === entregaToDeliver.id ? { ...e, ...update } : e)))
       setSelectedEntrega((prev) => (prev?.id === entregaToDeliver.id ? { ...prev, ...update } : prev))
+      void notif.entregaCompletada(entregaToDeliver.consecutivo, entregaToDeliver.clienteNombre || "")
       toast({ title: "Entrega completada", description: `Marcada como entregada a las ${formatHora12h(horaFormato)}` })
       setShowDeliveredConfirm(false)
       setEntregaToDeliver(null)
@@ -725,6 +769,7 @@ export default function EntregasPage() {
         consecutivo,
         factura_id: factura?.id || "",
         no_factura: factura?.no_factura || entregaParaDevolucion.consecutivo,
+        entrega_id: entregaParaDevolucion.id,
         cliente_id: entregaParaDevolucion.clienteId || "",
         cliente_nombre: entregaParaDevolucion.clienteNombre,
         vendedor: factura?.vendedor || "",
@@ -736,6 +781,8 @@ export default function EntregasPage() {
         fecha_creacion: nowISO(),
         stock_restaurado: false,
       })
+
+      await notif.devolucionCreada(consecutivo, entregaParaDevolucion.clienteNombre)
 
       toast({ title: "Devolución creada", description: `${consecutivo} fue enviada para aprobación del administrador.` })
       setShowDevolucionDialog(false)
@@ -820,6 +867,7 @@ export default function EntregasPage() {
       const update = { estado: "Cancelada" as const, fechaCancelacion: new Date(), motivoCancelacion: cancelationReason }
       setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, ...update } : e)))
       if (selectedEntrega?.id === entrega.id) setSelectedEntrega({ ...selectedEntrega, ...update })
+      void notif.entregaCancelada(entrega.consecutivo)
       toast({ title: "Entrega cancelada", description: "La entrega fue cancelada correctamente" })
       setShowCancelConfirm(false)
       setCancelationReason("")

@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -207,6 +208,7 @@ const getPreviousRange = (range: DateRange): DateRange => {
 // ─── Main Component ──────────────────────────────────────────────────────────
 
 export function AdminDashboard() {
+  const router = useRouter()
   const [timePeriod, setTimePeriod] = useState<TimePeriod>("month")
   const [customStart, setCustomStart] = useState("")
   const [customEnd, setCustomEnd] = useState("")
@@ -481,7 +483,7 @@ export function AdminDashboard() {
       {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-3xl font-bold text-foreground">Panel Principal</h1>
+          <h1 className="text-3xl font-bold text-foreground">Tablero Estadistico Principal</h1>
           <p className="text-muted-foreground mt-1">
             Resumen general de tu negocio &mdash; {dateRange.label}
           </p>
@@ -535,94 +537,16 @@ export function AdminDashboard() {
         </div>
       </div>
 
-      {/* ─── KPI Cards ───────────────────────────────────────────────────── */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        {/* Total Ventas */}
-        <KpiCard
-          title="Total Ventas"
-          value={formatCurrency(d.totalVentas)}
-          icon={DollarSign}
-          iconColor="text-emerald-600"
-          iconBg="bg-emerald-50 dark:bg-emerald-950/30"
-          change={`${trends?.ventas.value}% vs anterior`}
-          trend={trends?.ventas.isPositive ? "up" : "down"}
-        />
-
-        {/* Ganancias Netas */}
-        <KpiCard
-          title="Ganancias Netas"
-          value={formatCurrency(d.gananciasNetas)}
-          icon={PiggyBank}
-          iconColor="text-blue-600"
-          iconBg="bg-blue-50 dark:bg-blue-950/30"
-          change={`Margen: ${d.margenPromedio.toFixed(1)}%`}
-          trend={d.gananciasNetas >= 0 ? "up" : "down"}
-        />
-
-        {/* Total Compras */}
-        <KpiCard
-          title="Total Compras"
-          value={formatCurrency(d.totalCompras)}
-          icon={ShoppingCart}
-          iconColor="text-violet-600"
-          iconBg="bg-violet-50 dark:bg-violet-950/30"
-          change={`${trends?.compras.value}% vs anterior`}
-          trend={trends?.compras.isPositive ? "up" : "down"}
-        />
-
-        {/* Ticket Promedio */}
-        <KpiCard
-          title="Ticket Promedio"
-          value={formatCurrency(d.ticketPromedio)}
-          icon={Receipt}
-          iconColor="text-amber-600"
-          iconBg="bg-amber-50 dark:bg-amber-950/30"
-          change={`${d.totalFacturas} facturas`}
-          trend="up"
-        />
-      </div>
-
-      {/* ─── Secondary KPIs ──────────────────────────────────────────────── */}
-      <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
-        <KpiCard
-          title="Entregas Pendientes"
-          value={d.totalEntregasPendientes.toString()}
-          icon={Truck}
-          iconColor="text-orange-600"
-          iconBg="bg-orange-50 dark:bg-orange-950/30"
-          change={`${d.totalEntregasEntregadas} entregadas`}
-          trend={d.totalEntregasPendientes > 5 ? "down" : "up"}
-        />
-
-        <KpiCard
-          title="Productos"
-          value={d.productosTotales.toString()}
-          icon={Package}
-          iconColor="text-cyan-600"
-          iconBg="bg-cyan-50 dark:bg-cyan-950/30"
-          change={`${d.productosBajoStock} bajo stock`}
-          trend={d.productosBajoStock > 0 ? "down" : "up"}
-        />
-
-        <KpiCard
-          title="Clientes"
-          value={d.clientesTotales.toString()}
-          icon={Users}
-          iconColor="text-purple-600"
-          iconBg="bg-purple-50 dark:bg-purple-950/30"
-          change={`${d.proveedoresActivos} proveedores`}
-          trend="up"
-        />
-
-        <KpiCard
-          title="Valor Inventario"
-          value={formatCurrency(d.valorInventario)}
-          icon={Wallet}
-          iconColor="text-teal-600"
-          iconBg="bg-teal-50 dark:bg-teal-950/30"
-          change={`${d.productosTotales} productos`}
-          trend="up"
-        />
+      {/* ─── KPI Cards — single row of 8 ────────────────────────────────── */}
+      <div className="grid gap-2 grid-cols-4 lg:grid-cols-8">
+        <KpiCard title="Total Ventas"        value={formatCurrency(d.totalVentas)}              icon={DollarSign}   iconColor="text-emerald-600" iconBg="bg-emerald-50 dark:bg-emerald-950/30" change={`${trends?.ventas.value}% vs anterior`}                    trend={trends?.ventas.isPositive ? "up" : "down"} />
+        <KpiCard title="Ganancias Netas"     value={formatCurrency(d.gananciasNetas)}            icon={PiggyBank}    iconColor="text-blue-600"    iconBg="bg-blue-50 dark:bg-blue-950/30"       change={`Margen: ${d.margenPromedio.toFixed(1)}%`}                 trend={d.gananciasNetas >= 0 ? "up" : "down"} />
+        <KpiCard title="Total Compras"       value={formatCurrency(d.totalCompras)}              icon={ShoppingCart} iconColor="text-violet-600"  iconBg="bg-violet-50 dark:bg-violet-950/30"   change={`${trends?.compras.value}% vs anterior`}                   trend={trends?.compras.isPositive ? "up" : "down"} />
+        <KpiCard title="Ticket Promedio"     value={formatCurrency(d.ticketPromedio)}            icon={Receipt}      iconColor="text-amber-600"   iconBg="bg-amber-50 dark:bg-amber-950/30"     change={`${d.totalFacturas} facturas`}                             trend="up" />
+        <KpiCard title="Entregas Pendientes" value={d.totalEntregasPendientes.toString()}        icon={Truck}        iconColor="text-orange-600"  iconBg="bg-orange-50 dark:bg-orange-950/30"   change={`${d.totalEntregasEntregadas} entregadas`}                 trend={d.totalEntregasPendientes > 5 ? "down" : "up"} />
+        <KpiCard title="Productos"           value={d.productosTotales.toString()}               icon={Package}      iconColor="text-cyan-600"    iconBg="bg-cyan-50 dark:bg-cyan-950/30"       change={`${d.productosBajoStock} bajo stock`}                      trend={d.productosBajoStock > 0 ? "down" : "up"} />
+        <KpiCard title="Clientes"            value={d.clientesTotales.toString()}                icon={Users}        iconColor="text-purple-600"  iconBg="bg-purple-50 dark:bg-purple-950/30"   change={`${d.proveedoresActivos} proveedores`}                     trend="up" />
+        <KpiCard title="Valor Inventario"    value={formatCurrency(d.valorInventario)}           icon={Wallet}       iconColor="text-teal-600"    iconBg="bg-teal-50 dark:bg-teal-950/30"       change={`${d.productosTotales} productos`}                         trend="up" />
       </div>
 
       {/* ─── Charts Row 1: Revenue + Trend ───────────────────────────────── */}
@@ -805,7 +729,8 @@ export function AdminDashboard() {
               {d.recentInvoices.map((inv) => (
                 <div
                   key={inv.id}
-                  className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors"
+                  className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-muted/50 transition-colors cursor-pointer"
+                  onClick={() => router.push(`/dashboard/facturacion?preview=${encodeURIComponent(inv.noFactura)}`)}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     {inv.state === "anulada" ? (
@@ -935,19 +860,19 @@ function KpiCard({
 }) {
   return (
     <Card className="hover:shadow-md transition-shadow">
-      <CardHeader className="flex flex-row items-center justify-between pb-2 p-4 sm:p-5 sm:pb-2">
-        <CardTitle className="text-xs font-medium text-muted-foreground">{title}</CardTitle>
-        <div className={`p-1.5 rounded-lg ${iconBg}`}>
-          <Icon className={`h-4 w-4 ${iconColor}`} />
+      <CardContent className="p-3">
+        <div className="flex items-center justify-between mb-1.5">
+          <p className="text-[11px] font-medium text-muted-foreground leading-tight">{title}</p>
+          <div className={`p-1 rounded-md ${iconBg}`}>
+            <Icon className={`h-3 w-3 ${iconColor}`} />
+          </div>
         </div>
-      </CardHeader>
-      <CardContent className="p-4 sm:p-5 pt-0 sm:pt-0">
-        <div className="text-xl sm:text-2xl font-bold text-foreground">{value}</div>
-        <div className={`flex items-center gap-1 text-xs mt-1 ${
+        <div className="text-base font-bold text-foreground leading-tight">{value}</div>
+        <div className={`flex items-center gap-0.5 text-[10px] mt-1 ${
           trend === "up" ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"
         }`}>
-          {trend === "up" ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
-          <span>{change}</span>
+          {trend === "up" ? <ArrowUpRight className="h-2.5 w-2.5" /> : <ArrowDownRight className="h-2.5 w-2.5" />}
+          <span className="truncate">{change}</span>
         </div>
       </CardContent>
     </Card>

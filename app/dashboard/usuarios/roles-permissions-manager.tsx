@@ -16,6 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Loader2, Plus, Trash2, ShieldCheck } from "lucide-react"
 import { getInsforge } from "@/lib/insforge"
@@ -38,6 +39,8 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
 
   const [selectedRoleId, setSelectedRoleId] = useState<string>("")
   const [draftViews, setDraftViews] = useState<Set<string>>(new Set())
+  const [selectedRoleName, setSelectedRoleName] = useState("")
+  const [selectedRoleDescription, setSelectedRoleDescription] = useState("")
   const [saving, setSaving] = useState(false)
 
   const [newRoleName, setNewRoleName] = useState("")
@@ -46,6 +49,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
 
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteBusy, setDeleteBusy] = useState(false)
+  const [showSaveConfirm, setShowSaveConfirm] = useState(false)
 
   const loadRoles = useCallback(async (): Promise<RoleRow[]> => {
     const { data, error } = await insforge.database
@@ -68,30 +72,33 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
 
   const { data: roles, loading, refetch } = useRealtimeData(loadRoles, ["roles"])
 
-  const selectedRole = useMemo(() => {
-    const list = roles || []
-    return list.find((r) => r.id === selectedRoleId) || null
-  }, [roles, selectedRoleId])
+  const visibleRoles = useMemo(() => {
+    return (roles || []).filter((role) => role.name !== "Administrador")
+  }, [roles])
 
-  // Keep draft in sync when selection changes or roles update.
+  const selectedRole = useMemo(() => {
+    return visibleRoles.find((r) => r.id === selectedRoleId) || null
+  }, [visibleRoles, selectedRoleId])
+
+  // Keep selected role details and draft in sync when selection changes or roles update.
   useEffect(() => {
     if (!selectedRole) {
       setDraftViews(new Set())
-      return
-    }
-    if (selectedRole.name === "Administrador") {
-      setDraftViews(new Set(DEFAULT_ROLE_VIEW_ACCESS.Administrador))
+      setSelectedRoleName("")
+      setSelectedRoleDescription("")
       return
     }
     setDraftViews(new Set(selectedRole.allowed_views || []))
+    setSelectedRoleName(selectedRole.name)
+    setSelectedRoleDescription(selectedRole.description || "")
   }, [selectedRole])
 
-  // Auto-select first role.
   useEffect(() => {
-    if (selectedRoleId) return
-    if (!roles || roles.length === 0) return
-    setSelectedRoleId(roles[0].id)
-  }, [roles, selectedRoleId])
+    if (!selectedRoleId) return
+    if (selectedRole) return
+    if (!visibleRoles || visibleRoles.length === 0) return
+    setSelectedRoleId("")
+  }, [visibleRoles, selectedRoleId, selectedRole])
 
   const toggleView = (key: string) => {
     setDraftViews((prev) => {
@@ -110,7 +117,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
       toast({ title: "Error", description: "El nombre del rol es obligatorio", variant: "destructive" })
       return
     }
-    if (SYSTEM_ROLES.has(name)) {
+    if (SYSTEM_ROLES.has(name) || (roles || []).some((role) => role.name === name)) {
       toast({ title: "Error", description: "Ese nombre de rol ya existe en el sistema", variant: "destructive" })
       return
     }
@@ -151,16 +158,50 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
       return
     }
 
+    const trimmedName = selectedRoleName.trim()
+    const trimmedDescription = selectedRoleDescription.trim()
+
+    if (!trimmedName) {
+      toast({ title: "Error", description: "El nombre del rol no puede estar vacío", variant: "destructive" })
+      return
+    }
+
+    if (trimmedName !== selectedRole.name) {
+      const duplicateRole = (roles || []).some((role) => role.name === trimmedName && role.id !== selectedRole.id)
+      if (duplicateRole || SYSTEM_ROLES.has(trimmedName)) {
+        toast({ title: "Error", description: "Ya existe un rol con ese nombre", variant: "destructive" })
+        return
+      }
+    }
+
     try {
       setSaving(true)
       const nextViews = Array.from(draftViews)
+      const updates: Record<string, unknown> = {
+        allowed_views: nextViews,
+        description: trimmedDescription,
+      }
+
+      const nameChanged = trimmedName !== selectedRole.name
+      if (nameChanged) {
+        updates.name = trimmedName
+      }
 
       const { error } = await insforge.database
         .from("roles")
-        .update({ allowed_views: nextViews })
+        .update(updates)
         .eq("id", selectedRole.id)
 
       if (error) throw error
+
+      if (nameChanged) {
+        const { error: userError } = await insforge.database
+          .from("usuarios")
+          .update({ rol: trimmedName, updated_at: new Date().toISOString() })
+          .eq("rol", selectedRole.name)
+
+        if (userError) throw userError
+      }
 
       toast({ title: "Permisos guardados", description: "Los permisos del rol fueron actualizados" })
       await refetch()
@@ -226,7 +267,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
+    <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -235,38 +276,58 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
           </CardTitle>
           <CardDescription>Gestiona roles y permisos de acceso a vistas.</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-5">
-          <div className="space-y-3">
-            <Label htmlFor="new-role">Nuevo rol</Label>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="role-name">{selectedRole ? "Editar rol" : "Nuevo rol"}</Label>
             <Input
-              id="new-role"
+              id="role-name"
               placeholder="Ej: Supervisor"
-              value={newRoleName}
-              onChange={(e) => setNewRoleName(e.target.value)}
-              disabled={creating}
+              value={selectedRole ? selectedRoleName : newRoleName}
+              onChange={(e) => selectedRole ? setSelectedRoleName(e.target.value) : setNewRoleName(e.target.value)}
+              disabled={creating || saving}
             />
             <Input
+              id="role-description"
               placeholder="Descripcion (opcional)"
-              value={newRoleDescription}
-              onChange={(e) => setNewRoleDescription(e.target.value)}
-              disabled={creating}
+              value={selectedRole ? selectedRoleDescription : newRoleDescription}
+              onChange={(e) => selectedRole ? setSelectedRoleDescription(e.target.value) : setNewRoleDescription(e.target.value)}
+              disabled={creating || saving}
             />
-            <Button onClick={handleCreateRole} disabled={creating} className="w-full gap-2">
-              {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-              Crear rol
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                onClick={selectedRole ? handleSave : handleCreateRole}
+                disabled={creating || saving}
+                className="flex-1 gap-2"
+              >
+                {creating || saving ? <Loader2 className="h-4 w-4 animate-spin" /> : selectedRole ? <ShieldCheck className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                {selectedRole ? "Guardar cambios" : "Crear rol"}
+              </Button>
+              {selectedRole ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSelectedRoleId("")
+                    setSelectedRoleName("")
+                    setSelectedRoleDescription("")
+                  }}
+                  disabled={creating || saving}
+                >
+                  Nuevo rol
+                </Button>
+              ) : null}
+            </div>
           </div>
 
           <div className="h-px bg-border" />
 
           {loading ? (
-            <div className="flex items-center justify-center py-10 text-muted-foreground">
+            <div className="flex items-center justify-center py-8 text-muted-foreground">
               <Loader2 className="h-5 w-5 animate-spin mr-2" />
               Cargando roles...
             </div>
           ) : (
             <div className="space-y-2">
-              {(roles || []).map((role) => {
+              {visibleRoles.map((role) => {
                 const active = role.id === selectedRoleId
                 return (
                   <button
@@ -299,13 +360,10 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center justify-between gap-3">
+          <CardTitle className="flex items-center justify-between gap-2">
             <span>Permisos por Vista</span>
             <div className="flex items-center gap-2">
-              <Button variant="outline" onClick={() => void refetch()} disabled={saving || loading}>
-                Actualizar
-              </Button>
-              <Button onClick={handleSave} disabled={!selectedRole || saving || loading}>
+              <Button onClick={() => setShowSaveConfirm(true)} disabled={!selectedRole || saving || loading}>
                 {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                 Guardar
               </Button>
@@ -313,39 +371,39 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
           </CardTitle>
           <CardDescription>
             {selectedRole
-              ? selectedRole.name === "Administrador"
-                ? "Administrador siempre tiene acceso total."
-                : `Define las vistas habilitadas para el rol ${selectedRole.name}.`
+              ? `Define las vistas habilitadas para el rol ${selectedRole.name}.`
               : "Selecciona un rol para editar permisos."}
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-3">
           {selectedRole ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              {APP_VIEWS.map((view) => {
-                const checked = draftViews.has(view.key)
-                const disabled = selectedRole.name === "Administrador"
-                return (
-                  <label
-                    key={view.key}
-                    className={
-                      "flex items-center gap-3 rounded-lg border px-3 py-2 " +
-                      (disabled ? "opacity-70" : "hover:bg-muted")
-                    }
-                  >
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={() => toggleView(view.key)}
-                      disabled={disabled}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-foreground truncate">{view.label}</p>
-                      <p className="text-xs text-muted-foreground truncate">{view.key}</p>
-                    </div>
-                  </label>
-                )
-              })}
-            </div>
+            <>
+              <div className="grid gap-3 md:grid-cols-2">
+                {APP_VIEWS.map((view) => {
+                  const checked = draftViews.has(view.key)
+                  const disabled = selectedRole.name === "Administrador"
+                  return (
+                    <label
+                      key={view.key}
+                      className={
+                        "flex items-center gap-3 rounded-lg border px-3 py-2 " +
+                        (disabled ? "opacity-70" : "hover:bg-muted")
+                      }
+                    >
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={() => toggleView(view.key)}
+                        disabled={disabled}
+                      />
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">{view.label}</p>
+                        <p className="text-xs text-muted-foreground truncate">{view.key}</p>
+                      </div>
+                    </label>
+                  )
+                })}
+              </div>
+            </>
           ) : (
             <div className="flex items-center justify-center py-16 text-muted-foreground">
               Selecciona un rol para ver sus permisos.
@@ -386,6 +444,30 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
                 >
                   {deleteBusy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
                   Eliminar
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+          <AlertDialog open={showSaveConfirm} onOpenChange={setShowSaveConfirm}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>¿Confirmar guardado?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Guardarás los permisos seleccionados para el rol {selectedRole?.name}. Esta acción actualizará la configuración de acceso.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={saving}>Cancelar</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={async (e) => {
+                    e.preventDefault()
+                    setShowSaveConfirm(false)
+                    await handleSave()
+                  }}
+                  disabled={saving}
+                >
+                  {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+                  Confirmar
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>

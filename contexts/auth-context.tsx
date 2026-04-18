@@ -118,6 +118,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const restore = async () => {
       setLoading(true)
       try {
+        // Skip refresh request if no prior session exists in localStorage
+        const cached = localStorage.getItem("currentUser")
+        if (!cached) {
+          setUser(null)
+          setAllowedViews([])
+          return
+        }
+
         const insforge = getInsforge()
         const { data, error } = await insforge.auth.getCurrentUser()
         if (cancelled) return

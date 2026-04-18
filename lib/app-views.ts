@@ -4,6 +4,7 @@ export const APP_VIEWS = [
   { key: "/dashboard", label: "Inicio" },
   { key: "/dashboard/ventas", label: "Ventas" },
   { key: "/dashboard/facturacion", label: "Facturas" },
+  { key: "/dashboard/cargue", label: "Cargue" },
   { key: "/dashboard/devoluciones", label: "Devoluciones" },
   { key: "/dashboard/entregas", label: "Entregas" },
   { key: "/dashboard/compras", label: "Compras" },

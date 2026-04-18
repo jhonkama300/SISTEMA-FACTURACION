@@ -3,6 +3,7 @@
 import React from "react"
 import { useMediaQuery } from "@/hooks/use-media-query"
 import { AppSidebar } from "@/components/app-sidebar"
+import { Topbar } from "@/components/topbar"
 import { ProtectedRoute } from "@/components/protected-route"
 
 export default function DashboardLayout({
@@ -18,10 +19,11 @@ export default function DashboardLayout({
       <div className="min-h-screen bg-background">
         <AppSidebar onWidthChange={setSidebarWidth} />
         <main
-          className="min-h-screen transition-all duration-300 ease-in-out pb-[72px] lg:pb-0"
+          className="min-h-screen transition-all duration-300 ease-in-out pb-18 lg:pb-0"
           style={{ marginLeft: isDesktop ? `${sidebarWidth}px` : 0 }}
         >
-          <div className="mx-auto p-3 sm:p-4 md:p-5 lg:p-6 max-w-480">
+          <Topbar />
+          <div className="mx-auto pt-0 pb-0 px-3 sm:px-4 md:px-5 lg:px-6 max-w-480">
             {children}
           </div>
         </main>

@@ -72,16 +72,14 @@ export function useRealtimeData<T>(
         for (const table of tables) {
           try {
             await subscribe(table)
-            console.log(`[Realtime] Subscribed to "${table}"`)
-          } catch (err) {
-            console.warn(`[Realtime] Failed to subscribe to "${table}":`, err)
+          } catch {
+            // subscription errors handled by provider
           }
         }
 
         // Listen for ALL events on each table channel
         // Triggers publish events like: INSERT_tablename, UPDATE_tablename, DELETE_tablename
-        const handleUpdate = async (payload: unknown) => {
-          console.log(`[Realtime] Received event on tables ${tablesKey}:`, payload)
+        const handleUpdate = async () => {
           if (mounted) {
             await loadData()
           }

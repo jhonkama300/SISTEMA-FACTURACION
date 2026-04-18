@@ -1,7 +1,7 @@
 "use client"
 
 import { ProtectedRoute } from "@/components/protected-route"
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useEffect, useRef } from "react"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -53,6 +53,7 @@ import {
   WifiOff,
 } from "lucide-react"
 import { getInsforge, nowISO } from "@/lib/insforge"
+import { notif } from "@/lib/notifications"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtime } from "@/contexts/realtime-provider"
@@ -128,6 +129,7 @@ export default function DevolucionesPage() {
   const [approveOpen, setApproveOpen] = useState(false)
   const [devolucionToApprove, setDevolucionToApprove] = useState<Devolucion | null>(null)
   const [procesando, setProcesando] = useState(false)
+  const procesandoRef = useRef(false)
 
   const loadDevolucionesData = useCallback(async () => {
     const insforge = getInsforge()
@@ -229,7 +231,8 @@ export default function DevolucionesPage() {
   }
 
   const handleAprobarDevolucion = async () => {
-    if (!devolucionToApprove) return
+    if (!devolucionToApprove || procesandoRef.current) return
+    procesandoRef.current = true
     setProcesando(true)
     try {
       const insforge = getInsforge()
@@ -270,17 +273,103 @@ export default function DevolucionesPage() {
         }
       }
 
-      // 2.5. Mark the original factura with "Nota de Credito aplicada"
-      // NOTE: The database trigger (trg_devoluciones_update_factura) auto-updates
-      // the factura's devolucion_estado, vr_devolucion, etc.
-      // We only set nota_credito_aplicada here which the trigger doesn't handle.
+      // 2.5. Update the original factura with returned quantities and credit note info
       if (devolucionToApprove.facturaId) {
+        const { data: facturaData, error: facturaError } = await insforge.database
+          .from("facturas")
+          .select(
+            "id,productos,descuento_global,iva_aplicable,subtotal,descuento_total,iva,vr_factura,total,vr_devolucion,total_devuelto,devolucion_estado"
+          )
+          .eq("id", devolucionToApprove.facturaId)
+          .single()
+
+        if (facturaError || !facturaData) {
+          console.error("[Devolucion] No se pudo cargar la factura original:", facturaError)
+          throw facturaError || new Error("Factura original no encontrada")
+        }
+
+        const originalProducts = (facturaData.productos || []) as any[]
+        const updatedProducts = originalProducts
+          .map((line: any) => {
+            const matched = devolucionToApprove.productos.find(
+              (prod) =>
+                prod.productoId === line.id ||
+                prod.productoId === line.productoId ||
+                prod.codigo === line.codigo
+            )
+
+            const originalQuantity = Number(line.cantidad || 0)
+            const returnedQuantity = matched ? Number(matched.cantidadDevuelta || 0) : 0
+            const newQuantity = Math.max(0, originalQuantity - returnedQuantity)
+            if (newQuantity === 0) return null
+
+            const unitPrice = Number(line.precioUnitario || line.precio || 0)
+            const discountPct = Number(line.descuentoPorcentaje ?? 0)
+            const effectivePct =
+              discountPct > 0
+                ? discountPct
+                : originalQuantity > 0 && unitPrice > 0
+                ? (Number(line.descuentoBruto || 0) / (originalQuantity * unitPrice)) * 100
+                : 0
+
+            const grossLine = newQuantity * unitPrice
+            const discountAmount = Math.round(grossLine * (effectivePct / 100))
+            const lineSubtotal = grossLine - discountAmount
+
+            return {
+              ...line,
+              cantidad: newQuantity,
+              precioUnitario: unitPrice,
+              descuentoPorcentaje: Number(effectivePct.toFixed(2)),
+              descuentoBruto: discountAmount,
+              subtotal: lineSubtotal,
+              total: lineSubtotal,
+            }
+          })
+          .filter(Boolean)
+
+        const nuevoSubtotal = updatedProducts.reduce(
+          (sum, line: any) => sum + Number(line.subtotal || 0),
+          0
+        )
+        const nuevoDescuentoTotal = updatedProducts.reduce(
+          (sum, line: any) => sum + Number(line.descuentoBruto || 0),
+          0
+        )
+        const descuentoGlobal = Number(facturaData.descuento_global || 0)
+        const nuevoIva = facturaData.iva_aplicable
+          ? Math.round((nuevoSubtotal - descuentoGlobal) * 0.19)
+          : 0
+        const nuevoTotal = nuevoSubtotal - descuentoGlobal + nuevoIva
+
+        // Sum ALL approved devoluciones for this factura (idempotent — avoids double-counting on retry)
+        const { data: approvedDevs } = await insforge.database
+          .from("devoluciones")
+          .select("total")
+          .eq("factura_id", devolucionToApprove.facturaId)
+          .in("estado", ["Aprobada", "Completada"])
+        const totalDevueltoFinal = (approvedDevs || []).reduce(
+          (s: number, d: any) => s + Number(d.total || 0), 0
+        )
+
         await insforge.database.from("facturas").update({
+          productos: updatedProducts,
+          subtotal: nuevoSubtotal,
+          descuento_total: nuevoDescuentoTotal,
+          iva: nuevoIva,
+          vr_factura: nuevoTotal,
+          total: nuevoTotal,
+          devolucion_estado: "Aprobada",
           nota_credito_aplicada: true,
+          fecha_nota_credito: nowISO(),
+          vr_devolucion: totalDevueltoFinal,
+          total_devuelto: totalDevueltoFinal,
           updated_at: nowISO(),
         }).eq("id", devolucionToApprove.facturaId)
 
-        console.log(`[Devolucion] Factura ${devolucionToApprove.noFactura} marked with credit note (trigger handles estado)`)
+        console.log(
+          `[Devolucion] Factura ${devolucionToApprove.noFactura} actualizada con devolucion aprobada y nota de credito aplicada`
+        )
       }
 
       // 3. Update local state
@@ -291,6 +380,8 @@ export default function DevolucionesPage() {
             : d
         )
       )
+
+      await notif.devolucionAprobada(devolucionToApprove.consecutivo)
 
       toast({
         title: "Devolucion aprobada",
@@ -307,12 +398,14 @@ export default function DevolucionesPage() {
         variant: "destructive",
       })
     } finally {
+      procesandoRef.current = false
       setProcesando(false)
     }
   }
 
   const handleRechazarDevolucion = async () => {
-    if (!devolucionToApprove) return
+    if (!devolucionToApprove || procesandoRef.current) return
+    procesandoRef.current = true
     setProcesando(true)
     try {
       const insforge = getInsforge()
@@ -329,6 +422,8 @@ export default function DevolucionesPage() {
         )
       )
 
+      await notif.devolucionRechazada(devolucionToApprove.consecutivo)
+
       toast({
         title: "Devolucion rechazada",
         description: `La devolucion ${devolucionToApprove.consecutivo} fue rechazada.`,
@@ -344,6 +439,7 @@ export default function DevolucionesPage() {
         variant: "destructive",
       })
     } finally {
+      procesandoRef.current = false
       setProcesando(false)
     }
   }

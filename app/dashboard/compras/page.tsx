@@ -1,5 +1,6 @@
 "use client"
 
+import { notif } from "@/lib/notifications"
 import { Textarea } from "@/components/ui/textarea"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { ProtectedRoute } from "@/components/protected-route"
@@ -358,6 +359,7 @@ export default function ComprasPage() {
         console.warn("[Compras] No se pudo actualizar el proveedor:", provError)
       }
 
+      void notif.compraCreada(numeroCompra, proveedor.nombre)
       toast({
         title: "Compra creada",
         description: `Compra ${numeroCompra} registrada exitosamente`

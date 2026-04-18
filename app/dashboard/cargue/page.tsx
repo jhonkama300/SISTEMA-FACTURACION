@@ -4,6 +4,7 @@ import { ProtectedRoute } from "@/components/protected-route"
 import { useState, useEffect, useCallback, useMemo } from "react"
 import { getInsforge } from "@/lib/insforge"
 import { useToast } from "@/hooks/use-toast"
+import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
@@ -94,8 +95,6 @@ export default function CarguePage() {
   const { toast } = useToast()
   const [vendedores, setVendedores] = useState<string[]>([])
   const [vendedorSeleccionado, setVendedorSeleccionado] = useState<string>("todos")
-  const [facturas, setFacturas] = useState<Factura[]>([])
-  const [loading, setLoading] = useState(false)
   const [expandidas, setExpandidas] = useState<Set<string>>(new Set())
   const [searchFactura, setSearchFactura] = useState("")
   const [mostrarConsolidado, setMostrarConsolidado] = useState(false)
@@ -114,40 +113,27 @@ export default function CarguePage() {
       })
   }, [])
 
-  const cargarFacturas = useCallback(async (vendedor: string) => {
-    setLoading(true)
-    setExpandidas(new Set())
-    try {
-      const insforge = getInsforge()
-      let query = insforge.database.from("facturas").select()
-      const { data } = await query
-      const mapped: Factura[] = ((data || []) as any[])
-        .map((row) => ({
-          id: row.id as string,
-          noFactura: (row.no_factura as string) || "",
-          fecha: (row.fecha as string) || "",
-          nombreCliente: (row.nombre_cliente as string) || "",
-          razonSocial: (row.razon_social as string) || "",
-          vendedor: (row.vendedor as string) || "",
-          productos: (row.productos as Producto[]) || [],
-          total: Number(row.total || 0),
-          vrFactura: Number(row.vr_factura || 0),
-          anulada: Boolean(row.anulada || false),
-        }))
-        .filter((f) => !f.anulada)
-        .filter((f) => vendedor === "todos" || f.vendedor === vendedor)
-        .sort((a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
-      setFacturas(mapped)
-    } catch (err) {
-      toast({ title: "Error", description: "No se pudieron cargar las facturas", variant: "destructive" })
-    } finally {
-      setLoading(false)
-    }
-  }, [toast])
+  const loadFacturas = useCallback(async (): Promise<Factura[]> => {
+    const insforge = getInsforge()
+    const { data } = await insforge.database.from("facturas").select()
+    return ((data || []) as any[])
+      .map((row) => ({
+        id: row.id as string,
+        noFactura: (row.no_factura as string) || "",
+        fecha: (row.fecha as string) || "",
+        nombreCliente: (row.nombre_cliente as string) || "",
+        razonSocial: (row.razon_social as string) || "",
+        vendedor: (row.vendedor as string) || "",
+        productos: (row.productos as Producto[]) || [],
+        total: Number(row.total || 0),
+        vrFactura: Number(row.vr_factura || 0),
+        anulada: Boolean(row.anulada || false),
+      }))
+      .filter((f: Factura) => !f.anulada)
+      .sort((a: Factura, b: Factura) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime())
+  }, [])
 
-  useEffect(() => {
-    cargarFacturas(vendedorSeleccionado)
-  }, [vendedorSeleccionado, cargarFacturas])
+  const { data: facturasData, loading } = useRealtimeData(loadFacturas, ["facturas"])
 
   const toggleFactura = (id: string) => {
     setExpandidas((prev) => {
@@ -161,7 +147,8 @@ export default function CarguePage() {
   const colapsarTodas = () => setExpandidas(new Set())
 
   const facturasFiltradas = useMemo(() => {
-    return facturas.filter((f) => {
+    return (facturasData || []).filter((f) => {
+      if (vendedorSeleccionado !== "todos" && f.vendedor !== vendedorSeleccionado) return false
       if (searchFactura) {
         const s = searchFactura.toLowerCase()
         const matchSearch =
@@ -183,7 +170,7 @@ export default function CarguePage() {
       }
       return true
     })
-  }, [facturas, searchFactura, filterDesde, filterHasta])
+  }, [facturasData, vendedorSeleccionado, searchFactura, filterDesde, filterHasta])
 
   // Consolidado de productos
   const consolidado = useMemo((): ProductoConsolidado[] => {

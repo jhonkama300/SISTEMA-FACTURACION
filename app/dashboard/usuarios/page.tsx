@@ -1,5 +1,6 @@
 "use client"
 
+import { notif } from "@/lib/notifications"
 import React, { useState, useRef, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -25,6 +26,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import {
   Select,
@@ -81,6 +83,18 @@ export default function UsuariosPage() {
   const [newPasswordConfirm, setNewPasswordConfirm] = useState("")
   const [showNewPassword, setShowNewPassword] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
+  // "Enviar correo" OTP modal
+  const [showResetEmailDialog, setShowResetEmailDialog] = useState(false)
+  const [resetEmailStep, setResetEmailStep] = useState<"code">("code")
+  const [resetEmailCode, setResetEmailCode] = useState("")
+  const [resetEmailNewPwd, setResetEmailNewPwd] = useState("")
+  const [resetEmailConfirm, setResetEmailConfirm] = useState("")
+  const [resetEmailLoading, setResetEmailLoading] = useState(false)
+  const [resetEmailError, setResetEmailError] = useState<string | null>(null)
+  const [showResetEmailPwd, setShowResetEmailPwd] = useState(false)
+  const [showPwdResult, setShowPwdResult] = useState(false)
+  const [pwdResultOk, setPwdResultOk] = useState(false)
+  const [pwdResultMsg, setPwdResultMsg] = useState("")
 
   const [dupModalOpen, setDupModalOpen] = useState(false)
   const [dupModalMessage, setDupModalMessage] = useState("")
@@ -432,6 +446,7 @@ export default function UsuariosPage() {
         throw new Error("No se pudo crear el usuario")
       }
 
+      void notif.usuarioCreado(formData.nombre)
       toast({
         title: "Usuario creado",
         description: "El usuario se ha creado exitosamente"
@@ -747,6 +762,7 @@ export default function UsuariosPage() {
         }
       }
 
+      void notif.usuarioEliminado(selectedUser?.nombre || "")
       toast({
         title: "Usuario eliminado",
         description: "El usuario se ha eliminado exitosamente"
@@ -881,102 +897,104 @@ export default function UsuariosPage() {
 
   return (
     <ProtectedRoute>
-      <div className="container mx-auto p-6 space-y-6 animate-in fade-in duration-500">
-        <PageHeader
-          title="Gestión de Usuarios"
-          description="Administra los usuarios del sistema y sus permisos"
-        />
+      <div className="space-y-4 animate-in fade-in duration-500">
+        <Tabs defaultValue="usuarios" className="space-y-4">
+          <PageHeader
+            title="Gestión de Usuarios"
+            description="Administra los usuarios del sistema y sus permisos"
+            className="mb-4"
+            action={
+              <TabsList className="grid w-full max-w-md grid-cols-2 h-11">
+                <TabsTrigger value="usuarios" className="gap-2">
+                  <Users className="h-4 w-4" />
+                  Usuarios
+                </TabsTrigger>
+                <TabsTrigger value="roles" className="gap-2">
+                  <Shield className="h-4 w-4" />
+                  Roles y permisos
+                </TabsTrigger>
+              </TabsList>
+            }
+          />
 
-        <Tabs defaultValue="usuarios" className="space-y-6">
-          <TabsList className="grid w-full max-w-md grid-cols-2 h-11">
-            <TabsTrigger value="usuarios" className="gap-2">
-              <Users className="h-4 w-4" />
-              Usuarios
-            </TabsTrigger>
-            <TabsTrigger value="roles" className="gap-2">
-              <Shield className="h-4 w-4" />
-              Roles y permisos
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="usuarios" className="space-y-6">
+          <TabsContent value="usuarios" className="space-y-4">
             {/* Stats Cards */}
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-              <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
-                <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+            <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-5">
+              <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
+                <CardHeader className="flex items-center justify-between pb-1">
                   <CardTitle className="text-sm font-medium">Total Usuarios</CardTitle>
                   <Users className="h-4 w-4 text-muted-foreground" />
                 </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{totalUsuarios}</div>
+            <CardContent className="space-y-1">
+              <div className="text-xl font-bold">{totalUsuarios}</div>
               <p className="text-xs text-muted-foreground">Registrados en el sistema</p>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
+            <CardHeader className="flex items-center justify-between pb-1">
               <CardTitle className="text-sm font-medium">Administradores</CardTitle>
               <Crown className="h-4 w-4 text-primary" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{administradores}</div>
+            <CardContent className="space-y-1">
+              <div className="text-xl font-bold">{administradores}</div>
               <p className="text-xs text-muted-foreground">Acceso administrativo</p>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
+            <CardHeader className="flex items-center justify-between pb-1">
               <CardTitle className="text-sm font-medium">Vendedores</CardTitle>
               <Shield className="h-4 w-4 text-blue-600" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{vendedores}</div>
+            <CardContent className="space-y-1">
+              <div className="text-xl font-bold">{vendedores}</div>
               <p className="text-xs text-muted-foreground">Usuarios vendedores</p>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
+            <CardHeader className="flex items-center justify-between pb-1">
               <CardTitle className="text-sm font-medium">Distribuidores</CardTitle>
               <Truck className="h-4 w-4 text-orange-600" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{distribuidores}</div>
+            <CardContent className="space-y-1">
+              <div className="text-xl font-bold">{distribuidores}</div>
               <p className="text-xs text-muted-foreground">Encargados de entregas</p>
             </CardContent>
           </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02]">
-            <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
+          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
+            <CardHeader className="flex items-center justify-between pb-1">
               <CardTitle className="text-sm font-medium">Usuarios Activos</CardTitle>
               <UserCheck className="h-4 w-4 text-emerald-600" />
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{usuariosActivos}</div>
+            <CardContent className="space-y-1">
+              <div className="text-xl font-bold">{usuariosActivos}</div>
               <p className="text-xs text-muted-foreground">{((usuariosActivos / totalUsuarios) * 100).toFixed(0)}% del total</p>
             </CardContent>
           </Card>
         </div>
 
             {/* Main Card */}
-            <Card className="animate-in slide-in-from-bottom duration-500">
+            <Card className="animate-in slide-in-from-bottom duration-500 p-3">
               <CardHeader>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <CardTitle className="flex items-center gap-2">
-                      <Users className="h-5 w-5" />
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Users className="h-4 w-4" />
                   Lista de Usuarios
                 </CardTitle>
-                <CardDescription>{usuariosFiltrados.length} usuarios encontrados</CardDescription>
+                <CardDescription className="text-sm">{usuariosFiltrados.length} usuarios encontrados</CardDescription>
               </div>
-              <Button onClick={() => { resetForm(); setIsCreateOpen(true) }} className="gap-2 transition-all hover:scale-105 shadow-md">
+              <Button onClick={() => { resetForm(); setIsCreateOpen(true) }} className="gap-2 transition-all hover:scale-105 shadow-md px-3 py-2 text-sm">
                 <Plus className="h-4 w-4" />
                 Nuevo Usuario
               </Button>
             </div>
           </CardHeader>
-          <CardContent>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center mb-6">
+          <CardContent className="p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center mb-4">
               <div className="flex-1 relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -1006,9 +1024,9 @@ export default function UsuariosPage() {
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
               </div>
             ) : (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                 {usuariosFiltrados.length === 0 ? (
-                  <div className="col-span-full text-center py-12">
+                  <div className="col-span-full text-center py-10">
                     <Users className="h-12 w-12 mx-auto text-muted-foreground/50 mb-4" />
                     <p className="text-muted-foreground">No se encontraron usuarios</p>
                   </div>
@@ -1018,9 +1036,9 @@ export default function UsuariosPage() {
                       key={usuario.id} 
                       className="group hover:shadow-xl transition-all duration-300 hover:scale-[1.02] cursor-pointer border-2 hover:border-primary/20"
                     >
-                      <CardContent className="p-6">
-                        <div className="flex flex-col items-center text-center gap-4">
-                          <Avatar className="h-20 w-20 border-4 border-background shadow-lg group-hover:scale-110 transition-transform duration-300">
+                      <CardContent className="p-4">
+                        <div className="flex flex-col items-center text-center gap-3">
+                          <Avatar className="h-16 w-16 border-2 border-background shadow-lg group-hover:scale-110 transition-transform duration-300">
                             {usuario.foto ? (
                               <AvatarImage src={getPhotoUrl(usuario.foto) || "/placeholder.svg"} alt={usuario.nombre} />
                             ) : (
@@ -1030,8 +1048,8 @@ export default function UsuariosPage() {
                             )}
                           </Avatar>
 
-                          <div className="w-full space-y-2">
-                            <h3 className="font-semibold text-lg line-clamp-1">{usuario.nombre}</h3>
+                          <div className="w-full space-y-1">
+                            <h3 className="font-semibold text-base line-clamp-1">{usuario.nombre}</h3>
                             <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
                               <IdCard className="h-4 w-4" />
                               <span className="line-clamp-1">{usuario.identificacion}</span>
@@ -1457,16 +1475,6 @@ export default function UsuariosPage() {
                         variant="default"
                         disabled={saving}
                         className="gap-2"
-                        onClick={() => { setNewPasswordValue(""); setNewPasswordConfirm(""); setShowChangePasswordDialog(true) }}
-                      >
-                        <Shield className="h-4 w-4" />
-                        Cambiar contraseña
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={saving}
-                        className="gap-2"
                         onClick={async () => {
                           try {
                             const email = (formData.email || "").trim().toLowerCase()
@@ -1474,12 +1482,13 @@ export default function UsuariosPage() {
                             const insforge = getInsforge()
                             const { error } = await insforge.auth.sendResetPasswordEmail({ email })
                             if (error) { toast({ title: "Error", description: (error as any)?.message || "No se pudo enviar el correo", variant: "destructive" }); return }
-                            toast({ title: "Correo enviado", description: "Se envió un enlace de restablecimiento al correo del usuario." })
+                            setResetEmailCode(""); setResetEmailNewPwd(""); setResetEmailConfirm(""); setResetEmailError(null)
+                            setShowResetEmailDialog(true)
                           } catch { toast({ title: "Error", description: "No se pudo enviar el correo de restablecimiento", variant: "destructive" }) }
                         }}
                       >
-                        <Mail className="h-4 w-4" />
-                        Enviar correo de restablecimiento
+                        <Shield className="h-4 w-4" />
+                        Cambiar contraseña
                       </Button>
                     </div>
                   </div>
@@ -1710,8 +1719,11 @@ export default function UsuariosPage() {
 
       </div>
 
-      {/* ── Dialog: Cambiar contraseña directamente ── */}
-      <Dialog open={showChangePasswordDialog} onOpenChange={setShowChangePasswordDialog}>
+      {/* ── Dialog: Cambiar contraseña ── */}
+      <Dialog open={showChangePasswordDialog} onOpenChange={(open) => {
+        setShowChangePasswordDialog(open)
+        if (!open) { setNewPasswordValue(""); setNewPasswordConfirm(""); setShowNewPassword(false) }
+      }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1719,39 +1731,31 @@ export default function UsuariosPage() {
               Cambiar contraseña
             </DialogTitle>
             <DialogDescription>
-              Establece una nueva contraseña para <span className="font-semibold">{selectedUser?.nombre}</span>.
-              El usuario deberá usar esta contraseña en su próximo inicio de sesión.
+              Nueva contraseña para <span className="font-semibold">{selectedUser?.nombre}</span>.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label htmlFor="new-pwd">Nueva contraseña</Label>
+              <Label>Nueva contraseña</Label>
               <div className="relative">
                 <Input
-                  id="new-pwd"
                   type={showNewPassword ? "text" : "password"}
                   placeholder="Mínimo 6 caracteres"
                   value={newPasswordValue}
                   onChange={(e) => setNewPasswordValue(e.target.value)}
                   className="pr-10"
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
+                <Button type="button" variant="ghost" size="sm"
                   className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
-                  onClick={() => setShowNewPassword(!showNewPassword)}
-                >
+                  onClick={() => setShowNewPassword(!showNewPassword)}>
                   {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </Button>
               </div>
             </div>
-
             <div className="space-y-2">
-              <Label htmlFor="new-pwd-confirm">Confirmar contraseña</Label>
+              <Label>Confirmar contraseña</Label>
               <Input
-                id="new-pwd-confirm"
                 type={showNewPassword ? "text" : "password"}
                 placeholder="Repite la contraseña"
                 value={newPasswordConfirm}
@@ -1764,38 +1768,177 @@ export default function UsuariosPage() {
           </div>
 
           <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={() => setShowChangePasswordDialog(false)} disabled={changingPassword}>
+            <Button variant="outline" onClick={() => setShowChangePasswordDialog(false)}>
+              Cancelar
+            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  disabled={newPasswordValue.length < 6 || newPasswordValue !== newPasswordConfirm}
+                  className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
+                >
+                  <Shield className="h-4 w-4" />
+                  Cambiar contraseña
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Confirmar cambio de contraseña?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Se actualizará la contraseña de <span className="font-semibold">{selectedUser?.nombre}</span>. El usuario deberá usar la nueva clave en su próximo inicio de sesión.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                  <AlertDialogAction
+                    className="bg-blue-600 hover:bg-blue-700"
+                    onClick={async () => {
+                      if (!selectedUser) return
+                      setChangingPassword(true)
+                      try {
+                        const res = await fetch("/api/admin/set-password", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            authUserId: selectedUser.auth_user_id,
+                            newPassword: newPasswordValue,
+                          }),
+                        })
+                        const resData = await res.json()
+                        if (!res.ok) throw new Error(resData?.error || "No se pudo actualizar la contraseña")
+                        toast({ title: "Contraseña actualizada", description: `Contraseña de ${selectedUser.nombre} cambiada exitosamente.` })
+                        setShowChangePasswordDialog(false)
+                      } catch (err: any) {
+                        toast({ title: "Error", description: err?.message || "No se pudo cambiar la contraseña", variant: "destructive" })
+                      } finally {
+                        setChangingPassword(false)
+                      }
+                    }}
+                  >
+                    {changingPassword ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Cambiando...</> : "Sí, cambiar"}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Dialog: Enviar correo de restablecimiento (flujo OTP) ── */}
+      <Dialog open={showResetEmailDialog} onOpenChange={(open) => {
+        setShowResetEmailDialog(open)
+        if (!open) { setResetEmailCode(""); setResetEmailNewPwd(""); setResetEmailConfirm(""); setResetEmailError(null) }
+      }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Mail className="h-5 w-5 text-blue-600" />
+              Restablecer contraseña — {selectedUser?.nombre}
+            </DialogTitle>
+            <DialogDescription>
+              Se envió un código de verificación a <span className="font-semibold">{selectedUser?.email}</span>. Ingresa el código y la nueva contraseña.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label>Código de verificación</Label>
+              <Input
+                placeholder="000000"
+                maxLength={6}
+                value={resetEmailCode}
+                onChange={(e) => setResetEmailCode(e.target.value.replace(/\D/g, ""))}
+                className="text-center text-lg tracking-widest font-mono"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Nueva contraseña</Label>
+              <div className="relative">
+                <Input
+                  type={showResetEmailPwd ? "text" : "password"}
+                  placeholder="Mínimo 6 caracteres"
+                  value={resetEmailNewPwd}
+                  onChange={(e) => setResetEmailNewPwd(e.target.value)}
+                  className="pr-10"
+                />
+                <Button type="button" variant="ghost" size="sm"
+                  className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+                  onClick={() => setShowResetEmailPwd(!showResetEmailPwd)}>
+                  {showResetEmailPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label>Confirmar contraseña</Label>
+              <Input
+                type={showResetEmailPwd ? "text" : "password"}
+                placeholder="Repite la contraseña"
+                value={resetEmailConfirm}
+                onChange={(e) => setResetEmailConfirm(e.target.value)}
+              />
+              {resetEmailConfirm && resetEmailNewPwd !== resetEmailConfirm && (
+                <p className="text-xs text-red-500">Las contraseñas no coinciden</p>
+              )}
+            </div>
+            {resetEmailError && <p className="text-xs text-red-500">{resetEmailError}</p>}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setShowResetEmailDialog(false)} disabled={resetEmailLoading}>
               Cancelar
             </Button>
             <Button
-              disabled={changingPassword || newPasswordValue.length < 6 || newPasswordValue !== newPasswordConfirm}
+              disabled={resetEmailLoading || resetEmailCode.length !== 6 || resetEmailNewPwd.length < 6 || resetEmailNewPwd !== resetEmailConfirm}
               className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
               onClick={async () => {
-                if (!selectedUser) return
-                setChangingPassword(true)
+                if (!selectedUser?.email) return
+                setResetEmailLoading(true); setResetEmailError(null)
                 try {
                   const insforge = getInsforge()
-                  const { data, error } = await insforge.functions.invoke("usuarios-admin", {
-                    body: {
-                      action: "set_password",
-                      usuarioId: selectedUser.id,
-                      newPassword: newPasswordValue,
-                    },
+                  const { data: exData, error: exErr } = await insforge.auth.exchangeResetPasswordToken({
+                    email: selectedUser.email,
+                    code: resetEmailCode,
                   })
-                  if (error) throw error
-                  if (!(data as any)?.ok) throw new Error("No se pudo actualizar la contraseña")
-                  toast({ title: "Contraseña actualizada", description: `La contraseña de ${selectedUser.nombre} fue cambiada exitosamente.` })
-                  setShowChangePasswordDialog(false)
-                  setNewPasswordValue("")
-                  setNewPasswordConfirm("")
+                  if (exErr) throw exErr
+                  const token = (exData as any)?.token as string
+                  if (!token) throw new Error("Token inválido")
+                  const { error: resetErr } = await insforge.auth.resetPassword({ newPassword: resetEmailNewPwd, otp: token })
+                  if (resetErr) throw resetErr
+                  setShowResetEmailDialog(false)
+                  setPwdResultOk(true)
+                  setPwdResultMsg(`Contraseña de ${selectedUser.nombre} actualizada exitosamente.`)
+                  setShowPwdResult(true)
                 } catch (err: any) {
-                  toast({ title: "Error", description: err?.message || "No se pudo cambiar la contraseña", variant: "destructive" })
-                } finally {
-                  setChangingPassword(false)
-                }
+                  setShowResetEmailDialog(false)
+                  setPwdResultOk(false)
+                  setPwdResultMsg(err?.message || "Código inválido o expirado. Intenta de nuevo.")
+                  setShowPwdResult(true)
+                } finally { setResetEmailLoading(false) }
               }}
             >
-              {changingPassword ? <><Loader2 className="h-4 w-4 animate-spin" />Cambiando...</> : <><Shield className="h-4 w-4" />Cambiar contraseña</>}
+              {resetEmailLoading ? <><Loader2 className="h-4 w-4 animate-spin" />Verificando...</> : <><Shield className="h-4 w-4" />Restablecer contraseña</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Modal: Resultado cambio de contraseña ── */}
+      <Dialog open={showPwdResult} onOpenChange={setShowPwdResult}>
+        <DialogContent className="sm:max-w-sm text-center">
+          <DialogHeader className="items-center">
+            <div className={`mx-auto mb-2 flex h-14 w-14 items-center justify-center rounded-full ${pwdResultOk ? "bg-green-100 dark:bg-green-900" : "bg-red-100 dark:bg-red-900"}`}>
+              {pwdResultOk
+                ? <CheckCircle2 className="h-7 w-7 text-green-600 dark:text-green-400" />
+                : <AlertCircle className="h-7 w-7 text-red-600 dark:text-red-400" />}
+            </div>
+            <DialogTitle className={pwdResultOk ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>
+              {pwdResultOk ? "Contraseña actualizada" : "Error al cambiar contraseña"}
+            </DialogTitle>
+            <DialogDescription className="text-center">{pwdResultMsg}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="justify-center">
+            <Button onClick={() => setShowPwdResult(false)} className={pwdResultOk ? "bg-green-600 hover:bg-green-700 text-white" : ""}>
+              Aceptar
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -52,7 +52,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
     const connect = async () => {
       try {
-        console.log("[Realtime] Connecting...")
         await client.realtime.connect()
 
         if (!mounted) return
@@ -63,11 +62,8 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           connectionState: "connected",
         }))
 
-        console.log("[Realtime] Connected successfully")
-
         // Listen for connection events and store handlers for cleanup
         disconnectHandler = () => {
-          console.warn("[Realtime] Disconnected")
           if (mounted) {
             setState((prev) => ({
               ...prev,
@@ -79,7 +75,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         client.realtime.on("disconnect", disconnectHandler)
 
         connectHandler = () => {
-          console.log("[Realtime] Reconnected")
           if (mounted) {
             setState((prev) => ({
               ...prev,
@@ -145,9 +140,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     try {
       entry.subscribing = client.realtime.subscribe(channel)
       await entry.subscribing
-      console.log(`[Realtime] Subscribed to "${channel}"`)
     } catch (error) {
-      console.warn(`[Realtime] Failed to subscribe to "${channel}":`, error)
       // Roll back this subscribe attempt.
       entry.count -= 1
       if (entry.count <= 0) {
@@ -180,7 +173,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       void entry.subscribing.finally(() => {
         try {
           client.realtime.unsubscribe(channel)
-          console.log(`[Realtime] Unsubscribed from "${channel}"`)
         } catch {
           // Ignore
         }
@@ -190,7 +182,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
     try {
       client.realtime.unsubscribe(channel)
-      console.log(`[Realtime] Unsubscribed from "${channel}"`)
     } catch {
       // Ignore
     }
@@ -200,7 +191,6 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     const client = getInsforge()
     try {
       await client.realtime.publish(channel, event, payload)
-      console.log(`[Realtime] Published "${event}" to "${channel}"`)
     } catch (error) {
       console.error(`[Realtime] Failed to publish to "${channel}":`, error)
     }
