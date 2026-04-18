@@ -419,7 +419,7 @@ export function AdminDashboard() {
 
   const { data, loading, lastUpdate, refetch } = useRealtimeData(
     loadDashboardData,
-    ["facturas", "compras", "productos", "entregas", "clientes", "gastos"]
+    ["facturas", "compras", "productos", "entregas", "clientes", "gastos", "devoluciones"]
   )
 
   // ─── Computed trend percentages ────────────────────────────────────────────
