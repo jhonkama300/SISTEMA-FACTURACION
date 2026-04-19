@@ -159,6 +159,13 @@ export default function VentasPage() {
     }
   }, [user])
 
+  // Auto-fill distribuidor if user is Distribuidor
+  useEffect(() => {
+    if (user && user.rol === "Distribuidor") {
+      setDistribuidorSeleccionado(user.id)
+    }
+  }, [user])
+
   useEffect(() => {
     if (condicionPago === "Credito" && metodoPago === "Efectivo") {
       setMetodoPago("Por cobrar")
@@ -502,9 +509,10 @@ export default function VentasPage() {
           .sort((a, b) => b - a)
         const consecutivo = `ENT-${String((existingNumbers[0] || 0) + 1).padStart(3, '0')}`
 
-        await insforge.database.from("entregas").insert({
+        const { error: entregaError } = await insforge.database.from("entregas").insert({
           consecutivo,
           venta_id: ventaId,
+          no_factura: noFactura,
           cliente_id: clienteSeleccionado.id,
           cliente_nombre: clienteSeleccionado.nombre,
           cliente_poblacion: clienteSeleccionado.poblacion,
@@ -518,6 +526,8 @@ export default function VentasPage() {
           distribuidor_id: distribuidorSeleccionado,
           distribuidor_nombre: distribuidorData?.nombre || "No asignado",
         })
+        if (entregaError) throw new Error(String((entregaError as any)?.message || entregaError))
+        void notif.entregaCreada(consecutivo, clienteSeleccionado.nombre)
       }
 
       setUltimaVenta(nuevaVenta)
@@ -1065,10 +1075,11 @@ export default function VentasPage() {
                 )}
 
                 <div className="space-y-2">
-                  <label className="text-sm font-medium">Distribuidor (opcional)</label>
+                  <label className="text-sm font-medium">Distribuidor {user?.rol !== "Distribuidor" ? "(opcional)" : ""}</label>
                   <Select
                     value={distribuidorSeleccionado}
                     onValueChange={setDistribuidorSeleccionado}
+                    disabled={user?.rol === "Distribuidor"}
                   >
                     <SelectTrigger className="bg-transparent">
                       <SelectValue placeholder="Seleccionar distribuidor para entrega" />
@@ -1081,7 +1092,12 @@ export default function VentasPage() {
                       ))}
                     </SelectContent>
                   </Select>
-                  {distribuidorSeleccionado && (
+                  {user?.rol === "Distribuidor" && (
+                    <p className="text-xs text-muted-foreground bg-muted/50 p-2 rounded-md">
+                      Distribuidor asignado automáticamente
+                    </p>
+                  )}
+                  {user?.rol !== "Distribuidor" && distribuidorSeleccionado && (
                     <p className="text-xs text-muted-foreground">
                       Se creará una entrega asignada al distribuidor
                     </p>

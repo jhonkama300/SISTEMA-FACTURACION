@@ -78,7 +78,7 @@ interface Entrega {
     precioUnitario: number
   }[]
   total: number
-  estado: "Pendiente" | "Entregada" | "Cancelada"
+  estado: "Pendiente" | "Entregada" | "Cancelada" | "Devuelta"
   fechaCreacion: any
   fechaEntrega?: any
   horaEntrega?: string
@@ -90,7 +90,7 @@ interface Entrega {
   devolucion?: { consecutivo: string; estado: string; total: number }
 }
 
-const ESTADOS = ["todos", "Pendiente", "Entregada", "Cancelada"] as const
+const ESTADOS = ["todos", "Pendiente", "Entregada", "Cancelada", "Devuelta"] as const
 
 const formatHora12h = (hora?: string) => {
   if (!hora) return ""
@@ -133,6 +133,14 @@ function EstadoBadge({ estado }: { estado: string }) {
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800">
         <X className="h-3 w-3" />
         Cancelada
+      </span>
+    )
+  }
+  if (estado === "Devuelta") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400 border border-purple-200 dark:border-purple-800">
+        <RotateCcw className="h-3 w-3" />
+        Devuelta
       </span>
     )
   }
@@ -765,7 +773,9 @@ export default function EntregasPage() {
       const totalDevolucion = productosDevolucion.reduce((s, p) => s + p.subtotal, 0)
       const consecutivo = await getNextConsecutivo("devoluciones", "consecutivo", "DEV-", 3)
 
-      await insforge.database.from("devoluciones").insert({
+      // Try insert with entrega_id first; if column doesn't exist in schema, retry without it
+      let devInsertError: any = null
+      const devPayload: Record<string, unknown> = {
         consecutivo,
         factura_id: factura?.id || "",
         no_factura: factura?.no_factura || entregaParaDevolucion.consecutivo,
@@ -777,12 +787,25 @@ export default function EntregasPage() {
         total: totalDevolucion,
         motivo: devolucionMotivoGeneral,
         estado: "Pendiente",
-        creada_por: user?.email || user?.nombre || "Distribuidor",
+        creada_por: user ? `${user.nombre || user.email} (${user.rol})` : "Distribuidor",
         fecha_creacion: nowISO(),
         stock_restaurado: false,
-      })
+      }
+      const { error: err1 } = await insforge.database.from("devoluciones").insert(devPayload)
+      if (err1) {
+        // Retry without entrega_id in case the column doesn't exist yet in the schema
+        const { entrega_id: _drop, ...payloadWithout } = devPayload
+        const { error: err2 } = await insforge.database.from("devoluciones").insert(payloadWithout)
+        devInsertError = err2
+      }
+      if (devInsertError) throw new Error(String((devInsertError as any)?.message || devInsertError))
 
       await notif.devolucionCreada(consecutivo, entregaParaDevolucion.clienteNombre)
+      try {
+        await insforge.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
+      } catch {
+        // best-effort
+      }
 
       toast({ title: "Devolución creada", description: `${consecutivo} fue enviada para aprobación del administrador.` })
       setShowDevolucionDialog(false)

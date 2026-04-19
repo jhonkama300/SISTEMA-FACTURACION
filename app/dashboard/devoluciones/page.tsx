@@ -36,6 +36,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Search,
   Loader2,
@@ -51,6 +52,8 @@ import {
   Truck,
   Wifi,
   WifiOff,
+  PackageX,
+  RefreshCcw,
 } from "lucide-react"
 import { getInsforge, nowISO } from "@/lib/insforge"
 import { notif } from "@/lib/notifications"
@@ -74,6 +77,7 @@ interface Devolucion {
   consecutivo: string
   facturaId: string
   noFactura: string
+  entregaId?: string
   clienteId: string
   clienteNombre: string
   vendedor: string
@@ -96,6 +100,15 @@ const formatDate = (v: any) => {
   if (!v) return "-"
   const d = new Date(v)
   return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" })
+}
+
+const formatDateTime = (v: any) => {
+  if (!v) return "-"
+  const d = new Date(v)
+  if (isNaN(d.getTime())) return "-"
+  const fecha = d.toLocaleDateString("es-CO", { day: "2-digit", month: "short", year: "numeric" })
+  const hora = d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: true })
+  return `${fecha} · ${hora}`
 }
 
 const estadoColors: Record<string, string> = {
@@ -130,6 +143,7 @@ export default function DevolucionesPage() {
   const [devolucionToApprove, setDevolucionToApprove] = useState<Devolucion | null>(null)
   const [procesando, setProcesando] = useState(false)
   const procesandoRef = useRef(false)
+  const [restaurarStock, setRestaurarStock] = useState(true)
 
   const loadDevolucionesData = useCallback(async () => {
     const insforge = getInsforge()
@@ -140,6 +154,7 @@ export default function DevolucionesPage() {
       consecutivo: row.consecutivo || "",
       facturaId: row.factura_id || "",
       noFactura: row.no_factura || "",
+      entregaId: row.entrega_id || undefined,
       clienteId: row.cliente_id || "",
       clienteNombre: row.cliente_nombre || "",
       vendedor: row.vendedor || "",
@@ -227,6 +242,7 @@ export default function DevolucionesPage() {
 
   const handleOpenApprove = (dev: Devolucion) => {
     setDevolucionToApprove(dev)
+    setRestaurarStock(true)
     setApproveOpen(true)
   }
 
@@ -242,115 +258,68 @@ export default function DevolucionesPage() {
         estado: "Aprobada",
         fecha_aprobacion: nowISO(),
         aprobada_por: user?.email || "Sistema",
-        stock_restaurado: true,
+        stock_restaurado: restaurarStock,
         updated_at: nowISO(),
       }).eq("id", devolucionToApprove.id)
 
-      // 2. Restore stock for each product
-      for (const prod of devolucionToApprove.productos) {
-        if (prod.cantidadDevuelta <= 0) continue
-
-        // Find product in inventory
-        const { data: productoData } = await insforge.database
-          .from("productos")
-          .select("id,stock,codigo,nombre")
-          .or(`codigo.eq.${prod.codigo},nombre.eq.${prod.nombre}`)
-          .limit(1)
-
-        if (productoData && productoData.length > 0) {
-          const producto = productoData[0] as any
-          const currentStock = Number(producto.stock) || 0
-          const newStock = currentStock + prod.cantidadDevuelta
-
-          await insforge.database.from("productos").update({
-            stock: newStock,
-            updated_at: nowISO(),
-          }).eq("id", producto.id)
-
-          console.log(`[Devolucion] Stock restored: ${producto.nombre} +${prod.cantidadDevuelta} (was ${currentStock}, now ${newStock})`)
-        } else {
-          console.warn(`[Devolucion] Product not found in inventory: ${prod.nombre} (${prod.codigo})`)
+      // 2. Restore stock only if chosen
+      if (restaurarStock) {
+        for (const prod of devolucionToApprove.productos) {
+          if (prod.cantidadDevuelta <= 0) continue
+          const { data: productoData } = await insforge.database
+            .from("productos")
+            .select("id,stock,codigo,nombre")
+            .or(`codigo.eq.${prod.codigo},nombre.eq.${prod.nombre}`)
+            .limit(1)
+          if (productoData && productoData.length > 0) {
+            const producto = productoData[0] as any
+            const newStock = (Number(producto.stock) || 0) + prod.cantidadDevuelta
+            await insforge.database.from("productos").update({ stock: newStock, updated_at: nowISO() }).eq("id", producto.id)
+          }
         }
       }
 
-      // 2.5. Update the original factura with returned quantities and credit note info
+      // 3. Update original factura, detect full return
+      let facturaFullyReturned = false
       if (devolucionToApprove.facturaId) {
         const { data: facturaData, error: facturaError } = await insforge.database
           .from("facturas")
-          .select(
-            "id,productos,descuento_global,iva_aplicable,subtotal,descuento_total,iva,vr_factura,total,vr_devolucion,total_devuelto,devolucion_estado"
-          )
+          .select("id,productos,descuento_global,iva_aplicable,subtotal,descuento_total,iva,vr_factura,total,vr_devolucion,total_devuelto,devolucion_estado")
           .eq("id", devolucionToApprove.facturaId)
           .single()
 
-        if (facturaError || !facturaData) {
-          console.error("[Devolucion] No se pudo cargar la factura original:", facturaError)
-          throw facturaError || new Error("Factura original no encontrada")
-        }
+        if (facturaError || !facturaData) throw facturaError || new Error("Factura original no encontrada")
 
         const originalProducts = (facturaData.productos || []) as any[]
-        const updatedProducts = originalProducts
-          .map((line: any) => {
-            const matched = devolucionToApprove.productos.find(
-              (prod) =>
-                prod.productoId === line.id ||
-                prod.productoId === line.productoId ||
-                prod.codigo === line.codigo
-            )
+        const updatedProducts = originalProducts.map((line: any) => {
+          const matched = devolucionToApprove.productos.find(
+            (prod) => prod.productoId === line.id || prod.productoId === line.productoId || prod.codigo === line.codigo
+          )
+          const originalQuantity = Number(line.cantidad || 0)
+          const returnedQuantity = matched ? Number(matched.cantidadDevuelta || 0) : 0
+          const newQuantity = Math.max(0, originalQuantity - returnedQuantity)
+          if (newQuantity === 0) return null
+          const unitPrice = Number(line.precioUnitario || line.precio || 0)
+          const discountPct = Number(line.descuentoPorcentaje ?? 0)
+          const effectivePct = discountPct > 0 ? discountPct
+            : originalQuantity > 0 && unitPrice > 0 ? (Number(line.descuentoBruto || 0) / (originalQuantity * unitPrice)) * 100 : 0
+          const grossLine = newQuantity * unitPrice
+          const discountAmount = Math.round(grossLine * (effectivePct / 100))
+          const lineSubtotal = grossLine - discountAmount
+          return { ...line, cantidad: newQuantity, precioUnitario: unitPrice, descuentoPorcentaje: Number(effectivePct.toFixed(2)), descuentoBruto: discountAmount, subtotal: lineSubtotal, total: lineSubtotal }
+        }).filter(Boolean)
 
-            const originalQuantity = Number(line.cantidad || 0)
-            const returnedQuantity = matched ? Number(matched.cantidadDevuelta || 0) : 0
-            const newQuantity = Math.max(0, originalQuantity - returnedQuantity)
-            if (newQuantity === 0) return null
+        facturaFullyReturned = updatedProducts.length === 0
 
-            const unitPrice = Number(line.precioUnitario || line.precio || 0)
-            const discountPct = Number(line.descuentoPorcentaje ?? 0)
-            const effectivePct =
-              discountPct > 0
-                ? discountPct
-                : originalQuantity > 0 && unitPrice > 0
-                ? (Number(line.descuentoBruto || 0) / (originalQuantity * unitPrice)) * 100
-                : 0
-
-            const grossLine = newQuantity * unitPrice
-            const discountAmount = Math.round(grossLine * (effectivePct / 100))
-            const lineSubtotal = grossLine - discountAmount
-
-            return {
-              ...line,
-              cantidad: newQuantity,
-              precioUnitario: unitPrice,
-              descuentoPorcentaje: Number(effectivePct.toFixed(2)),
-              descuentoBruto: discountAmount,
-              subtotal: lineSubtotal,
-              total: lineSubtotal,
-            }
-          })
-          .filter(Boolean)
-
-        const nuevoSubtotal = updatedProducts.reduce(
-          (sum, line: any) => sum + Number(line.subtotal || 0),
-          0
-        )
-        const nuevoDescuentoTotal = updatedProducts.reduce(
-          (sum, line: any) => sum + Number(line.descuentoBruto || 0),
-          0
-        )
+        const nuevoSubtotal = updatedProducts.reduce((sum, line: any) => sum + Number(line.subtotal || 0), 0)
+        const nuevoDescuentoTotal = updatedProducts.reduce((sum, line: any) => sum + Number(line.descuentoBruto || 0), 0)
         const descuentoGlobal = Number(facturaData.descuento_global || 0)
-        const nuevoIva = facturaData.iva_aplicable
-          ? Math.round((nuevoSubtotal - descuentoGlobal) * 0.19)
-          : 0
-        const nuevoTotal = nuevoSubtotal - descuentoGlobal + nuevoIva
+        const nuevoIva = facturaData.iva_aplicable ? Math.round((nuevoSubtotal - descuentoGlobal) * 0.19) : 0
+        const nuevoTotal = facturaFullyReturned ? 0 : nuevoSubtotal - descuentoGlobal + nuevoIva
 
-        // Sum ALL approved devoluciones for this factura (idempotent — avoids double-counting on retry)
         const { data: approvedDevs } = await insforge.database
-          .from("devoluciones")
-          .select("total")
-          .eq("factura_id", devolucionToApprove.facturaId)
-          .in("estado", ["Aprobada", "Completada"])
-        const totalDevueltoFinal = (approvedDevs || []).reduce(
-          (s: number, d: any) => s + Number(d.total || 0), 0
-        )
+          .from("devoluciones").select("total").eq("factura_id", devolucionToApprove.facturaId).in("estado", ["Aprobada", "Completada"])
+        const totalDevueltoFinal = (approvedDevs || []).reduce((s: number, d: any) => s + Number(d.total || 0), 0)
 
         await insforge.database.from("facturas").update({
           productos: updatedProducts,
@@ -359,44 +328,53 @@ export default function DevolucionesPage() {
           iva: nuevoIva,
           vr_factura: nuevoTotal,
           total: nuevoTotal,
-          devolucion_estado: "Aprobada",
+          devolucion_estado: facturaFullyReturned ? "Completada" : "Aprobada",
           nota_credito_aplicada: true,
           fecha_nota_credito: nowISO(),
           vr_devolucion: totalDevueltoFinal,
           total_devuelto: totalDevueltoFinal,
           updated_at: nowISO(),
         }).eq("id", devolucionToApprove.facturaId)
-
-        console.log(
-          `[Devolucion] Factura ${devolucionToApprove.noFactura} actualizada con devolucion aprobada y nota de credito aplicada`
-        )
       }
 
-      // 3. Update local state
+      // 4. Feature 1: if 100% returned → mark entrega as "Devuelta"
+      if (facturaFullyReturned && devolucionToApprove.entregaId) {
+        await insforge.database.from("entregas").update({
+          estado: "Devuelta",
+          updated_at: nowISO(),
+        }).eq("id", devolucionToApprove.entregaId)
+        try {
+          await insforge.realtime.publish("entregas", "UPDATE_entregas", { table: "entregas" })
+        } catch { /* best-effort */ }
+      }
+
+      // 5. Update local state
       setDevoluciones((prev) =>
         prev.map((d) =>
           d.id === devolucionToApprove.id
-            ? { ...d, estado: "Aprobada", stockRestaurado: true }
+            ? { ...d, estado: "Aprobada", stockRestaurado: restaurarStock }
             : d
         )
       )
 
+      try {
+        await insforge.realtime.publish("devoluciones", "UPDATE_devoluciones", { table: "devoluciones" })
+      } catch { /* best-effort */ }
+
       await notif.devolucionAprobada(devolucionToApprove.consecutivo)
 
       toast({
-        title: "Devolucion aprobada",
-        description: `La devolucion ${devolucionToApprove.consecutivo} fue aprobada y el stock restaurado.`,
+        title: "Devolución aprobada",
+        description: restaurarStock
+          ? `${devolucionToApprove.consecutivo} aprobada y stock restaurado.${facturaFullyReturned ? " Entrega marcada como Devuelta." : ""}`
+          : `${devolucionToApprove.consecutivo} aprobada sin restaurar stock. Los productos pasan a "Productos Devueltos".`,
       })
 
       setApproveOpen(false)
       setDevolucionToApprove(null)
     } catch (error) {
       console.error("Error aprobando devolucion:", error)
-      toast({
-        title: "Error",
-        description: "No se pudo aprobar la devolucion",
-        variant: "destructive",
-      })
+      toast({ title: "Error", description: "No se pudo aprobar la devolucion", variant: "destructive" })
     } finally {
       procesandoRef.current = false
       setProcesando(false)
@@ -570,7 +548,8 @@ export default function DevolucionesPage() {
                       <TableHead className="font-bold text-slate-900 dark:text-white">Consecutivo</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white">Factura</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white">Cliente</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white hidden md:table-cell">Fecha</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white hidden md:table-cell">Fecha y Hora</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white hidden lg:table-cell">Solicitado por</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-right">Total</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-center">Estado</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-center">Stock</TableHead>
@@ -601,7 +580,11 @@ export default function DevolucionesPage() {
                           </TableCell>
 
                           <TableCell className="text-slate-600 dark:text-slate-400 hidden md:table-cell">
-                            {formatDate(dev.fechaCreacion)}
+                            <span className="text-sm">{formatDateTime(dev.fechaCreacion)}</span>
+                          </TableCell>
+
+                          <TableCell className="text-slate-600 dark:text-slate-400 hidden lg:table-cell">
+                            <span className="text-sm">{dev.creadaPor || "-"}</span>
                           </TableCell>
 
                           <TableCell className="font-bold text-right text-slate-900 dark:text-white">
@@ -681,7 +664,10 @@ export default function DevolucionesPage() {
                   })()}
                   <div>
                     <p className="font-semibold text-slate-900 dark:text-white">Estado: {selectedDevolucion.estado}</p>
-                    <p className="text-sm text-slate-500">Creada el {formatDate(selectedDevolucion.fechaCreacion)}</p>
+                    <p className="text-sm text-slate-500">Creada el {formatDateTime(selectedDevolucion.fechaCreacion)}</p>
+                    {selectedDevolucion.creadaPor && (
+                      <p className="text-sm text-slate-500">Solicitado por: <span className="font-medium text-slate-700 dark:text-slate-300">{selectedDevolucion.creadaPor}</span></p>
+                    )}
                   </div>
                   <Badge className={`ml-auto ${estadoColors[selectedDevolucion.estado]} text-white`}>
                     {selectedDevolucion.estado}
@@ -795,11 +781,25 @@ export default function DevolucionesPage() {
                     </div>
                   )}
 
-                  <div className="bg-emerald-50 dark:bg-emerald-950/30 p-3 rounded-lg border border-emerald-200 dark:border-emerald-800 flex gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <p className="text-sm text-emerald-800 dark:text-emerald-400 font-medium">
-                      Al aprobar, el stock de los productos se restaurara automaticamente al inventario.
-                    </p>
+                  <div className={`p-3 rounded-lg border flex gap-3 items-start cursor-pointer transition-colors ${restaurarStock ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800" : "bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800"}`}
+                    onClick={() => setRestaurarStock(!restaurarStock)}
+                  >
+                    <Checkbox
+                      id="restaurar-stock"
+                      checked={restaurarStock}
+                      onCheckedChange={(v) => setRestaurarStock(Boolean(v))}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <label htmlFor="restaurar-stock" className={`text-sm font-semibold cursor-pointer ${restaurarStock ? "text-emerald-800 dark:text-emerald-400" : "text-amber-800 dark:text-amber-400"}`}>
+                        ¿Restaurar stock al inventario?
+                      </label>
+                      <p className="text-xs mt-0.5 text-slate-500 dark:text-slate-400">
+                        {restaurarStock
+                          ? "Los productos vuelven al inventario disponible."
+                          : "El stock NO se restaura. Los productos pasan a la sección \"Productos Devueltos\"."}
+                      </p>
+                    </div>
                   </div>
                 </div>
               </AlertDialogDescription>
@@ -822,17 +822,83 @@ export default function DevolucionesPage() {
               <Button
                 onClick={handleAprobarDevolucion}
                 disabled={procesando}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                className={restaurarStock ? "bg-emerald-600 hover:bg-emerald-700 text-white" : "bg-amber-600 hover:bg-amber-700 text-white"}
               >
                 {procesando ? (
                   <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Procesando...</>
-                ) : (
+                ) : restaurarStock ? (
                   <><CheckCircle2 className="h-4 w-4 mr-2" />Aprobar y Restaurar Stock</>
+                ) : (
+                  <><PackageX className="h-4 w-4 mr-2" />Aprobar sin Restaurar Stock</>
                 )}
               </Button>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {/* ── Sección: Productos Devueltos (sin restaurar stock) ── */}
+        {(() => {
+          const productosDevueltos = devoluciones.filter(d => d.estado === "Aprobada" && !d.stockRestaurado)
+          if (productosDevueltos.length === 0) return null
+          return (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-amber-100 dark:bg-amber-900/30">
+                  <PackageX className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">Productos Devueltos</h2>
+                  <p className="text-sm text-slate-500 dark:text-slate-400">Devoluciones aprobadas sin restaurar stock al inventario</p>
+                </div>
+                <Badge className="ml-auto bg-amber-600 text-white">{productosDevueltos.length}</Badge>
+              </div>
+
+              <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="border-b border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800">
+                      <TableHead className="font-bold text-slate-900 dark:text-white">Referencia</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white">Factura</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white">Cliente</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white hidden md:table-cell">Solicitado por</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white hidden lg:table-cell">Motivo</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white">Productos devueltos</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white text-right">Total</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white hidden md:table-cell">Fecha</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {productosDevueltos.map((dev) => (
+                      <TableRow key={dev.id} className="border-b border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <TableCell>
+                          <span className="font-mono font-bold text-sm text-amber-600 dark:text-amber-400">{dev.consecutivo}</span>
+                        </TableCell>
+                        <TableCell className="font-semibold text-slate-900 dark:text-white">{dev.noFactura}</TableCell>
+                        <TableCell className="text-slate-700 dark:text-slate-300">{dev.clienteNombre}</TableCell>
+                        <TableCell className="text-slate-600 dark:text-slate-400 hidden md:table-cell text-sm">{dev.creadaPor || "-"}</TableCell>
+                        <TableCell className="text-slate-600 dark:text-slate-400 hidden lg:table-cell text-sm max-w-[180px] truncate" title={dev.motivo}>{dev.motivo || "-"}</TableCell>
+                        <TableCell>
+                          <div className="space-y-1">
+                            {dev.productos.filter(p => p.cantidadDevuelta > 0).map((p, i) => (
+                              <div key={i} className="flex items-center gap-1.5 text-xs">
+                                <RefreshCcw className="h-3 w-3 text-amber-500 shrink-0" />
+                                <span className="font-mono text-slate-500 dark:text-slate-400">{p.codigo}</span>
+                                <span className="text-slate-700 dark:text-slate-300 truncate max-w-[120px]">{p.nombre}</span>
+                                <Badge variant="outline" className="text-xs px-1 py-0 border-amber-300 text-amber-700 dark:text-amber-400 shrink-0">×{p.cantidadDevuelta}</Badge>
+                              </div>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-bold text-right text-slate-900 dark:text-white">{formatCurrency(dev.total)}</TableCell>
+                        <TableCell className="text-slate-600 dark:text-slate-400 hidden md:table-cell text-sm">{formatDateTime(dev.fechaCreacion)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )
+        })()}
       </div>
     </ProtectedRoute>
   )

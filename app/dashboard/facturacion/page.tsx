@@ -803,7 +803,7 @@ export default function FacturacionPage() {
 
       const consecutivo = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
 
-      await insforge.database.from("entregas").insert({
+      const { error: entregaError } = await insforge.database.from("entregas").insert({
         consecutivo,
         venta_id: facturaParaEntrega.ventaId || "",
         cliente_id: facturaParaEntrega.clienteId || "",
@@ -812,16 +812,13 @@ export default function FacturacionPage() {
         cliente_direccion: facturaParaEntrega.direccion || "",
         cliente_telefono: telefono,
         cliente_negocio: facturaParaEntrega.razonSocial || "",
-        productos: (facturaParaEntrega.productos || []).map((p) => {
-          console.log("[DEBUG] Producto en factura:", JSON.stringify(p))
-          return {
-            nombre: p.nombre || p.descripcion || "",
-            codigo: p.codigo || p.referencia || "",
-            cantidad: p.cantidad || 1,
-            precioUnitario: p.vrVenta || p.precio || 0,
-            subtotal: p.total || 0,
-          }
-        }),
+        productos: (facturaParaEntrega.productos || []).map((p) => ({
+          nombre: p.nombre || p.descripcion || "",
+          codigo: p.codigo || p.referencia || "",
+          cantidad: p.cantidad || 1,
+          precioUnitario: p.vrVenta || p.precio || 0,
+          subtotal: p.total || 0,
+        })),
         total: facturaParaEntrega.vrFactura || facturaParaEntrega.total || 0,
         estado: "Pendiente",
         fecha_creacion: nowISO(),
@@ -829,6 +826,7 @@ export default function FacturacionPage() {
         distribuidor_nombre: dist?.nombre || "No asignado",
         no_factura: facturaParaEntrega.noFactura,
       })
+      if (entregaError) throw new Error(String((entregaError as any)?.message || entregaError))
 
       void notif.entregaCreada(consecutivo, facturaParaEntrega?.nombreCliente || "")
       toast({ title: "Entrega creada", description: `Entrega ${consecutivo} asignada a ${dist?.nombre}` })
@@ -914,12 +912,17 @@ export default function FacturacionPage() {
         total: totalDevolucion,
         motivo: devolucionMotivoGeneral || "",
         estado: "Pendiente", // Pendiente, Aprobada, Rechazada, Completada
-        creada_por: user?.email || "Sistema",
+        creada_por: user ? `${user.nombre || user.email} (${user.rol})` : "Sistema",
         fecha_creacion: nowISO(),
         stock_restaurado: false,
       })
 
       await notif.devolucionCreada(consecutivo, facturaParaDevolucion.nombreCliente || "Cliente Mostrador")
+      try {
+        await insforge.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
+      } catch {
+        // best-effort
+      }
 
       toast({
         title: "Devolucion creada",
