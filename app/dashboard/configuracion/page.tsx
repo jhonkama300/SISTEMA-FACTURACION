@@ -465,8 +465,21 @@ export default function ConfiguracionPage() {
         example: ["Juan Perez", "Mi Negocio SAS", "Calle 123 #45-67", "3001234567", "900123456-7", "Valledupar", "Vendedor 1", "CLI-001"],
       },
       productos: {
-        headers: ["codigo", "nombre", "descripcion", "categoria", "proveedor", "stock", "precio_compra", "precio_venta", "stock_minimo"],
-        example: ["PROD-001", "Producto Ejemplo", "Descripcion del producto", "Categoria 1", "Proveedor SAS", "100", "5000", "8000", "10"],
+        headers: [
+          "codigo",
+          "nombre",
+          "descripcion",
+          "categoria",
+          "proveedor",
+          "stock",
+          "precio_compra",
+          "precio_venta",
+          "precio_venta_opcion1",
+          "precio_venta_opcion2",
+          "precio_venta_opcion3",
+          "stock_minimo",
+        ],
+        example: ["PROD-001", "Producto Ejemplo", "Descripcion del producto", "Categoria 1", "Proveedor SAS", "100", "5000", "8000", "2500", "3500", "3200", "10"],
       },
       proveedores: {
         headers: ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "codigo"],
@@ -610,6 +623,9 @@ export default function ConfiguracionPage() {
                 stock: Number(row.stock) || 0,
                 precio_compra: Number(row.precio_compra) || 0,
                 precio_venta: Number(row.precio_venta) || 0,
+                precio_venta_opcion1: Number(row.precio_venta_opcion1) > 0 ? Number(row.precio_venta_opcion1) : null,
+                precio_venta_opcion2: Number(row.precio_venta_opcion2) > 0 ? Number(row.precio_venta_opcion2) : null,
+                precio_venta_opcion3: Number(row.precio_venta_opcion3) > 0 ? Number(row.precio_venta_opcion3) : null,
                 stock_minimo: Number(row.stock_minimo) || 10,
                 created_at: nowISO(),
               })

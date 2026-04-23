@@ -94,9 +94,13 @@ interface Cliente {
 interface Producto {
   id: string
   codigo: string
+  codigoBarras?: string
   nombre: string
   descripcion: string
   precioVenta: number
+  precioVentaOpcion1?: number | null
+  precioVentaOpcion2?: number | null
+  precioVentaOpcion3?: number | null
   precioCompra: number
   stock: number
   categoria: string
@@ -199,9 +203,13 @@ export default function VentasPage() {
     const productosMapped = (productosData as any[] || []).map(d => ({
       id: d.id,
       codigo: d.codigo || "",
+      codigoBarras: d.codigo_barras || "",
       nombre: d.nombre || "",
       descripcion: d.descripcion || "",
       precioVenta: d.precio_venta || 0,
+      precioVentaOpcion1: d.precio_venta_opcion1 ?? null,
+      precioVentaOpcion2: d.precio_venta_opcion2 ?? null,
+      precioVentaOpcion3: d.precio_venta_opcion3 ?? null,
       precioCompra: d.precio_compra || 0,
       stock: d.stock || 0,
       categoria: d.categoria || "",
@@ -257,12 +265,33 @@ export default function VentasPage() {
     return productos.filter(p =>
       p.nombre.toLowerCase().includes(search) ||
       p.codigo.toLowerCase().includes(search) ||
+      (p.codigoBarras || "").toLowerCase().includes(search) ||
       p.categoria.toLowerCase().includes(search)
     )
   }, [busquedaProducto, productos])
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(value)
+  }
+
+  const getPrecioOpciones = (producto: Producto) => {
+    const base = Number(producto.precioVenta || 0)
+    const altsRaw = [
+      producto.precioVentaOpcion1,
+      producto.precioVentaOpcion2,
+      producto.precioVentaOpcion3,
+    ]
+
+    const alts: number[] = []
+    altsRaw.forEach((v) => {
+      const n = Number(v || 0)
+      if (!Number.isFinite(n) || n <= 0) return
+      if (base > 0 && n === base) return
+      if (!alts.includes(n)) alts.push(n)
+    })
+    alts.sort((a, b) => a - b)
+
+    return base > 0 ? [base, ...alts] : alts
   }
 
   // Handlers
@@ -618,7 +647,7 @@ export default function VentasPage() {
                       <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent className="w-[400px] p-0" align="end">
+                  <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
                     <Command>
                       <CommandInput
                         placeholder="Buscar cliente..."
@@ -727,10 +756,10 @@ export default function VentasPage() {
                         Agregar Producto
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-[400px] p-0" align="end">
+                    <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
                       <Command>
                         <CommandInput
-                          placeholder="Buscar producto..."
+                          placeholder="Buscar producto (código o código de barras)..."
                           value={busquedaProducto}
                           onValueChange={setBusquedaProducto}
                         />
@@ -747,7 +776,13 @@ export default function VentasPage() {
                                 <div className="flex flex-col flex-1 py-1 gap-0.5">
                                   <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
                                   <span className="text-xs text-muted-foreground">
-                                    Precio: {formatCurrency(producto.precioVenta)} | Categoría: {producto.categoria}
+                                    Precio: {formatCurrency(producto.precioVenta)}
+                                    {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
+                                      Number(producto.precioVentaOpcion2 || 0) > 0 ||
+                                      Number(producto.precioVentaOpcion3 || 0) > 0) && (
+                                      <span className="font-semibold"> · Alternos</span>
+                                    )}{" "}
+                                    | Categoría: {producto.categoria}
                                   </span>
                                   <div className="flex items-center gap-2 text-xs">
                                     <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
@@ -795,6 +830,7 @@ export default function VentasPage() {
                           {items.map((item, index) => {
                             const precioBase = item.cantidad * item.precioUnitario
                             const descuentoNeto = item.descuentoBruto + (precioBase * item.descuentoPorcentaje / 100)
+                            const precioOpciones = getPrecioOpciones(item.producto)
 
                             return (
                               <TableRow key={item.producto.id} className="animate-fade-in">
@@ -818,12 +854,33 @@ export default function VentasPage() {
                                   />
                                 </TableCell>
                                 <TableCell>
-                                  <Input
-                                    type="number"
-                                    value={item.precioUnitario}
-                                    onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
+                                  <div className="flex flex-col items-end gap-1">
+                                    <Input
+                                      type="number"
+                                      value={item.precioUnitario}
+                                      onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
                                     className="w-32 text-right"
                                   />
+                                  {precioOpciones.length > 1 && (
+                                      <div className="grid grid-cols-2 gap-1 w-32">
+                                        {precioOpciones.map((p) => (
+                                          <Button
+                                            key={p}
+                                            type="button"
+                                            size="sm"
+                                            variant={item.precioUnitario === p ? "default" : "outline"}
+                                            className={cn(
+                                              "h-7 px-2 text-[11px] w-full justify-center",
+                                              item.precioUnitario === p ? "" : "bg-transparent"
+                                            )}
+                                            onClick={() => handleUpdateItem(index, "precioUnitario", p)}
+                                          >
+                                            {formatCurrency(p)}
+                                          </Button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex items-center gap-1">
@@ -880,6 +937,7 @@ export default function VentasPage() {
                       {items.map((item, index) => {
                         const precioBase = item.cantidad * item.precioUnitario
                         const descuentoNeto = item.descuentoBruto + (precioBase * item.descuentoPorcentaje / 100)
+                        const precioOpciones = getPrecioOpciones(item.producto)
 
                         return (
                           <div key={item.producto.id} className="border rounded-lg p-3 space-y-3 bg-card">
@@ -917,12 +975,33 @@ export default function VentasPage() {
                               </div>
                               <div className="space-y-1">
                                 <label className="text-xs text-muted-foreground">Precio Unit.</label>
-                                <Input
-                                  type="number"
-                                  value={item.precioUnitario}
-                                  onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
-                                  className="h-8 text-sm font-semibold"
-                                />
+                                <div className="space-y-1">
+                                  <Input
+                                    type="number"
+                                    value={item.precioUnitario}
+                                    onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
+                                    className="h-8 text-sm font-semibold"
+                                  />
+                                  {precioOpciones.length > 1 && (
+                                    <div className="grid grid-cols-2 gap-1">
+                                      {precioOpciones.map((p) => (
+                                        <Button
+                                          key={p}
+                                          type="button"
+                                          size="sm"
+                                          variant={item.precioUnitario === p ? "default" : "outline"}
+                                          className={cn(
+                                            "h-7 px-2 text-[11px] w-full justify-center",
+                                            item.precioUnitario === p ? "" : "bg-transparent"
+                                          )}
+                                          onClick={() => handleUpdateItem(index, "precioUnitario", p)}
+                                        >
+                                          {formatCurrency(p)}
+                                        </Button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                             </div>
 
@@ -981,7 +1060,7 @@ export default function VentasPage() {
 
           {/* Summary - Right Side */}
           <div className="space-y-6">
-            <Card className="card-hover animate-slide-up delay-200 sticky top-4">
+            <Card className="card-hover animate-slide-up delay-200 lg:sticky lg:top-4">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Calculator className="h-5 w-5 text-primary" />

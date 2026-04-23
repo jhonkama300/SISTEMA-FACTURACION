@@ -203,19 +203,89 @@ export function Topbar() {
   const [liveAlerts, setLiveAlerts] = useState<LiveAlert[]>([])
   const seenIdsRef = useRef<Set<string>>(new Set())
   const alertCounterRef = useRef(0)
+  const migrateAttemptedRef = useRef(false)
+  const errorLoggedRef = useRef(false)
+
+  const formatInsforgeError = (err: unknown) => {
+    if (!err) return "Unknown error"
+    if (typeof err === "string") return err
+    if (err instanceof Error) return err.message || String(err)
+    const anyErr = err as any
+    const msg = anyErr?.message || anyErr?.error || anyErr?.details || anyErr?.hint
+    if (msg) return String(msg)
+    try {
+      const json = JSON.stringify(err)
+      if (json && json !== "{}") return json
+    } catch {}
+    return String(err)
+  }
+
+  const ensureNotificacionesTable = useCallback(async () => {
+    if (migrateAttemptedRef.current) return false
+    migrateAttemptedRef.current = true
+    try {
+      const res = await fetch("/api/migrate/notificaciones", { method: "POST" })
+      const payload = await res.json().catch(() => ({}))
+      if (res.ok && (payload as any)?.ok) return true
+      if (!errorLoggedRef.current) {
+        errorLoggedRef.current = true
+        console.warn("[Notificaciones] Migración no pudo ejecutarse automáticamente:", payload)
+      }
+      return false
+    } catch (e) {
+      if (!errorLoggedRef.current) {
+        errorLoggedRef.current = true
+        console.warn("[Notificaciones] Migración falló:", formatInsforgeError(e))
+      }
+      return false
+    }
+  }, [])
 
   const loadNotificaciones = useCallback(async (): Promise<Notificacion[]> => {
     if (!user) return []
     const insforge = getInsforge()
-    const { data, error } = await insforge.database
-      .from("notificaciones")
-      .select()
-      .order("created_at", { ascending: false })
-      .limit(200)
+    let data: unknown = null
+    let error: unknown = null
+
+    try {
+      const res = await insforge.database
+        .from("notificaciones")
+        .select()
+        .order("created_at", { ascending: false })
+        .limit(200)
+      data = (res as any)?.data
+      error = (res as any)?.error
+    } catch (e) {
+      error = e
+    }
+
     if (error) {
-      console.error("[Notificaciones] Error:", error)
+      // Try to auto-migrate once (common when DB table wasn't created yet).
+      const migrated = await ensureNotificacionesTable()
+      if (migrated) {
+        try {
+          const retry = await insforge.database
+            .from("notificaciones")
+            .select()
+            .order("created_at", { ascending: false })
+            .limit(200)
+          data = (retry as any)?.data
+          error = (retry as any)?.error
+        } catch (e) {
+          error = e
+        }
+      }
+    }
+
+    if (error) {
+      // Avoid Next.js dev overlay noise; log once as warning with a readable message.
+      if (!errorLoggedRef.current) {
+        errorLoggedRef.current = true
+        console.warn("[Notificaciones] No se pudieron cargar:", formatInsforgeError(error))
+      }
       return []
     }
+
     const userId = user.id
     return ((data || []) as any[])
       .filter((r) => r.usuario_id === null || r.usuario_id === userId)
@@ -230,7 +300,7 @@ export function Topbar() {
       link: r.link ?? null,
       created_at: r.created_at || new Date().toISOString(),
     }))
-  }, [user])
+  }, [ensureNotificacionesTable, user])
 
   const { data: notificaciones, refetch } = useRealtimeData(loadNotificaciones, ["notificaciones"], Boolean(user))
   const list = useMemo(

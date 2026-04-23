@@ -1726,7 +1726,7 @@ export default function FacturacionPage() {
   const editProductosFiltrados = editProductSearch
     ? productosInventario.filter((p: any) => {
         const s = editProductSearch.toLowerCase()
-        return (p.nombre || "").toLowerCase().includes(s) || (p.codigo || "").toLowerCase().includes(s)
+        return (p.nombre || "").toLowerCase().includes(s) || (p.codigo || "").toLowerCase().includes(s) || (p.codigo_barras || "").toLowerCase().includes(s)
       })
     : productosInventario
 

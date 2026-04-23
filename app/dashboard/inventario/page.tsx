@@ -93,6 +93,7 @@ import {
 interface Producto {
   id: string
   codigo: string
+  codigo_barras?: string
   nombre: string
   descripcion: string
   categoria_id: string
@@ -102,6 +103,9 @@ interface Producto {
   stock: number
   precio_compra: number
   precio_venta: number
+  precio_venta_opcion1?: number | null
+  precio_venta_opcion2?: number | null
+  precio_venta_opcion3?: number | null
   porcentaje: number
   estado: "disponible" | "bajo" | "agotado"
   imagen: string
@@ -162,6 +166,23 @@ function TrendLine({ color, trend }: { color: string; trend: "up" | "down" | "st
   )
 }
 
+function computeEan13CheckDigit(digits12: string): string {
+  const base = String(digits12 || "").replace(/\D/g, "").slice(0, 12)
+  if (base.length !== 12) return "0"
+  let sum = 0
+  for (let i = 0; i < 12; i++) {
+    const n = Number(base[i])
+    sum += i % 2 === 0 ? n : n * 3
+  }
+  const check = (10 - (sum % 10)) % 10
+  return String(check)
+}
+
+function generateEan13(): string {
+  const digits12 = Array.from({ length: 12 }, () => String(Math.floor(Math.random() * 10))).join("")
+  return `${digits12}${computeEan13CheckDigit(digits12)}`
+}
+
 export default function InventarioPage() {
   const { user } = useAuth()
   const { toast } = useToast()
@@ -211,6 +232,7 @@ export default function InventarioPage() {
 
   // Form fields
   const [formCodigo, setFormCodigo] = useState("")
+  const [formCodigoBarras, setFormCodigoBarras] = useState("")
   const [formNombre, setFormNombre] = useState("")
   const [formDescripcion, setFormDescripcion] = useState("")
   const [formCategoriaId, setFormCategoriaId] = useState("default")
@@ -218,6 +240,27 @@ export default function InventarioPage() {
   const [formStock, setFormStock] = useState("")
   const [formPrecioCompra, setFormPrecioCompra] = useState("")
   const [formPrecioVenta, setFormPrecioVenta] = useState("")
+  const [formPrecioVentaOpcion1, setFormPrecioVentaOpcion1] = useState("")
+  const [formPrecioVentaOpcion2, setFormPrecioVentaOpcion2] = useState("")
+  const [formPrecioVentaOpcion3, setFormPrecioVentaOpcion3] = useState("")
+
+  const handleGenerateBarcode = useCallback(() => {
+    const existing = new Set(
+      (productos || [])
+        .map((p) => (p.codigo_barras || "").trim())
+        .filter(Boolean)
+    )
+
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const candidate = generateEan13()
+      if (!existing.has(candidate)) {
+        setFormCodigoBarras(candidate)
+        return
+      }
+    }
+
+    setFormCodigoBarras(generateEan13())
+  }, [productos])
 
   const loadData = useCallback(async () => {
     try {
@@ -250,6 +293,12 @@ export default function InventarioPage() {
         const stock = Number(p.stock || 0)
         const precioCompra = Number(p.precio_compra || 0)
         const precioVenta = Number(p.precio_venta || 0)
+        const precioVentaOpcion1 =
+          p.precio_venta_opcion1 === null || p.precio_venta_opcion1 === undefined ? null : Number(p.precio_venta_opcion1 || 0)
+        const precioVentaOpcion2 =
+          p.precio_venta_opcion2 === null || p.precio_venta_opcion2 === undefined ? null : Number(p.precio_venta_opcion2 || 0)
+        const precioVentaOpcion3 =
+          p.precio_venta_opcion3 === null || p.precio_venta_opcion3 === undefined ? null : Number(p.precio_venta_opcion3 || 0)
         // Compute percentage dynamically
         const porcentaje = precioCompra > 0 ? Math.round(((precioVenta - precioCompra) / precioCompra) * 100) : 0
         // Compute estado dynamically based on loaded config
@@ -260,6 +309,7 @@ export default function InventarioPage() {
         return {
           id: p.id,
           codigo: p.codigo || "",
+          codigo_barras: p.codigo_barras || "",
           nombre: p.nombre || "",
           descripcion: p.descripcion || "",
           categoria_id: p.categoria_id || "",
@@ -269,6 +319,9 @@ export default function InventarioPage() {
           stock,
           precio_compra: precioCompra,
           precio_venta: precioVenta,
+          precio_venta_opcion1: precioVentaOpcion1,
+          precio_venta_opcion2: precioVentaOpcion2,
+          precio_venta_opcion3: precioVentaOpcion3,
           porcentaje,
           estado,
           imagen,
@@ -364,6 +417,7 @@ export default function InventarioPage() {
     const matchesSearch =
       (p.nombre || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
       (p.codigo || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (p.codigo_barras || "").toLowerCase().includes(searchTerm.toLowerCase()) ||
       (p.categoria || "").toLowerCase().includes(searchTerm.toLowerCase())
 
     const matchesCategoria = filterCategoria === "all" || p.categoria_id === filterCategoria
@@ -442,8 +496,15 @@ export default function InventarioPage() {
     setImageUrl("")
   }, [])
 
+  const parseOptionalPrice = useCallback((value: string) => {
+    const n = Number.parseFloat(String(value || "").trim())
+    if (!Number.isFinite(n) || n <= 0) return null
+    return n
+  }, [])
+
   const resetProductForm = useCallback(() => {
     setFormCodigo("")
+    setFormCodigoBarras("")
     setFormNombre("")
     setFormDescripcion("")
     setFormCategoriaId("default")
@@ -451,6 +512,9 @@ export default function InventarioPage() {
     setFormStock("")
     setFormPrecioCompra("")
     setFormPrecioVenta("")
+    setFormPrecioVentaOpcion1("")
+    setFormPrecioVentaOpcion2("")
+    setFormPrecioVentaOpcion3("")
     setImages([])
     setImageUrl("")
     setOriginalImageUrl("")
@@ -497,13 +561,18 @@ export default function InventarioPage() {
       uploadedImageUrl = pendingImageFile ? imagen || "" : ""
 
       const insforge = getInsforge()
+      const codigoBarras = formCodigoBarras.trim()
       const payload: Record<string, unknown> = {
         codigo: formCodigo,
+        codigo_barras: codigoBarras ? codigoBarras : null,
         nombre: formNombre,
         descripcion: formDescripcion,
         stock: stock,
         precio_compra: Number.parseFloat(formPrecioCompra) || 0,
         precio_venta: Number.parseFloat(formPrecioVenta) || 0,
+        precio_venta_opcion1: parseOptionalPrice(formPrecioVentaOpcion1),
+        precio_venta_opcion2: parseOptionalPrice(formPrecioVentaOpcion2),
+        precio_venta_opcion3: parseOptionalPrice(formPrecioVentaOpcion3),
         imagen,
       }
       // Only include foreign keys if they have a real value
@@ -542,13 +611,19 @@ export default function InventarioPage() {
           }
         }
       }
+      const errMsg = String((error as any)?.message || "")
+      const isDuplicateBarcode =
+        errMsg.includes("productos_codigo_barras_unique") ||
+        errMsg.toLowerCase().includes("codigo_barras")
       toast({
         title: "Error",
-        description: "No se pudo agregar el producto",
+        description: isDuplicateBarcode
+          ? "El código de barras ya está registrado en otro producto."
+          : "No se pudo agregar el producto",
         variant: "destructive"
       })
     }
-  }, [formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
+  }, [formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
 
   const confirmEditProduct = useCallback(async () => {
     let uploadedImageUrl = ""
@@ -569,13 +644,18 @@ export default function InventarioPage() {
       uploadedImageUrl = pendingImageFile ? imagen || "" : ""
 
       const insforge = getInsforge()
+      const codigoBarras = formCodigoBarras.trim()
       const payload: Record<string, unknown> = {
         codigo: formCodigo,
+        codigo_barras: codigoBarras ? codigoBarras : null,
         nombre: formNombre,
         descripcion: formDescripcion,
         stock: stock,
         precio_compra: Number.parseFloat(formPrecioCompra) || 0,
         precio_venta: Number.parseFloat(formPrecioVenta) || 0,
+        precio_venta_opcion1: parseOptionalPrice(formPrecioVentaOpcion1),
+        precio_venta_opcion2: parseOptionalPrice(formPrecioVentaOpcion2),
+        precio_venta_opcion3: parseOptionalPrice(formPrecioVentaOpcion3),
         imagen,
       }
       if (formCategoriaId !== "default") payload.categoria_id = formCategoriaId
@@ -611,17 +691,24 @@ export default function InventarioPage() {
           }
         }
       }
+      const errMsg = String((error as any)?.message || "")
+      const isDuplicateBarcode =
+        errMsg.includes("productos_codigo_barras_unique") ||
+        errMsg.toLowerCase().includes("codigo_barras")
       toast({
         title: "Error",
-        description: "No se pudo actualizar el producto",
+        description: isDuplicateBarcode
+          ? "El código de barras ya está registrado en otro producto."
+          : "No se pudo actualizar el producto",
         variant: "destructive"
       })
     }
-  }, [selectedProduct, formCodigo, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
+  }, [selectedProduct, formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
 
   const openEditDialog = useCallback((producto: Producto) => {
     setSelectedProduct(producto)
     setFormCodigo(producto.codigo)
+    setFormCodigoBarras(producto.codigo_barras || "")
     setFormNombre(producto.nombre)
     setFormDescripcion(producto.descripcion)
     setFormCategoriaId(producto.categoria_id || "default")
@@ -629,6 +716,9 @@ export default function InventarioPage() {
     setFormStock(producto.stock.toString())
     setFormPrecioCompra((producto.precio_compra || 0).toString())
     setFormPrecioVenta((producto.precio_venta || 0).toString())
+    setFormPrecioVentaOpcion1((producto.precio_venta_opcion1 || 0) > 0 ? String(producto.precio_venta_opcion1) : "")
+    setFormPrecioVentaOpcion2((producto.precio_venta_opcion2 || 0) > 0 ? String(producto.precio_venta_opcion2) : "")
+    setFormPrecioVentaOpcion3((producto.precio_venta_opcion3 || 0) > 0 ? String(producto.precio_venta_opcion3) : "")
     // Store original image URL for tracking changes
     const img = producto.imagen || ""
     setImageUrl(img)
@@ -989,7 +1079,7 @@ export default function InventarioPage() {
                     <div className="relative">
                       <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
                       <Input
-                        placeholder="Buscar por nombre, código o categoría..."
+                        placeholder="Buscar por nombre, código, código de barras o categoría..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         className="pl-9 bg-background"
@@ -1343,6 +1433,22 @@ export default function InventarioPage() {
                     </div>
 
                     <div className="space-y-2">
+                      <Label htmlFor="codigo-barras">Código de barras</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          id="codigo-barras"
+                          value={formCodigoBarras}
+                          onChange={(e) => setFormCodigoBarras(e.target.value)}
+                          placeholder="Ej: 7701234567890"
+                          className="font-mono"
+                        />
+                        <Button type="button" variant="outline" className="bg-transparent" onClick={handleGenerateBarcode}>
+                          Generar
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
                       <Label htmlFor="descripcion">Descripción</Label>
                       <Textarea
                         id="descripcion"
@@ -1424,6 +1530,48 @@ export default function InventarioPage() {
                         step="0.01"
                         min="0"
                       />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Precios alternativos (opcional)</Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="space-y-2">
+                          <Label htmlFor="precioVentaOpcion1" className="text-xs text-muted-foreground">Opción 1</Label>
+                          <Input
+                            id="precioVentaOpcion1"
+                            type="number"
+                            value={formPrecioVentaOpcion1}
+                            onChange={(e) => setFormPrecioVentaOpcion1(e.target.value)}
+                            placeholder="Ej: 2500"
+                            step="0.01"
+                            min="0"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="precioVentaOpcion2" className="text-xs text-muted-foreground">Opción 2</Label>
+                          <Input
+                            id="precioVentaOpcion2"
+                            type="number"
+                            value={formPrecioVentaOpcion2}
+                            onChange={(e) => setFormPrecioVentaOpcion2(e.target.value)}
+                            placeholder="Ej: 3500"
+                            step="0.01"
+                            min="0"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="precioVentaOpcion3" className="text-xs text-muted-foreground">Opción 3</Label>
+                          <Input
+                            id="precioVentaOpcion3"
+                            type="number"
+                            value={formPrecioVentaOpcion3}
+                            onChange={(e) => setFormPrecioVentaOpcion3(e.target.value)}
+                            placeholder="Ej: 3200"
+                            step="0.01"
+                            min="0"
+                          />
+                        </div>
+                      </div>
                     </div>
 
                     <div className="space-y-2">
@@ -1517,6 +1665,22 @@ export default function InventarioPage() {
                     </div>
 
                     <div className="space-y-2">
+                      <Label htmlFor="edit-codigo-barras">Código de barras</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          id="edit-codigo-barras"
+                          value={formCodigoBarras}
+                          onChange={(e) => setFormCodigoBarras(e.target.value)}
+                          placeholder="Ej: 7701234567890"
+                          className="font-mono"
+                        />
+                        <Button type="button" variant="outline" className="bg-transparent" onClick={handleGenerateBarcode}>
+                          Generar
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
                       <Label htmlFor="edit-descripcion">Descripción</Label>
                       <Textarea
                         id="edit-descripcion"
@@ -1598,6 +1762,48 @@ export default function InventarioPage() {
                         step="0.01"
                         min="0"
                       />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Precios alternativos (opcional)</Label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-precioVentaOpcion1" className="text-xs text-muted-foreground">Opción 1</Label>
+                          <Input
+                            id="edit-precioVentaOpcion1"
+                            type="number"
+                            value={formPrecioVentaOpcion1}
+                            onChange={(e) => setFormPrecioVentaOpcion1(e.target.value)}
+                            placeholder="Ej: 2500"
+                            step="0.01"
+                            min="0"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-precioVentaOpcion2" className="text-xs text-muted-foreground">Opción 2</Label>
+                          <Input
+                            id="edit-precioVentaOpcion2"
+                            type="number"
+                            value={formPrecioVentaOpcion2}
+                            onChange={(e) => setFormPrecioVentaOpcion2(e.target.value)}
+                            placeholder="Ej: 3500"
+                            step="0.01"
+                            min="0"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-precioVentaOpcion3" className="text-xs text-muted-foreground">Opción 3</Label>
+                          <Input
+                            id="edit-precioVentaOpcion3"
+                            type="number"
+                            value={formPrecioVentaOpcion3}
+                            onChange={(e) => setFormPrecioVentaOpcion3(e.target.value)}
+                            placeholder="Ej: 3200"
+                            step="0.01"
+                            min="0"
+                          />
+                        </div>
+                      </div>
                     </div>
 
                     <div className="space-y-2">
@@ -1717,6 +1923,13 @@ export default function InventarioPage() {
                           <p className="text-lg font-mono font-medium mt-1">{selectedProduct.codigo}</p>
                         </div>
 
+                        {!!selectedProduct.codigo_barras && (
+                          <div>
+                            <Label className="text-sm font-semibold text-muted-foreground">Código de barras</Label>
+                            <p className="text-lg font-mono font-medium mt-1">{selectedProduct.codigo_barras}</p>
+                          </div>
+                        )}
+
                         <div>
                           <Label className="text-sm font-semibold text-muted-foreground">Nombre</Label>
                           <p className="text-lg font-semibold mt-1">{selectedProduct.nombre}</p>
@@ -1764,6 +1977,27 @@ export default function InventarioPage() {
                             {formatCurrency(selectedProduct.precio_venta)}
                           </p>
                         </div>
+
+                        {(Number(selectedProduct.precio_venta_opcion1 || 0) > 0 ||
+                          Number(selectedProduct.precio_venta_opcion2 || 0) > 0 ||
+                          Number(selectedProduct.precio_venta_opcion3 || 0) > 0) && (
+                          <div>
+                            <Label className="text-sm font-semibold text-muted-foreground">Precios alternativos</Label>
+                            <div className="flex flex-wrap gap-2 mt-2">
+                              {[
+                                selectedProduct.precio_venta_opcion1,
+                                selectedProduct.precio_venta_opcion2,
+                                selectedProduct.precio_venta_opcion3,
+                              ]
+                                .filter((v) => Number(v || 0) > 0)
+                                .map((v, idx) => (
+                                  <Badge key={`${idx}-${v}`} variant="secondary" className="font-semibold">
+                                    {formatCurrency(Number(v))}
+                                  </Badge>
+                                ))}
+                            </div>
+                          </div>
+                        )}
 
                         <div>
                           <Label className="text-sm font-semibold text-muted-foreground">Utilidad por Unidad</Label>
