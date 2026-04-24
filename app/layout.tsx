@@ -11,7 +11,7 @@ const _geist = Geist({ subsets: ["latin"] });
 const _geistMono = Geist_Mono({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: 'AseoColombia',
+  title: 'Aseo Colombia',
   description: 'Sistema de gestión empresarial completo',
   icons: {
     icon: '/images/favicon.ico',
