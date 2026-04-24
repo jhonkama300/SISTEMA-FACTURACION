@@ -10,6 +10,6 @@ jobs:
   ping_supabase:
     runs-on: ubuntu-latest
     steps:
-     - name: Enviando señal a AseoColombia
+      - name: Enviando señal a AseoColombia
         run: |
           curl -I "https://aseocolombia.vercel.app/"
