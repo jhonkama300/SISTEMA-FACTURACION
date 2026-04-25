@@ -1372,17 +1372,33 @@ export default function InventarioPage() {
                         Anterior
                       </Button>
                       <div className="flex gap-1">
-                        {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                          <Button
-                            key={page}
-                            variant={currentPage === page ? "default" : "outline"}
-                            size="sm"
-                            onClick={() => setCurrentPage(page)}
-                            className={currentPage === page ? "" : "bg-transparent"}
-                          >
-                            {page}
-                          </Button>
-                        ))}
+                        {(() => {
+                          const pages: (number | "...")[] = []
+                          if (totalPages <= 7) {
+                            for (let i = 1; i <= totalPages; i++) pages.push(i)
+                          } else {
+                            pages.push(1)
+                            if (currentPage > 3) pages.push("...")
+                            for (let i = Math.max(2, currentPage - 1); i <= Math.min(totalPages - 1, currentPage + 1); i++) pages.push(i)
+                            if (currentPage < totalPages - 2) pages.push("...")
+                            pages.push(totalPages)
+                          }
+                          return pages.map((page, idx) =>
+                            page === "..." ? (
+                              <span key={`ellipsis-${idx}`} className="px-2 py-1 text-sm text-muted-foreground self-center">...</span>
+                            ) : (
+                              <Button
+                                key={page}
+                                variant={currentPage === page ? "default" : "outline"}
+                                size="sm"
+                                onClick={() => setCurrentPage(page)}
+                                className={currentPage === page ? "" : "bg-transparent"}
+                              >
+                                {page}
+                              </Button>
+                            )
+                          )
+                        })()}
                       </div>
                       <Button
                         variant="outline"
