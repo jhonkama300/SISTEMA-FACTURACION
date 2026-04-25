@@ -584,88 +584,147 @@ export default function ConfiguracionPage() {
       const errors: string[] = []
       let successCount = 0
 
-      // Process in batches of 10
-      const batchSize = 10
-      for (let i = 0; i < rows.length; i += batchSize) {
-        const batch = rows.slice(i, i + batchSize)
+      // Pre-cargar vendedores para lookup por nombre (solo clientes)
+      let vendedoresMap: Map<string, { id: string; nombre: string }> = new Map()
+      let existingClientCount = 0
+      if (importTab === "clientes") {
+        const [{ data: usuariosData }, { data: clientesCount }] = await Promise.all([
+          insforge.database.from("usuarios").select(),
+          insforge.database.from("clientes").select("id"),
+        ])
+        const vendedoresList = (usuariosData as any[] || []).filter(u => u.rol === "Vendedor")
+        vendedoresList.forEach(v => {
+          vendedoresMap.set(v.nombre.toLowerCase().trim(), { id: v.id, nombre: v.nombre })
+        })
+        existingClientCount = (clientesCount as any[] || []).length
+      }
 
-        for (const row of batch) {
-          try {
-            if (importTab === "clientes") {
-              if (!row.nombre) {
-                errors.push(`Fila ${i + 1}: El campo 'nombre' es obligatorio`)
-                continue
-              }
-              await insforge.database.from("clientes").insert({
-                nombre: row.nombre,
-                negocio: row.negocio || "",
-                direccion: row.direccion || "",
-                telefono: row.telefono || "",
-                nit: row.nit || "",
-                poblacion: row.poblacion || "",
-                vendedor: row.vendedor || "",
-                codigo: row.codigo || `CLI-${String(successCount + 1).padStart(3, "0")}`,
-                estado: "activo",
-                created_at: nowISO(),
-                created_by: user?.email || "Sistema",
-              })
-            } else if (importTab === "productos") {
-              if (!row.codigo || !row.nombre) {
-                errors.push(`Fila ${i + 1}: Los campos 'codigo' y 'nombre' son obligatorios`)
-                continue
-              }
-              await insforge.database.from("productos").insert({
-                codigo: row.codigo,
-                nombre: row.nombre,
-                descripcion: row.descripcion || "",
-                categoria: row.categoria || "",
-                proveedor: row.proveedor || "",
-                stock: Number(row.stock) || 0,
-                precio_compra: Number(row.precio_compra) || 0,
-                precio_venta: Number(row.precio_venta) || 0,
-                precio_venta_opcion1: Number(row.precio_venta_opcion1) > 0 ? Number(row.precio_venta_opcion1) : null,
-                precio_venta_opcion2: Number(row.precio_venta_opcion2) > 0 ? Number(row.precio_venta_opcion2) : null,
-                precio_venta_opcion3: Number(row.precio_venta_opcion3) > 0 ? Number(row.precio_venta_opcion3) : null,
-                stock_minimo: Number(row.stock_minimo) || 10,
-                created_at: nowISO(),
-              })
-            } else if (importTab === "proveedores") {
-              if (!row.nombre) {
-                errors.push(`Fila ${i + 1}: El campo 'nombre' es obligatorio`)
-                continue
-              }
-              await insforge.database.from("proveedores").insert({
-                nombre: row.nombre,
-                empresa: row.empresa || "",
-                nit: row.nit || "",
-                telefono: row.telefono || "",
-                email: row.email || "",
-                direccion: row.direccion || "",
-                contacto: row.contacto || "",
-                categoria: row.categoria || "",
-                codigo: row.codigo || `PROV-${String(successCount + 1).padStart(3, "0")}`,
-                estado: "activo",
-                created_at: nowISO(),
-              })
-            } else if (importTab === "categorias") {
-              if (!row.nombre) {
-                errors.push(`Fila ${i + 1}: El campo 'nombre' es obligatorio`)
-                continue
-              }
-              await insforge.database.from("categorias").insert({
-                nombre: row.nombre,
-                descripcion: row.descripcion || "",
-                color: row.color || "blue",
-                created_at: nowISO(),
-              })
-            }
-            successCount++
-          } catch (err: any) {
-            errors.push(`Fila ${i + 1}: ${err.message || "Error desconocido"}`)
+      if (importTab === "clientes") {
+        // Paso 1: validar todas las filas y construir registros válidos
+        const validRecords: any[] = []
+        const codigosEnArchivo = new Set<string>()
+        const { data: existingCodigos } = await insforge.database.from("clientes").select("codigo")
+        const codigosEnDB = new Set((existingCodigos as any[] || []).map((c: any) => (c.codigo || "").toString().trim()))
+
+        for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
+          const row = rows[rowIdx]
+          const rowNum = rowIdx + 1
+          const codigo = row.codigo ? row.codigo.toString().trim() : `CLI-${String(existingClientCount + rowNum).padStart(3, "0")}`
+          if (!codigo) {
+            errors.push(`Fila ${rowNum}: El campo 'codigo' es obligatorio`)
+            continue
           }
+          if (codigosEnDB.has(codigo) || codigosEnArchivo.has(codigo)) {
+            errors.push(`Fila ${rowNum}: El código '${codigo}' ya está en uso`)
+            continue
+          }
+          codigosEnArchivo.add(codigo)
+          const nombreVendedor = (row.vendedor || "").toString().toLowerCase().trim()
+          const vendedorMatch = nombreVendedor ? vendedoresMap.get(nombreVendedor) : undefined
+          validRecords.push({
+            nombre: row.nombre,
+            negocio: row.negocio || "",
+            direccion: row.direccion || "",
+            telefono: row.telefono || "",
+            nit: row.nit && row.nit.toString().trim() ? row.nit.toString().trim() : "",
+            poblacion: row.poblacion || "",
+            vendedor: vendedorMatch?.nombre || "",
+            vendedor_id: vendedorMatch?.id || "",
+            codigo,
+            estado: "activo",
+            created_at: nowISO(),
+            created_by: user?.email || "Sistema",
+          })
         }
 
-        setImportProgress({ current: Math.min(i + batchSize, rows.length), total: rows.length })
+        // Paso 2: insertar en lotes de 50 con pausa entre lotes para evitar rate limit
+        const insertBatchSize = 50
+        for (let i = 0; i < validRecords.length; i += insertBatchSize) {
+          const batch = validRecords.slice(i, i + insertBatchSize)
+          try {
+            const { error: insertError } = await insforge.database.from("clientes").insert(batch)
+            if (insertError) {
+              const msg = typeof insertError === "string" ? insertError : (insertError as any)?.message || (insertError as any)?.error || JSON.stringify(insertError)
+              errors.push(`Lote ${Math.floor(i / insertBatchSize) + 1}: ${msg}`)
+            } else {
+              successCount += batch.length
+            }
+          } catch (err: any) {
+            errors.push(`Lote ${Math.floor(i / insertBatchSize) + 1}: ${err.message || "Error desconocido"}`)
+          }
+          setImportProgress({ current: Math.min(i + insertBatchSize, validRecords.length), total: rows.length })
+          // Pausa entre lotes para no saturar el rate limit
+          if (i + insertBatchSize < validRecords.length) await new Promise(r => setTimeout(r, 300))
+        }
+      } else {
+        // Productos, proveedores, categorias — insert individual con reporte por fila
+        const batchSize = 10
+        for (let i = 0; i < rows.length; i += batchSize) {
+          const batch = rows.slice(i, i + batchSize)
+          for (let j = 0; j < batch.length; j++) {
+            const row = batch[j]
+            const rowNum = i + j + 1
+            try {
+              if (importTab === "productos") {
+                if (!row.codigo || !row.nombre) {
+                  errors.push(`Fila ${rowNum}: Los campos 'codigo' y 'nombre' son obligatorios`)
+                  continue
+                }
+                const { error: insertError } = await insforge.database.from("productos").insert({
+                  codigo: row.codigo,
+                  nombre: row.nombre,
+                  descripcion: row.descripcion || "",
+                  categoria: row.categoria || "",
+                  proveedor: row.proveedor || "",
+                  stock: Number(row.stock) || 0,
+                  precio_compra: Number(row.precio_compra) || 0,
+                  precio_venta: Number(row.precio_venta) || 0,
+                  precio_venta_opcion1: Number(row.precio_venta_opcion1) > 0 ? Number(row.precio_venta_opcion1) : null,
+                  precio_venta_opcion2: Number(row.precio_venta_opcion2) > 0 ? Number(row.precio_venta_opcion2) : null,
+                  precio_venta_opcion3: Number(row.precio_venta_opcion3) > 0 ? Number(row.precio_venta_opcion3) : null,
+                  stock_minimo: Number(row.stock_minimo) || 10,
+                  created_at: nowISO(),
+                })
+                if (insertError) { errors.push(`Fila ${rowNum}: ${insertError}`); continue }
+              } else if (importTab === "proveedores") {
+                if (!row.nombre) {
+                  errors.push(`Fila ${rowNum}: El campo 'nombre' es obligatorio`)
+                  continue
+                }
+                const { error: insertError } = await insforge.database.from("proveedores").insert({
+                  nombre: row.nombre,
+                  empresa: row.empresa || "",
+                  nit: row.nit || "",
+                  telefono: row.telefono || "",
+                  email: row.email || "",
+                  direccion: row.direccion || "",
+                  contacto: row.contacto || "",
+                  categoria: row.categoria || "",
+                  codigo: row.codigo || `PROV-${String(rowNum).padStart(3, "0")}`,
+                  estado: "activo",
+                  created_at: nowISO(),
+                })
+                if (insertError) { errors.push(`Fila ${rowNum}: ${insertError}`); continue }
+              } else if (importTab === "categorias") {
+                if (!row.nombre) {
+                  errors.push(`Fila ${rowNum}: El campo 'nombre' es obligatorio`)
+                  continue
+                }
+                const { error: insertError } = await insforge.database.from("categorias").insert({
+                  nombre: row.nombre,
+                  descripcion: row.descripcion || "",
+                  color: row.color || "blue",
+                  created_at: nowISO(),
+                })
+                if (insertError) { errors.push(`Fila ${rowNum}: ${insertError}`); continue }
+              }
+              successCount++
+            } catch (err: any) {
+              errors.push(`Fila ${rowNum}: ${err.message || "Error desconocido"}`)
+            }
+          }
+          setImportProgress({ current: Math.min(i + batchSize, rows.length), total: rows.length })
+        }
       }
 
       setImportResult({ success: successCount, errors })

@@ -129,17 +129,30 @@ export default function ClientesPage() {
   const loadClientesData = useCallback(async () => {
     const insforge = getInsforge()
 
-    const [{ data: clientesData }, { data: usuariosData }] = await Promise.all([
-      insforge.database.from("clientes").select().order("created_at", { ascending: false }),
-      insforge.database.from("usuarios").select(),
-    ])
+    // Cargar todos los clientes en páginas de 1000 para superar el límite del SDK
+    let allClientes: any[] = []
+    let offset = 0
+    const pageSize = 1000
+    while (true) {
+      const { data: page } = await insforge.database
+        .from("clientes")
+        .select()
+        .order("created_at", { ascending: false })
+        .range(offset, offset + pageSize - 1)
+      if (!page || (page as any[]).length === 0) break
+      allClientes = allClientes.concat(page as any[])
+      if ((page as any[]).length < pageSize) break
+      offset += pageSize
+    }
+
+    const { data: usuariosData } = await insforge.database.from("usuarios").select()
 
     const vendedoresData = (usuariosData as any[] || [])
       .filter(u => u.rol === "Vendedor")
       .map(u => ({ id: u.id, nombre: u.nombre } as Vendedor))
 
     return {
-      clientes: (clientesData as Cliente[]) || [],
+      clientes: allClientes as Cliente[],
       vendedores: vendedoresData,
     }
   }, [])
@@ -159,10 +172,6 @@ export default function ClientesPage() {
 
   const loading = realtimeLoading
 
-  // Stats
-  const totalClientes = clientes.length
-  const clientesActivos = clientes.filter(c => c.estado === "activo").length
-  
   // Filtered data
   const filteredClientes = clientes.filter(c => {
     const matchesSearch = c.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -179,6 +188,10 @@ export default function ClientesPage() {
     
     return matchesSearch && matchesVendedor
   })
+
+  // Stats — reflejan los filtros activos
+  const totalClientes = filteredClientes.length
+  const clientesActivos = filteredClientes.filter(c => c.estado === "activo").length
 
   // Pagination logic
   const totalPages = Math.ceil(filteredClientes.length / itemsPerPage)
@@ -247,6 +260,12 @@ export default function ClientesPage() {
       const vendedorNombre = isVendedor ? user?.nombre : vendedores.find(v => v.id === vendedorId)?.nombre || "Sin asignar"
 
       const insforge = getInsforge()
+
+      if (clientes.some(c => c.codigo === codigo)) {
+        toast({ title: "Error", description: `El código '${codigo}' ya está en uso`, variant: "destructive" })
+        return
+      }
+
       const { error } = await insforge.database.from("clientes").insert({
         codigo,
         poblacion: cliPoblacion,
@@ -315,6 +334,11 @@ export default function ClientesPage() {
   const confirmEditCliente = useCallback(async () => {
     try {
       const vendedorNombre = vendedores.find(v => v.id === cliVendedor)?.nombre || selectedCliente!.vendedor
+
+      if (cliCodigo && clientes.some(c => c.codigo === cliCodigo && c.id !== selectedCliente!.id)) {
+        toast({ title: "Error", description: `El código '${cliCodigo}' ya está en uso`, variant: "destructive" })
+        return
+      }
 
       const insforge = getInsforge()
       await insforge.database.from("clientes").update({
@@ -659,17 +683,33 @@ export default function ClientesPage() {
                   Anterior
                 </Button>
                 <div className="flex gap-1">
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                    <Button
-                      key={page}
-                      variant={currentPage === page ? "default" : "outline"}
-                      size="sm"
-                      onClick={() => setCurrentPage(page)}
-                      className={currentPage === page ? "" : "bg-transparent"}
-                    >
-                      {page}
-                    </Button>
-                  ))}
+                  {(() => {
+                    const pages: (number | "...")[] = []
+                    if (totalPages <= 7) {
+                      for (let i = 1; i <= totalPages; i++) pages.push(i)
+                    } else {
+                      pages.push(1)
+                      if (currentPage > 3) pages.push("...")
+                      for (let i = Math.max(2, currentPage - 1); i <= Math.min(totalPages - 1, currentPage + 1); i++) pages.push(i)
+                      if (currentPage < totalPages - 2) pages.push("...")
+                      pages.push(totalPages)
+                    }
+                    return pages.map((page, idx) =>
+                      page === "..." ? (
+                        <span key={`ellipsis-${idx}`} className="px-2 py-1 text-sm text-muted-foreground self-center">...</span>
+                      ) : (
+                        <Button
+                          key={page}
+                          variant={currentPage === page ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setCurrentPage(page)}
+                          className={currentPage === page ? "" : "bg-transparent"}
+                        >
+                          {page}
+                        </Button>
+                      )
+                    )
+                  })()}
                 </div>
                 <Button
                   variant="outline"
