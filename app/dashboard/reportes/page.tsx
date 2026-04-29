@@ -51,7 +51,17 @@ import {
   Loader2,
   AlertTriangle,
   Receipt,
+  RotateCcw,
+  Search,
+  X,
 } from "lucide-react"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 
@@ -118,6 +128,34 @@ interface Entrega {
   fechaEntrega?: string
   horaEntrega?: string
   fechaCreacion?: unknown
+}
+
+interface DevolucionProductoReporte {
+  productoId: string
+  nombre: string
+  codigo: string
+  cantidadOriginal: number
+  cantidadDevuelta: number
+  precioUnitario: number
+  subtotal: number
+  motivo: string
+}
+
+interface DevolucionReporte {
+  id: string
+  consecutivo: string
+  noFactura: string
+  clienteNombre: string
+  vendedor: string
+  productos: DevolucionProductoReporte[]
+  total: number
+  motivo: string
+  estado: "Pendiente" | "Aprobada" | "Rechazada" | "Completada"
+  creadaPor: string
+  fechaCreacion: string
+  stockRestaurado: boolean
+  aprobadaPor?: string
+  motivoRechazo?: string
 }
 
 interface Cliente {
@@ -241,7 +279,7 @@ export default function ReportesPage() {
     if (!isConnected) return
 
     const client = getInsforge()
-    const tables = ["facturas", "compras", "productos", "entregas", "clientes", "gastos"]
+    const tables = ["facturas", "compras", "productos", "entregas", "clientes", "gastos", "devoluciones"]
     const bump = () => setRefreshKey((k) => k + 1)
 
     for (const table of tables) {
@@ -308,6 +346,12 @@ export default function ReportesPage() {
   const [comparativaVentas, setComparativaVentas] = useState(0)
   const [comparativaAnterior, setComparativaAnterior] = useState(0)
 
+  const [devolucionesData, setDevolucionesData] = useState<DevolucionReporte[]>([])
+  const [filtroDevVendedor, setFiltroDevVendedor] = useState("todos")
+  const [filtroDevCliente, setFiltroDevCliente] = useState("")
+  const [filtroDevProducto, setFiltroDevProducto] = useState("")
+  const [filtroDevEstado, setFiltroDevEstado] = useState("todos")
+
   const handleDateChange = (type: keyof DateRange, value: string) => {
     setDateRange((prev) => ({ ...prev, [type]: new Date(value) }))
   }
@@ -321,6 +365,20 @@ export default function ReportesPage() {
     () => gastosData.filter((g) => isWithinRange(g.fecha, dateRange.start, dateRange.end)),
     [gastosData, dateRange]
   )
+
+  const devolucionesFiltradas = useMemo(() => {
+    return devolucionesData.filter((d) => {
+      const matchVendedor = filtroDevVendedor === "todos" || d.vendedor === filtroDevVendedor
+      const matchCliente = !filtroDevCliente || d.clienteNombre.toLowerCase().includes(filtroDevCliente.toLowerCase())
+      const matchEstado = filtroDevEstado === "todos" || d.estado === filtroDevEstado
+      const matchProducto = !filtroDevProducto || d.productos.some(
+        (p) =>
+          p.nombre.toLowerCase().includes(filtroDevProducto.toLowerCase()) ||
+          p.codigo.toLowerCase().includes(filtroDevProducto.toLowerCase())
+      )
+      return matchVendedor && matchCliente && matchEstado && matchProducto
+    })
+  }, [devolucionesData, filtroDevVendedor, filtroDevCliente, filtroDevEstado, filtroDevProducto])
 
   // ─── Dashboard KPIs ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -685,6 +743,42 @@ export default function ReportesPage() {
     }
     load()
   }, [activeTab, user, refreshKey])
+
+  // ─── Devoluciones ─────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (activeTab !== "devoluciones" || !user) return
+    const load = async () => {
+      setLoading(true)
+      try {
+        const insforge = getInsforge()
+        const { data } = await insforge.database.from("devoluciones").select()
+        const mapped: DevolucionReporte[] = (data || [])
+          .map((row: any) => ({
+            id: row.id,
+            consecutivo: row.consecutivo || "",
+            noFactura: row.no_factura || "",
+            clienteNombre: row.cliente_nombre || "",
+            vendedor: row.vendedor || "",
+            productos: (row.productos as DevolucionProductoReporte[]) || [],
+            total: safeNumber(row.total),
+            motivo: row.motivo || "",
+            estado: row.estado || "Pendiente",
+            creadaPor: row.creada_por || "",
+            fechaCreacion: row.fecha_creacion || "",
+            stockRestaurado: Boolean(row.stock_restaurado),
+            aprobadaPor: row.aprobada_por || undefined,
+            motivoRechazo: row.motivo_rechazo || undefined,
+          }))
+          .filter((d) => isWithinRange(d.fechaCreacion, dateRange.start, dateRange.end))
+        setDevolucionesData(mapped)
+      } catch (err) {
+        console.error("[Reportes] Devoluciones error:", err)
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
+  }, [activeTab, dateRange, user, refreshKey])
 
   // ─── Comparativa ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -1376,6 +1470,63 @@ export default function ReportesPage() {
         summary: [
           { label: "Diferencia", value: formatMoney(diff) },
           { label: "Variación %", value: pct === null ? "-" : `${pct.toFixed(2)}%` },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "devoluciones") {
+      const total = devolucionesFiltradas.reduce((s, d) => s + safeNumber(d.total), 0)
+      const aprobadas = devolucionesFiltradas.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
+      const pendientes = devolucionesFiltradas.filter((d) => d.estado === "Pendiente").length
+      const rechazadas = devolucionesFiltradas.filter((d) => d.estado === "Rechazada").length
+
+      const rows = devolucionesFiltradas.length
+        ? devolucionesFiltradas.map((d) => [
+            d.consecutivo || "-",
+            d.noFactura || "-",
+            d.clienteNombre || "-",
+            d.vendedor || "-",
+            toDMY(d.fechaCreacion),
+            d.estado || "-",
+            formatMoney(d.total),
+            formatCount(d.productos.length),
+          ])
+        : emptyRow(8, "Sin devoluciones para el período seleccionado")
+
+      await exportHtmlLikeReport({
+        title: "Consolidado de Devoluciones",
+        fileBase: "reporte-devoluciones",
+        orientation: "l",
+        filters: buildFilters(
+          filtroDevCliente || "Todos los clientes",
+          "Vendedor:",
+          filtroDevVendedor === "todos" ? "Todos los vendedores" : filtroDevVendedor
+        ),
+        columns: [
+          { header: "Consecutivo", align: "left" },
+          { header: "Factura", align: "left" },
+          { header: "Cliente", align: "left" },
+          { header: "Vendedor", align: "left" },
+          { header: "Fecha", align: "center" },
+          { header: "Estado", align: "center" },
+          { header: "Total", align: "right" },
+          { header: "Productos", align: "right" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", colSpan: 6, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(total), styles: { halign: "right", fontStyle: "bold" } },
+            { content: "", styles: {} },
+          ],
+        ],
+        summary: [
+          { label: "Total devuelto", value: formatMoney(total) },
+          { label: "Registros", value: formatCount(devolucionesFiltradas.length) },
+          { label: "Aprobadas", value: formatCount(aprobadas) },
+          { label: "Pendientes", value: formatCount(pendientes) },
+          { label: "Rechazadas", value: formatCount(rechazadas) },
         ],
       })
       return
@@ -2411,6 +2562,7 @@ export default function ReportesPage() {
     inventarioLista, inventarioBajoStock,
     entregasPorEstado, entregas,
     comparativaVentas, comparativaAnterior,
+    devolucionesFiltradas, filtroDevVendedor, filtroDevCliente,
   ])
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2464,6 +2616,21 @@ export default function ReportesPage() {
       rows.push(["Período", "Ventas"])
       rows.push(["Período Anterior", comparativaAnterior], ["Período Actual", comparativaVentas])
     }
+    if (activeTab === "devoluciones") {
+      rows.push(["Consecutivo", "Factura", "Cliente", "Vendedor", "Fecha", "Estado", "Total", "Cant. Productos"])
+      devolucionesFiltradas.forEach((d) =>
+        rows.push([
+          d.consecutivo || "",
+          d.noFactura || "",
+          d.clienteNombre || "",
+          d.vendedor || "",
+          formatDate(d.fechaCreacion),
+          d.estado || "",
+          safeNumber(d.total),
+          d.productos.length,
+        ])
+      )
+    }
 
     const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n")
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" })
@@ -2475,7 +2642,7 @@ export default function ReportesPage() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas])
+  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas])
 
   const handleExport = async (format: "csv" | "pdf") => {
     try {
@@ -2589,6 +2756,9 @@ export default function ReportesPage() {
             </TabsTrigger>
             <TabsTrigger value="comparativa" className="flex items-center gap-1 text-xs sm:text-sm">
               <BarChart3 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Comparativa</span><span className="sm:hidden">Comp.</span>
+            </TabsTrigger>
+            <TabsTrigger value="devoluciones" className="flex items-center gap-1 text-xs sm:text-sm">
+              <RotateCcw className="h-3.5 w-3.5" /><span className="hidden sm:inline">Devoluciones</span><span className="sm:hidden">Dev.</span>
             </TabsTrigger>
           </TabsList>
 
@@ -3262,6 +3432,236 @@ export default function ReportesPage() {
             ) : (
               <EmptyState message="No hay datos para comparar. Ajusta el rango de fechas." />
             )}
+          </TabsContent>
+
+          {/* ── Devoluciones ──────────────────────────────────────────────── */}
+          <TabsContent value="devoluciones" className="space-y-4 pt-4">
+            {(() => {
+              const totalMonto = devolucionesFiltradas.reduce((s, d) => s + safeNumber(d.total), 0)
+              const aprobadas = devolucionesFiltradas.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
+              const pendientes = devolucionesFiltradas.filter((d) => d.estado === "Pendiente").length
+              const rechazadas = devolucionesFiltradas.filter((d) => d.estado === "Rechazada").length
+              const vendedoresUnicos = Array.from(new Set(devolucionesData.map((d) => d.vendedor).filter(Boolean))).sort()
+              const estadoColor: Record<string, string> = {
+                Pendiente: "bg-amber-100 text-amber-800",
+                Aprobada: "bg-emerald-100 text-emerald-800",
+                Rechazada: "bg-red-100 text-red-800",
+                Completada: "bg-blue-100 text-blue-800",
+              }
+              const hasFilters = filtroDevVendedor !== "todos" || !!filtroDevCliente || !!filtroDevProducto || filtroDevEstado !== "todos"
+
+              return (
+                <>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    <KPICard title="Total devoluciones" value={devolucionesFiltradas.length} icon={RotateCcw} />
+                    <KPICard title="Monto total devuelto" value={formatCurrency(totalMonto)} icon={DollarSign} valueClass="text-red-600" />
+                    <KPICard title="Aprobadas / Completadas" value={aprobadas} icon={TrendingDown} valueClass="text-emerald-600" />
+                    <KPICard title="Pendientes" value={pendientes} icon={AlertTriangle} valueClass="text-amber-600" />
+                  </div>
+
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                        <Search className="h-4 w-4" /> Filtros del reporte
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">Vendedor</Label>
+                          <Select value={filtroDevVendedor} onValueChange={setFiltroDevVendedor}>
+                            <SelectTrigger className="h-9">
+                              <SelectValue placeholder="Todos" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="todos">Todos los vendedores</SelectItem>
+                              {vendedoresUnicos.map((v) => (
+                                <SelectItem key={v} value={v}>{v}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">Cliente</Label>
+                          <Input
+                            placeholder="Buscar cliente..."
+                            value={filtroDevCliente}
+                            onChange={(e) => setFiltroDevCliente(e.target.value)}
+                            className="h-9"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">Producto</Label>
+                          <Input
+                            placeholder="Nombre o código..."
+                            value={filtroDevProducto}
+                            onChange={(e) => setFiltroDevProducto(e.target.value)}
+                            className="h-9"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-xs text-muted-foreground">Estado</Label>
+                          <Select value={filtroDevEstado} onValueChange={setFiltroDevEstado}>
+                            <SelectTrigger className="h-9">
+                              <SelectValue placeholder="Todos" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="todos">Todos</SelectItem>
+                              <SelectItem value="Pendiente">Pendiente</SelectItem>
+                              <SelectItem value="Aprobada">Aprobada</SelectItem>
+                              <SelectItem value="Completada">Completada</SelectItem>
+                              <SelectItem value="Rechazada">Rechazada</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                      {hasFilters && (
+                        <div className="mt-3 flex items-center gap-2">
+                          <Badge variant="secondary" className="text-xs">
+                            {devolucionesFiltradas.length} de {devolucionesData.length} devoluciones
+                          </Badge>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 text-xs text-muted-foreground gap-1"
+                            onClick={() => {
+                              setFiltroDevVendedor("todos")
+                              setFiltroDevCliente("")
+                              setFiltroDevProducto("")
+                              setFiltroDevEstado("todos")
+                            }}
+                          >
+                            <X className="h-3 w-3" /> Limpiar filtros
+                          </Button>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {devolucionesData.length > 0 && (
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      {[
+                        { label: "Pendientes", count: pendientes, className: "border-l-4 border-l-amber-400" },
+                        { label: "Aprobadas", count: aprobadas, className: "border-l-4 border-l-emerald-400" },
+                        { label: "Rechazadas", count: rechazadas, className: "border-l-4 border-l-red-400" },
+                        { label: "Monto devuelto", count: formatCurrency(totalMonto), className: "border-l-4 border-l-blue-400" },
+                      ].map((item) => (
+                        <Card key={item.label} className={item.className}>
+                          <CardContent className="p-4">
+                            <p className="text-xs text-muted-foreground uppercase tracking-wide">{item.label}</p>
+                            <p className="text-xl font-bold mt-1">{item.count}</p>
+                          </CardContent>
+                        </Card>
+                      ))}
+                    </div>
+                  )}
+
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-base flex items-center gap-2">
+                        <RotateCcw className="h-4 w-4 text-muted-foreground" />
+                        Detalle de Devoluciones
+                        <Badge variant="outline" className="ml-auto text-xs font-normal">
+                          {devolucionesFiltradas.length} registro{devolucionesFiltradas.length !== 1 ? "s" : ""}
+                        </Badge>
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="p-0">
+                      {loading ? (
+                        <div className="flex items-center justify-center py-16">
+                          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                        </div>
+                      ) : devolucionesFiltradas.length === 0 ? (
+                        <EmptyState message="No hay devoluciones para el período y filtros seleccionados." />
+                      ) : (
+                        <div className="overflow-x-auto">
+                          <Table>
+                            <TableHeader>
+                              <TableRow className="bg-muted/40">
+                                <TableHead className="font-semibold">Consecutivo</TableHead>
+                                <TableHead className="font-semibold">Factura</TableHead>
+                                <TableHead className="font-semibold">Cliente</TableHead>
+                                <TableHead className="font-semibold">Vendedor</TableHead>
+                                <TableHead className="font-semibold">Fecha</TableHead>
+                                <TableHead className="font-semibold">Estado</TableHead>
+                                <TableHead className="font-semibold text-right">Total</TableHead>
+                                <TableHead className="font-semibold text-center">Productos</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {devolucionesFiltradas.map((dev) => (
+                                <TableRow key={dev.id} className="hover:bg-muted/30">
+                                  <TableCell className="font-mono text-sm font-semibold text-primary">
+                                    {dev.consecutivo || "-"}
+                                  </TableCell>
+                                  <TableCell className="text-sm">{dev.noFactura || "-"}</TableCell>
+                                  <TableCell className="font-medium">{dev.clienteNombre || "-"}</TableCell>
+                                  <TableCell className="text-sm text-muted-foreground">{dev.vendedor || "-"}</TableCell>
+                                  <TableCell className="text-sm">{formatDate(dev.fechaCreacion)}</TableCell>
+                                  <TableCell>
+                                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${estadoColor[dev.estado] ?? "bg-gray-100 text-gray-700"}`}>
+                                      {dev.estado}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold text-red-600">
+                                    {formatCurrency(dev.total)}
+                                  </TableCell>
+                                  <TableCell className="text-center">
+                                    <Badge variant="outline" className="text-xs">
+                                      {dev.productos.length} ítem{dev.productos.length !== 1 ? "s" : ""}
+                                    </Badge>
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+
+                  {devolucionesFiltradas.some((d) => d.productos.length > 0) && (
+                    <Card>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="text-base">Productos Devueltos</CardTitle>
+                      </CardHeader>
+                      <CardContent className="p-0">
+                        <div className="overflow-x-auto">
+                          <Table>
+                            <TableHeader>
+                              <TableRow className="bg-muted/40">
+                                <TableHead className="font-semibold">Devolución</TableHead>
+                                <TableHead className="font-semibold">Código</TableHead>
+                                <TableHead className="font-semibold">Producto</TableHead>
+                                <TableHead className="font-semibold text-right">Cant. Original</TableHead>
+                                <TableHead className="font-semibold text-right">Cant. Devuelta</TableHead>
+                                <TableHead className="font-semibold text-right">Precio Unit.</TableHead>
+                                <TableHead className="font-semibold text-right">Subtotal</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {devolucionesFiltradas.flatMap((dev) =>
+                                dev.productos.map((prod, idx) => (
+                                  <TableRow key={`${dev.id}-${idx}`} className="hover:bg-muted/30">
+                                    <TableCell className="font-mono text-xs text-primary">{dev.consecutivo}</TableCell>
+                                    <TableCell className="text-sm font-medium">{prod.codigo || "-"}</TableCell>
+                                    <TableCell>{prod.nombre || "-"}</TableCell>
+                                    <TableCell className="text-right text-muted-foreground">{prod.cantidadOriginal}</TableCell>
+                                    <TableCell className="text-right font-semibold text-red-600">{prod.cantidadDevuelta}</TableCell>
+                                    <TableCell className="text-right">{formatCurrency(prod.precioUnitario)}</TableCell>
+                                    <TableCell className="text-right font-semibold">{formatCurrency(prod.subtotal)}</TableCell>
+                                  </TableRow>
+                                ))
+                              )}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+                </>
+              )
+            })()}
           </TabsContent>
         </Tabs>
       </div>

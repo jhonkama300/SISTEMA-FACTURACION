@@ -158,6 +158,10 @@ export default function GastosPage() {
   const [busqueda, setBusqueda] = useState("")
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [filtroCategoria, setFiltroCategoria] = useState("todos")
+  const [filtroProveedor, setFiltroProveedor] = useState("todos")
+  const [filtroTipo, setFiltroTipo] = useState("todos")
+  const [filtroFechaDesde, setFiltroFechaDesde] = useState("")
+  const [filtroFechaHasta, setFiltroFechaHasta] = useState("")
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [isEditOpen, setIsEditOpen] = useState(false)
   const [isViewOpen, setIsViewOpen] = useState(false)
@@ -602,16 +606,56 @@ export default function GastosPage() {
   }
 
   const gastosFiltrados = gastos.filter((gasto) => {
+    const search = busqueda.trim().toLowerCase()
     const matchBusqueda =
-      gasto.nombre.toLowerCase().includes(busqueda.toLowerCase()) ||
-      gasto.categoria.toLowerCase().includes(busqueda.toLowerCase()) ||
-      (gasto.proveedor || "").toLowerCase().includes(busqueda.toLowerCase())
+      !search ||
+      gasto.nombre.toLowerCase().includes(search) ||
+      gasto.categoria.toLowerCase().includes(search) ||
+      (gasto.proveedor || "").toLowerCase().includes(search) ||
+      (gasto.numeroComprobante || "").toLowerCase().includes(search)
 
     const matchEstado = filtroEstado === "todos" || gasto.estadoPago === filtroEstado
     const matchCategoria = filtroCategoria === "todos" || gasto.categoria === filtroCategoria
+    const matchProveedor = filtroProveedor === "todos" || (gasto.proveedor || "Sin proveedor") === filtroProveedor
+    const matchTipo =
+      filtroTipo === "todos" ||
+      (filtroTipo === "pedido" && gasto.esCompra) ||
+      (filtroTipo === "gasto" && !gasto.esCompra)
 
-    return matchBusqueda && matchEstado && matchCategoria
+    const fechaGasto = gasto.fecha
+    const desde = filtroFechaDesde ? parseDateAsBogota(filtroFechaDesde) : null
+    const hasta = filtroFechaHasta ? parseDateAsBogota(filtroFechaHasta) : null
+    if (hasta) hasta.setUTCHours(23, 59, 59, 999)
+
+    const matchFechaDesde = !desde || fechaGasto >= desde
+    const matchFechaHasta = !hasta || fechaGasto <= hasta
+
+    return matchBusqueda && matchEstado && matchCategoria && matchProveedor && matchTipo && matchFechaDesde && matchFechaHasta
   })
+
+  const totalFiltrado = gastosFiltrados.reduce((sum, g) => sum + g.valor, 0)
+  const pendienteFiltrado = gastosFiltrados.reduce((sum, g) => sum + g.saldoPendiente, 0)
+  const proveedoresFiltro = Array.from(
+    new Set(gastos.map((g) => g.proveedor || "Sin proveedor").filter(Boolean))
+  ).sort()
+  const hasActiveFilters =
+    !!busqueda ||
+    filtroEstado !== "todos" ||
+    filtroCategoria !== "todos" ||
+    filtroProveedor !== "todos" ||
+    filtroTipo !== "todos" ||
+    !!filtroFechaDesde ||
+    !!filtroFechaHasta
+
+  const clearFilters = () => {
+    setBusqueda("")
+    setFiltroEstado("todos")
+    setFiltroCategoria("todos")
+    setFiltroProveedor("todos")
+    setFiltroTipo("todos")
+    setFiltroFechaDesde("")
+    setFiltroFechaHasta("")
+  }
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat("es-CO", {
@@ -683,69 +727,69 @@ export default function GastosPage() {
   return (
     <ProtectedRoute>
       <div className="flex-1 flex flex-col">
-        <PageHeader title="Gastos" description="Gestiona y controla los gastos o deudas de tu negocio" />
+        <PageHeader title="Gastos" description="Gestiona y controla los gastos o deudas de tu negocio" className="mb-4" />
 
-        <div className="flex-1 overflow-auto px-6 py-6">
-          <div className="space-y-6">
+        <div className="flex-1 overflow-auto px-6 py-4">
+          <div className="space-y-4">
             {/* Stats Cards */}
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] border-l-4 border-l-primary">
-                <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                  <CardTitle className="text-sm font-medium">Total Gastos</CardTitle>
-                  <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
-                    <Receipt className="h-5 w-5 text-primary" />
+            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+              <Card className="hover:shadow-md transition-all duration-200 border-l-4 border-l-primary">
+                <CardHeader className="flex flex-row items-center justify-between p-4 pb-2 space-y-0">
+                  <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Total Gastos</CardTitle>
+                  <div className="h-7 w-7 rounded-full bg-primary/10 flex items-center justify-center">
+                    <Receipt className="h-3.5 w-3.5 text-primary" />
                   </div>
                 </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold bg-linear-to-br from-primary to-primary/60 bg-clip-text text-transparent">
+                <CardContent className="px-4 pb-4 pt-1">
+                  <div className="text-xl font-bold bg-linear-to-br from-primary to-primary/60 bg-clip-text text-transparent">
                     {formatCurrency(totalGastos)}
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     {gastos.length} registro{gastos.length !== 1 ? "s" : ""}
                   </p>
                 </CardContent>
               </Card>
 
-              <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] border-l-4 border-l-green-500">
-                <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                  <CardTitle className="text-sm font-medium">Total Pagado</CardTitle>
-                  <div className="h-10 w-10 rounded-full bg-green-500/10 flex items-center justify-center">
-                    <CheckCircle2 className="h-5 w-5 text-green-600" />
+              <Card className="hover:shadow-md transition-all duration-200 border-l-4 border-l-green-500">
+                <CardHeader className="flex flex-row items-center justify-between p-4 pb-2 space-y-0">
+                  <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Total Pagado</CardTitle>
+                  <div className="h-7 w-7 rounded-full bg-green-500/10 flex items-center justify-center">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-green-600" />
                   </div>
                 </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-green-600">{formatCurrency(totalPagado)}</div>
-                  <p className="text-xs text-muted-foreground mt-1">
+                <CardContent className="px-4 pb-4 pt-1">
+                  <div className="text-xl font-bold text-green-600">{formatCurrency(totalPagado)}</div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     {((totalPagado / totalGastos) * 100 || 0).toFixed(1)}% del total
                   </p>
                 </CardContent>
               </Card>
 
-              <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] border-l-4 border-l-destructive">
-                <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                  <CardTitle className="text-sm font-medium">Total Pendiente</CardTitle>
-                  <div className="h-10 w-10 rounded-full bg-destructive/10 flex items-center justify-center">
-                    <AlertCircle className="h-5 w-5 text-destructive" />
+              <Card className="hover:shadow-md transition-all duration-200 border-l-4 border-l-destructive">
+                <CardHeader className="flex flex-row items-center justify-between p-4 pb-2 space-y-0">
+                  <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Total Pendiente</CardTitle>
+                  <div className="h-7 w-7 rounded-full bg-destructive/10 flex items-center justify-center">
+                    <AlertCircle className="h-3.5 w-3.5 text-destructive" />
                   </div>
                 </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-destructive">{formatCurrency(totalPendiente)}</div>
-                  <p className="text-xs text-muted-foreground mt-1">
+                <CardContent className="px-4 pb-4 pt-1">
+                  <div className="text-xl font-bold text-destructive">{formatCurrency(totalPendiente)}</div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
                     {gastosPendientes} gasto{gastosPendientes !== 1 ? "s" : ""} pendiente
                     {gastosPendientes !== 1 ? "s" : ""}
                   </p>
                 </CardContent>
               </Card>
 
-              <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] border-l-4 border-l-blue-500">
-                <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                  <CardTitle className="text-sm font-medium">Este Mes</CardTitle>
-                  <div className="h-10 w-10 rounded-full bg-blue-500/10 flex items-center justify-center">
-                    <Calendar className="h-5 w-5 text-blue-600" />
+              <Card className="hover:shadow-md transition-all duration-200 border-l-4 border-l-blue-500">
+                <CardHeader className="flex flex-row items-center justify-between p-4 pb-2 space-y-0">
+                  <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Este Mes</CardTitle>
+                  <div className="h-7 w-7 rounded-full bg-blue-500/10 flex items-center justify-center">
+                    <Calendar className="h-3.5 w-3.5 text-blue-600" />
                   </div>
                 </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-blue-600">
+                <CardContent className="px-4 pb-4 pt-1">
+                  <div className="text-xl font-bold text-blue-600">
                     {formatCurrency(
                       gastos
                         .filter((g) => {
@@ -757,74 +801,131 @@ export default function GastosPage() {
                         .reduce((sum, g) => sum + g.valor, 0)
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">Gastos del mes actual</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Gastos del mes actual</p>
                 </CardContent>
               </Card>
             </div>
 
             {/* Filters and Actions */}
-            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <div className="flex-1 max-w-sm">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    placeholder="Buscar gastos..."
-                    value={busqueda}
-                    onChange={(e) => setBusqueda(e.target.value)}
-                    className="pl-10"
-                  />
+            <Card className="shadow-sm">
+              <CardContent className="p-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8 gap-3 items-end">
+                  {/* Buscar — 2 cols */}
+                  <div className="space-y-1.5 col-span-2">
+                    <Label className="text-xs font-semibold text-muted-foreground">Buscar</Label>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        placeholder="Nombre, comprobante o proveedor"
+                        value={busqueda}
+                        onChange={(e) => setBusqueda(e.target.value)}
+                        className="pl-10"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Desde */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-muted-foreground">Desde</Label>
+                    <Input type="date" value={filtroFechaDesde} onChange={(e) => setFiltroFechaDesde(e.target.value)} />
+                  </div>
+
+                  {/* Hasta */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-muted-foreground">Hasta</Label>
+                    <Input type="date" value={filtroFechaHasta} onChange={(e) => setFiltroFechaHasta(e.target.value)} />
+                  </div>
+
+                  {/* Proveedor */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-muted-foreground">Proveedor</Label>
+                    <Select value={filtroProveedor} onValueChange={setFiltroProveedor}>
+                      <SelectTrigger><SelectValue placeholder="Todos" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todos</SelectItem>
+                        {proveedoresFiltro.map((p) => (
+                          <SelectItem key={p} value={p}>{p}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Tipo */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-muted-foreground">Tipo</Label>
+                    <Select value={filtroTipo} onValueChange={setFiltroTipo}>
+                      <SelectTrigger><SelectValue placeholder="Todos" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todos</SelectItem>
+                        <SelectItem value="gasto">Gasto</SelectItem>
+                        <SelectItem value="pedido">Pedido</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Estado */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-muted-foreground">Estado</Label>
+                    <Select value={filtroEstado} onValueChange={setFiltroEstado}>
+                      <SelectTrigger><SelectValue placeholder="Todos" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todos</SelectItem>
+                        <SelectItem value="Pendiente">Pendiente</SelectItem>
+                        <SelectItem value="Parcial">Parcial</SelectItem>
+                        <SelectItem value="Pagado">Pagado</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Categoría + botones */}
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-muted-foreground">Categoría</Label>
+                    <Select value={filtroCategoria} onValueChange={setFiltroCategoria}>
+                      <SelectTrigger><SelectValue placeholder="Todas" /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todas</SelectItem>
+                        {CATEGORIAS_GASTOS.map((cat) => (
+                          <SelectItem key={cat} value={cat}>{cat}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex gap-2 flex-wrap">
-                <Select value={filtroEstado} onValueChange={setFiltroEstado}>
-                  <SelectTrigger className="w-35">
-                    <SelectValue placeholder="Estado" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="todos">Todos</SelectItem>
-                    <SelectItem value="Pendiente">Pendiente</SelectItem>
-                    <SelectItem value="Parcial">Parcial</SelectItem>
-                    <SelectItem value="Pagado">Pagado</SelectItem>
-                  </SelectContent>
-                </Select>
-
-                <Select value={filtroCategoria} onValueChange={setFiltroCategoria}>
-                  <SelectTrigger className="w-40">
-                    <SelectValue placeholder="Categoría" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="todos">Todas</SelectItem>
-                    {CATEGORIAS_GASTOS.map((cat) => (
-                      <SelectItem key={cat} value={cat}>
-                        {cat}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-
-                <Button onClick={() => setIsCreateOpen(true)}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Nuevo Gasto
-                </Button>
-              </div>
-            </div>
+                {/* Fila de acciones */}
+                <div className="flex items-center justify-between mt-3 pt-3 border-t">
+                  <Button variant="outline" size="sm" onClick={clearFilters} disabled={!hasActiveFilters}>
+                    Limpiar filtros
+                  </Button>
+                  <Button onClick={() => setIsCreateOpen(true)}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Nuevo Gasto
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
 
             {/* Gastos Table */}
             <Card className="shadow-md">
               <CardHeader className="border-b bg-muted/30">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle className="text-xl">Gastos Registrados</CardTitle>
-                    <CardDescription className="mt-1">
-                      {gastosFiltrados.length} gasto{gastosFiltrados.length !== 1 ? "s" : ""} encontrado
-                      {gastosFiltrados.length !== 1 ? "s" : ""}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="space-y-0.5">
+                    <CardTitle className="text-lg">Gastos Registrados</CardTitle>
+                    <CardDescription>
+                      {gastosFiltrados.length} de {gastos.length} registro{gastos.length !== 1 ? "s" : ""}
                     </CardDescription>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="secondary" className="px-3 py-1">
+                      Mostrando {gastosFiltrados.length} de {gastos.length}
+                    </Badge>
                     <Badge variant="outline" className="px-3 py-1">
                       <Receipt className="h-3 w-3 mr-1" />
-                      Total: {formatCurrency(totalGastos)}
+                      Total filtrado: {formatCurrency(totalFiltrado)}
+                    </Badge>
+                    <Badge variant="outline" className="px-3 py-1">
+                      <AlertCircle className="h-3 w-3 mr-1" />
+                      Pendiente: {formatCurrency(pendienteFiltrado)}
                     </Badge>
                   </div>
                 </div>
