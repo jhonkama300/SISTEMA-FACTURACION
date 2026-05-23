@@ -599,6 +599,16 @@ export default function ConfiguracionPage() {
         existingClientCount = (clientesCount as any[] || []).length
       }
 
+      // Pre-cargar categorias para lookup por nombre (productos y proveedores)
+      let categoriasMap: Map<string, { id: string; nombre: string }> = new Map()
+      if (importTab === "productos" || importTab === "proveedores") {
+        const { data: categoriasData } = await insforge.database.from("categorias").select()
+        const categoriasList = (categoriasData as any[] || [])
+        categoriasList.forEach(c => {
+          categoriasMap.set(c.nombre.toLowerCase().trim(), { id: c.id, nombre: c.nombre })
+        })
+      }
+
       if (importTab === "clientes") {
         // Paso 1: validar todas las filas y construir registros válidos
         const validRecords: any[] = []
@@ -670,11 +680,14 @@ export default function ConfiguracionPage() {
                   errors.push(`Fila ${rowNum}: Los campos 'codigo' y 'nombre' son obligatorios`)
                   continue
                 }
+                const catName = (row.categoria || "").toString().toLowerCase().trim()
+                const catMatch = catName ? categoriasMap.get(catName) : undefined
                 const { error: insertError } = await insforge.database.from("productos").insert({
                   codigo: row.codigo,
                   nombre: row.nombre,
                   descripcion: row.descripcion || "",
-                  categoria: row.categoria || "",
+                  categoria: catMatch?.nombre || row.categoria || "",
+                  categoria_id: catMatch?.id || "",
                   proveedor: row.proveedor || "",
                   stock: Number(row.stock) || 0,
                   precio_compra: Number(row.precio_compra) || 0,
@@ -691,6 +704,8 @@ export default function ConfiguracionPage() {
                   errors.push(`Fila ${rowNum}: El campo 'nombre' es obligatorio`)
                   continue
                 }
+                const provCatName = (row.categoria || "").toString().toLowerCase().trim()
+                const provCatMatch = provCatName ? categoriasMap.get(provCatName) : undefined
                 const { error: insertError } = await insforge.database.from("proveedores").insert({
                   nombre: row.nombre,
                   empresa: row.empresa || "",
@@ -699,7 +714,8 @@ export default function ConfiguracionPage() {
                   email: row.email || "",
                   direccion: row.direccion || "",
                   contacto: row.contacto || "",
-                  categoria: row.categoria || "",
+                  categoria: provCatMatch?.nombre || row.categoria || "",
+                  categoria_id: provCatMatch?.id || "",
                   codigo: row.codigo || `PROV-${String(rowNum).padStart(3, "0")}`,
                   estado: "activo",
                   created_at: nowISO(),
