@@ -740,6 +740,7 @@ export default function ConfiguracionPage() {
             }
           }
           setImportProgress({ current: Math.min(i + batchSize, rows.length), total: rows.length })
+          if (i + batchSize < rows.length) await new Promise(r => setTimeout(r, 500))
         }
       }
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" fill="none">
+  <rect width="200" height="200" fill="#f1f5f9" rx="8"/>
+  <g transform="translate(60,50)">
+    <rect x="8" y="28" width="64" height="44" rx="4" stroke="#94a3b8" stroke-width="2" fill="none"/>
+    <circle cx="24" cy="44" r="6" stroke="#94a3b8" stroke-width="2" fill="none"/>
+    <path d="M8 68l20-16 12 10 16-14 20 20" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="100" y="130" text-anchor="middle" font-family="system-ui,sans-serif" font-size="14" fill="#94a3b8" font-weight="500">Sin imagen</text>
+</svg>
