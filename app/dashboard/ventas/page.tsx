@@ -61,7 +61,7 @@ import { CardHeader } from "@/components/ui/card"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { getInsforge } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
@@ -149,12 +149,14 @@ export default function VentasPage() {
   const [metodoPago, setMetodoPago] = useState<(typeof METODOS_PAGO)[number]>("Efectivo")
   const [descuentoGlobal, setDescuentoGlobal] = useState(0)
   const [busquedaCliente, setBusquedaCliente] = useState("")
+  const [clientesBusqueda, setClientesBusqueda] = useState<Cliente[]>([])
   const [busquedaProducto, setBusquedaProducto] = useState("")
   const [confirmVentaOpen, setConfirmVentaOpen] = useState(false)
   const [ventaExitosa, setVentaExitosa] = useState(false)
   const [ultimaVenta, setUltimaVenta] = useState<Venta | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [noAfectaInventario, setNoAfectaInventario] = useState(false)
+  const clienteSearchRef = useRef<NodeJS.Timeout | undefined>(undefined)
 
   // Auto-fill vendedor if user is Vendedor and disable editing
   useEffect(() => {
@@ -179,11 +181,40 @@ export default function VentasPage() {
     }
   }, [condicionPago, metodoPago])
 
+  // Server-side client search with debounce
+  useEffect(() => {
+    if (!busquedaCliente.trim()) { setClientesBusqueda([]); return }
+    if (clienteSearchRef.current) clearTimeout(clienteSearchRef.current)
+
+    clienteSearchRef.current = setTimeout(async () => {
+      const insforge = getInsforge()
+      const search = busquedaCliente.trim()
+      const { data } = await insforge.database
+        .from("clientes")
+        .select()
+        .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
+        .limit(50)
+
+      const mapped = (data as any[] || []).map(d => ({
+        id: d.id as string,
+        codigo: d.codigo || "",
+        poblacion: d.poblacion || "",
+        nombre: d.nombre || "",
+        negocio: d.negocio || "",
+        direccion: d.direccion || "",
+        telefono: d.telefono || "",
+        nit: d.nit || "",
+        vendedor: d.vendedor || "",
+      }))
+      setClientesBusqueda(mapped)
+    }, 300)
+  }, [busquedaCliente])
+
   // Realtime data loading for ventas
   const loadVentasData = useCallback(async () => {
     const insforge = getInsforge()
     const [{ data: clientesData }, { data: productosData }, { data: usuariosData }] = await Promise.all([
-      insforge.database.from("clientes").select(),
+      insforge.database.from("clientes").select().order("created_at", { ascending: false }).limit(50),
       insforge.database.from("productos").select(),
       insforge.database.from("usuarios").select(),
     ])
@@ -249,14 +280,8 @@ export default function VentasPage() {
   // Filtered clients
   const clientesFiltrados = useMemo(() => {
     if (!busquedaCliente) return clientes
-    const search = busquedaCliente.toLowerCase()
-    return clientes.filter(c =>
-      c.nombre.toLowerCase().includes(search) ||
-      c.negocio.toLowerCase().includes(search) ||
-      c.codigo.toLowerCase().includes(search) ||
-      c.nit.toLowerCase().includes(search)
-    )
-  }, [busquedaCliente, clientes])
+    return clientesBusqueda
+  }, [busquedaCliente, clientes, clientesBusqueda])
 
   // Filtered products
   const productosFiltrados = useMemo(() => {
