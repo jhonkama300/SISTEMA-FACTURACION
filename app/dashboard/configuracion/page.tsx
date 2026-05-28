@@ -609,6 +609,33 @@ export default function ConfiguracionPage() {
         })
       }
 
+      // Pre-cargar codigos de productos existentes para validar duplicados
+      let productosCodigosExistentes = new Set<string>()
+      if (importTab === "productos") {
+        const { data: existingProductos } = await insforge.database.from("productos").select("codigo")
+        ;(existingProductos as any[] || []).forEach(p => {
+          if (p.codigo) productosCodigosExistentes.add(p.codigo.toString().trim())
+        })
+      }
+
+      // Pre-cargar codigos de proveedores existentes para validar duplicados
+      let proveedoresCodigosExistentes = new Set<string>()
+      if (importTab === "proveedores") {
+        const { data: existingProveedores } = await insforge.database.from("proveedores").select("codigo")
+        ;(existingProveedores as any[] || []).forEach(p => {
+          if (p.codigo) proveedoresCodigosExistentes.add(p.codigo.toString().trim())
+        })
+      }
+
+      // Pre-cargar nombres de categorias existentes para validar duplicados
+      let categoriasNombresExistentes = new Set<string>()
+      if (importTab === "categorias") {
+        const { data: existingCategorias } = await insforge.database.from("categorias").select("nombre")
+        ;(existingCategorias as any[] || []).forEach(c => {
+          if (c.nombre) categoriasNombresExistentes.add(c.nombre.toString().trim().toLowerCase())
+        })
+      }
+
       if (importTab === "clientes") {
         // Paso 1: validar todas las filas y construir registros válidos
         const validRecords: any[] = []
@@ -676,10 +703,16 @@ export default function ConfiguracionPage() {
             const rowNum = i + j + 1
             try {
               if (importTab === "productos") {
-                if (!row.codigo || !row.nombre) {
+                const codigo = (row.codigo || "").toString().trim()
+                if (!codigo || !row.nombre) {
                   errors.push(`Fila ${rowNum}: Los campos 'codigo' y 'nombre' son obligatorios`)
                   continue
                 }
+                if (productosCodigosExistentes.has(codigo)) {
+                  errors.push(`Fila ${rowNum}: El código '${codigo}' ya existe en la base de datos`)
+                  continue
+                }
+                productosCodigosExistentes.add(codigo)
                 const catName = (row.categoria || "").toString().toLowerCase().trim()
                 const catMatch = catName ? categoriasMap.get(catName) : undefined
                 const { error: insertError } = await insforge.database.from("productos").insert({
@@ -704,6 +737,12 @@ export default function ConfiguracionPage() {
                   errors.push(`Fila ${rowNum}: El campo 'nombre' es obligatorio`)
                   continue
                 }
+                const provCodigo = (row.codigo || `PROV-${String(rowNum).padStart(3, "0")}`).toString().trim()
+                if (proveedoresCodigosExistentes.has(provCodigo)) {
+                  errors.push(`Fila ${rowNum}: El código '${provCodigo}' ya existe en la base de datos`)
+                  continue
+                }
+                proveedoresCodigosExistentes.add(provCodigo)
                 const provCatName = (row.categoria || "").toString().toLowerCase().trim()
                 const provCatMatch = provCatName ? categoriasMap.get(provCatName) : undefined
                 const { error: insertError } = await insforge.database.from("proveedores").insert({
@@ -716,7 +755,7 @@ export default function ConfiguracionPage() {
                   contacto: row.contacto || "",
                   categoria: provCatMatch?.nombre || row.categoria || "",
                   categoria_id: provCatMatch?.id || "",
-                  codigo: row.codigo || `PROV-${String(rowNum).padStart(3, "0")}`,
+                  codigo: provCodigo,
                   estado: "activo",
                   created_at: nowISO(),
                 })
@@ -726,8 +765,15 @@ export default function ConfiguracionPage() {
                   errors.push(`Fila ${rowNum}: El campo 'nombre' es obligatorio`)
                   continue
                 }
+                const catNombre = row.nombre.toString().trim()
+                const catNombreLower = catNombre.toLowerCase()
+                if (categoriasNombresExistentes.has(catNombreLower)) {
+                  errors.push(`Fila ${rowNum}: La categoría '${catNombre}' ya existe en la base de datos`)
+                  continue
+                }
+                categoriasNombresExistentes.add(catNombreLower)
                 const { error: insertError } = await insforge.database.from("categorias").insert({
-                  nombre: row.nombre,
+                  nombre: catNombre,
                   descripcion: row.descripcion || "",
                   color: row.color || "blue",
                   created_at: nowISO(),
