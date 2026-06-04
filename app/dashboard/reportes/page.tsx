@@ -70,6 +70,26 @@ interface DateRange {
   end: Date
 }
 
+async function fetchAllFrom<T = any>(table: string, orderField = "id"): Promise<T[]> {
+  const { getInsforge } = await import("@/lib/insforge")
+  const insforge = getInsforge()
+  const all: T[] = []
+  let offset = 0
+  const pageSize = 1000
+  while (true) {
+    const { data } = await insforge.database
+      .from(table)
+      .select()
+      .order(orderField, { ascending: false })
+      .range(offset, offset + pageSize - 1)
+    if (!data || (data as T[]).length === 0) break
+    all.push(...(data as T[]))
+    if ((data as T[]).length < pageSize) break
+    offset += pageSize
+  }
+  return all
+}
+
 interface Venta {
   id: string
   noFactura?: string
@@ -161,9 +181,13 @@ interface DevolucionReporte {
 interface Cliente {
   id: string
   nombre?: string
-  email?: string
   telefono?: string
+  celular?: string
   poblacion?: string
+  negocio?: string
+  nit?: string
+  vendedor?: string
+  estado?: string
 }
 
 interface VentaPorVendedor {
@@ -267,12 +291,18 @@ export default function ReportesPage() {
   const { toast } = useToast()
 
   const [activeTab, setActiveTab] = useState("dashboard")
-  const [dateRange, setDateRange] = useState<DateRange>({
-    start: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
-    end: new Date(),
+  const [rangeActive, setRangeActive] = useState(true)
+  const [dateRange, setDateRange] = useState<DateRange>(() => {
+    const start = new Date(); start.setFullYear(2000); start.setHours(0, 0, 0, 0)
+    return { start, end: new Date() }
   })
+  const [activePreset, setActivePreset] = useState("all")
   const [loading, setLoading] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [tablePages, setTablePages] = useState<Record<string, number>>({})
+  const PAGE_SIZE = 25
+  const tp = (key: string) => tablePages[key] || 0
+  const sp = (key: string, page: number) => setTablePages((prev) => ({ ...prev, [key]: page }))
 
   // Realtime subscription for ALL tables (use global provider; avoids unsubscribing channels used elsewhere)
   useEffect(() => {
@@ -351,10 +381,27 @@ export default function ReportesPage() {
   const [filtroDevCliente, setFiltroDevCliente] = useState("")
   const [filtroDevProducto, setFiltroDevProducto] = useState("")
   const [filtroDevEstado, setFiltroDevEstado] = useState("todos")
+  const [filtroVentasVendedor, setFiltroVentasVendedor] = useState("todos")
 
   const handleDateChange = (type: keyof DateRange, value: string) => {
     setDateRange((prev) => ({ ...prev, [type]: new Date(value) }))
+    setActivePreset("")
+    setRangeActive(true)
   }
+
+  const applyPreset = useCallback((preset: string) => {
+    const now = new Date()
+    const start = new Date()
+    if (preset === "today") { start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
+    else if (preset === "week") { start.setDate(start.getDate() - start.getDay()); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
+    else if (preset === "month") { start.setDate(1); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
+    else if (preset === "3months") { start.setMonth(start.getMonth() - 3); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
+    else if (preset === "6months") { start.setMonth(start.getMonth() - 6); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
+    else if (preset === "year") { start.setFullYear(start.getFullYear() - 1); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
+    else if (preset === "all") { start.setFullYear(2000); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
+    setActivePreset(preset)
+    setRangeActive(true)
+  }, [])
 
   const comprasFiltradas = useMemo(
     () => comprasData.filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end)),
@@ -380,47 +427,56 @@ export default function ReportesPage() {
     })
   }, [devolucionesData, filtroDevVendedor, filtroDevCliente, filtroDevEstado, filtroDevProducto])
 
+  const ventasFiltradas = useMemo(
+    () => filtroVentasVendedor === "todos"
+      ? ventasData
+      : ventasData.filter((v) => v.vendedor === filtroVentasVendedor),
+    [ventasData, filtroVentasVendedor]
+  )
+
   // ─── Dashboard KPIs ───────────────────────────────────────────────────────
   useEffect(() => {
-    if (!user) return
+    if (!user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const start = toISO(dateRange.start)
         const end = toISO(dateRange.end)
 
-        const [facturasRes, comprasRes, productosRes, entregasRes, clientesRes] =
+        const [facturasRows, comprasRows, productosRows, entregasRows, clientesRows, gastosRows] =
           await Promise.all([
-            insforge.database.from("facturas").select(),
-            insforge.database.from("compras").select(),
-            insforge.database.from("productos").select(),
-            insforge.database.from("entregas").select(),
-            insforge.database.from("clientes").select(),
+            fetchAllFrom<any>("facturas", "fecha"),
+            fetchAllFrom<any>("compras", "fecha"),
+            fetchAllFrom<any>("productos", "codigo"),
+            fetchAllFrom<any>("entregas", "fecha_creacion"),
+            fetchAllFrom<any>("clientes", "created_at"),
+            fetchAllFrom<any>("gastos", "fecha"),
           ])
 
-        const facturasRows = (facturasRes.data || []).filter((r: any) => r.fecha >= start && r.fecha <= end)
-        const comprasRows: Compra[] = (comprasRes.data || []).map((row: any) => ({
+        const facturasFiltradas = facturasRows.filter((r: any) => !r.anulada && r.fecha >= start && r.fecha <= end)
+        const comprasFiltradas: Compra[] = comprasRows.map((row: any) => ({
           id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
           totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
         }))
-        const productosRows = productosRes.data || []
-        const entregasRows = (entregasRes.data || []).filter((r: any) => r.estado === "Pendiente")
-        const clientesRows = clientesRes.data || []
+        const entregasPend = entregasRows.filter((r: any) => r.estado === "Pendiente")
 
-        const tv = facturasRows.reduce(
+        const tv = facturasFiltradas.reduce(
           (s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0
         )
 
-        const tc = comprasRows
+        const tc = comprasFiltradas
           .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
           .reduce((s, d) => s + safeNumber(d.totalCompra), 0)
 
+        const tgastos = gastosRows
+          .filter((g: any) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
+          .reduce((s: number, g: any) => s + safeNumber(g.valor), 0)
+
         setVentasMes(tv)
         setComprasMes(tc)
-        setGananciasMes(tv - tc)
+        setGananciasMes(tv - tc - tgastos)
         setInventarioTotal(productosRows.length)
-        setEntregasPendientes(entregasRows.length)
+        setEntregasPendientes(entregasPend.length)
         setClientesTotales(clientesRows.length)
       } catch (err) {
         console.error("[Reportes] Dashboard KPIs error:", err)
@@ -430,18 +486,17 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [dateRange, user, toast, refreshKey])
+  }, [dateRange, user, toast, refreshKey, rangeActive])
 
   // ─── Ventas ───────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "ventas" || !user) return
+    if (activeTab !== "ventas" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database.from("facturas").select()
-        const ventas: Venta[] = (data || [])
-          .filter((row: any) => row.fecha >= toISO(dateRange.start) && row.fecha <= toISO(dateRange.end))
+        const rows = await fetchAllFrom<any>("facturas", "fecha")
+        const ventas: Venta[] = rows
+          .filter((row: any) => !row.anulada && row.fecha >= toISO(dateRange.start) && row.fecha <= toISO(dateRange.end))
           .map((row: any) => ({
             id: row.id, noFactura: row.no_factura, nombreCliente: row.nombre_cliente,
             vendedor: row.vendedor, vrFactura: safeNumber(row.vr_factura),
@@ -471,17 +526,16 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user, refreshKey])
+  }, [activeTab, dateRange, user, refreshKey, rangeActive])
 
   // ─── Compras ──────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "compras" || !user) return
+    if (activeTab !== "compras" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database.from("compras").select()
-        const compras: Compra[] = (data || [])
+        const rows = await fetchAllFrom<any>("compras", "fecha")
+        const compras: Compra[] = rows
           .map((row: any) => ({
             id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
             totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
@@ -510,33 +564,38 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user, refreshKey])
+  }, [activeTab, dateRange, user, refreshKey, rangeActive])
 
   // ─── Ganancias ────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "ganancias" || !user) return
+    if (activeTab !== "ganancias" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const [facRes, compRes] = await Promise.all([
-          insforge.database.from("facturas").select(),
-          insforge.database.from("compras").select(),
+        const [facRows, compRows, gastosRows] = await Promise.all([
+          fetchAllFrom<any>("facturas", "fecha"),
+          fetchAllFrom<any>("compras", "fecha"),
+          fetchAllFrom<any>("gastos", "fecha"),
         ])
 
-        const facturasRows = (facRes.data || []).filter((r: any) => r.fecha >= toISO(dateRange.start) && r.fecha <= toISO(dateRange.end))
+        const facturasRows = facRows.filter((r: any) => !r.anulada && r.fecha >= toISO(dateRange.start) && r.fecha <= toISO(dateRange.end))
         const tv = facturasRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
-        const tc = (compRes.data || [])
+        const tc = compRows
           .map((row: any) => ({ total: safeNumber(row.total), fecha: row.fecha }))
           .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
           .reduce((s, d) => s + safeNumber(d.total), 0)
 
-        const gan = tv - tc
+        const tgastos = gastosRows
+          .filter((g: any) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
+          .reduce((s: number, g: any) => s + safeNumber(g.valor), 0)
+
+        const gan = tv - tc - tgastos
         setTotalGanancias(gan)
         setMargenPromedio(tv > 0 ? (gan / tv) * 100 : 0)
         setGananciasData([
           { name: "Ventas", value: tv },
-          { name: "Costos", value: tc },
+          { name: "Compras", value: tc },
+          { name: "Gastos", value: tgastos },
           { name: "Ganancias netas", value: gan },
         ])
       } catch (err) {
@@ -546,17 +605,16 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user, refreshKey])
+  }, [activeTab, dateRange, user, refreshKey, rangeActive])
 
   // ─── Gastos ───────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "gastos" || !user) return
+    if (activeTab !== "gastos" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database.from("gastos").select()
-        const gastosRows: Gasto[] = (data || [])
+        const rows = await fetchAllFrom<any>("gastos", "fecha")
+        const gastosRows: Gasto[] = rows
           .map((row: any) => {
             return {
               id: row.id, nombre: row.nombre, descripcion: row.descripcion, categoria: row.categoria,
@@ -591,18 +649,19 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user, refreshKey])
+  }, [activeTab, dateRange, user, refreshKey, rangeActive])
 
   // ─── Clientes ─────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "clientes" || !user) return
+    if (activeTab !== "clientes" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database.from("clientes").select()
-        const clientes: Cliente[] = (data || []).map((row: any) => ({
-          id: row.id, nombre: row.nombre, email: row.email, telefono: row.telefono, poblacion: row.poblacion
+        const rows = await fetchAllFrom<any>("clientes", "created_at")
+        const clientes: Cliente[] = rows.map((row: any) => ({
+          id: row.id, nombre: row.nombre, telefono: row.telefono, celular: row.celular,
+          poblacion: row.poblacion, negocio: row.negocio, nit: row.nit,
+          vendedor: row.vendedor, estado: row.estado
         }))
         setClientesData(clientes)
 
@@ -621,18 +680,18 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, user, refreshKey])
+  }, [activeTab, user, refreshKey, rangeActive])
 
   // ─── Productos ────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "productos" || !user) return
+    if (activeTab !== "productos" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database.from("facturas").select()
+        const facturasRows = await fetchAllFrom<any>("facturas", "fecha")
         const prodMap: Record<string, ProductoBestSeller> = {}
-        ;(data || []).forEach((row: any) => {
+        ;facturasRows.forEach((row: any) => {
+          if (row.anulada) return
           if (!(row.fecha >= toISO(dateRange.start) && row.fecha <= toISO(dateRange.end))) return
           ;(row.productos || row.items || []).forEach((p: any) => {
             const key = p.codigo || p.referencia || p.nombre
@@ -652,23 +711,27 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user, refreshKey])
+  }, [activeTab, dateRange, user, refreshKey, rangeActive])
 
   // ─── Categorías ───────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "categorias" || !user) return
+    if (activeTab !== "categorias" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const { data } = await insforge.database.from("productos").select()
-        const catMap: Record<string, number> = {}
-        ;(data || []).forEach((row: any) => {
-          const cat = row.categoria || "Sin categoría"
-          catMap[cat] = (catMap[cat] || 0) + safeNumber(row.stock)
+        const [prodRows, catRes] = await Promise.all([
+          fetchAllFrom<any>("productos", "codigo"),
+          insforge.database.from("categorias").select("id,nombre"),
+        ])
+        const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
+        const stockPorCat: Record<string, number> = {}
+        ;prodRows.forEach((row: any) => {
+          const catNombre = catMap.get(row.categoria_id) || "Sin categoría"
+          stockPorCat[catNombre] = (stockPorCat[catNombre] || 0) + safeNumber(row.stock)
         })
         setCategoriasData(
-          Object.entries(catMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
+          Object.entries(stockPorCat).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
         )
       } catch (err) {
         console.error("[Reportes] Categorías error:", err)
@@ -677,22 +740,27 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, user, refreshKey])
+  }, [activeTab, user, refreshKey, rangeActive])
 
   // ─── Inventario ───────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "inventario" || !user) return
+    if (activeTab !== "inventario" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const { data } = await insforge.database.from("productos").select()
-        const productos: Producto[] = (data || []).map((row: any) => {
+        const [prodRows, catRes] = await Promise.all([
+          fetchAllFrom<any>("productos", "codigo"),
+          insforge.database.from("categorias").select("id,nombre"),
+        ])
+        const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
+        const productos: Producto[] = prodRows.map((row: any) => {
           return {
-            id: row.id, codigo: row.codigo, nombre: row.nombre, categoria: row.categoria,
+            id: row.id, codigo: row.codigo, nombre: row.nombre,
+            categoria: catMap.get(row.categoria_id) || "Sin categoría",
             stock: safeNumber(row.stock), stockMinimo: safeNumber(row.stock_minimo || 5),
             precioVenta: safeNumber(row.precio_venta || row.precio || 0),
-            costoCompra: safeNumber(row.costo_compra || row.costo || 0),
+            costoCompra: safeNumber(row.precio_compra || row.costo || 0),
           }
         })
         setInventarioLista(productos)
@@ -704,17 +772,16 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, user, refreshKey])
+  }, [activeTab, user, refreshKey, rangeActive])
 
   // ─── Entregas ─────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "entregas" || !user) return
+    if (activeTab !== "entregas" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database.from("entregas").select()
-        const entregasData: Entrega[] = (data || []).map((row: any) => {
+        const rows = await fetchAllFrom<any>("entregas", "fecha_creacion")
+        const entregasData: Entrega[] = rows.map((row: any) => {
           const fechaFuente = row.fecha_entrega || row.fecha_actualizacion || row.fecha || row.fecha_creacion
           return {
             id: row.id, consecutivo: row.consecutivo, clienteNombre: row.cliente_nombre,
@@ -742,17 +809,16 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, user, refreshKey])
+  }, [activeTab, user, refreshKey, rangeActive])
 
   // ─── Devoluciones ─────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "devoluciones" || !user) return
+    if (activeTab !== "devoluciones" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database.from("devoluciones").select()
-        const mapped: DevolucionReporte[] = (data || [])
+        const rows = await fetchAllFrom<any>("devoluciones", "fecha_creacion")
+        const mapped: DevolucionReporte[] = rows
           .map((row: any) => ({
             id: row.id,
             consecutivo: row.consecutivo || "",
@@ -778,27 +844,23 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user, refreshKey])
+  }, [activeTab, dateRange, user, refreshKey, rangeActive])
 
   // ─── Comparativa ──────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "comparativa" || !user) return
+    if (activeTab !== "comparativa" || !user || !rangeActive) return
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const anteriorStart = new Date(dateRange.start)
         anteriorStart.setMonth(anteriorStart.getMonth() - 1)
         const anteriorEnd = new Date(dateRange.end)
         anteriorEnd.setMonth(anteriorEnd.getMonth() - 1)
 
-        const [resActual, resAnterior] = await Promise.all([
-          insforge.database.from("facturas").select(),
-          insforge.database.from("facturas").select(),
-        ])
+        const allFacturas = await fetchAllFrom<any>("facturas", "fecha")
 
-        const actualRows = (resActual.data || []).filter((r: any) => r.fecha >= toISO(dateRange.start) && r.fecha <= toISO(dateRange.end))
-        const anteriorRows = (resAnterior.data || []).filter((r: any) => r.fecha >= toISO(anteriorStart) && r.fecha <= toISO(anteriorEnd))
+        const actualRows = allFacturas.filter((r: any) => !r.anulada && r.fecha >= toISO(dateRange.start) && r.fecha <= toISO(dateRange.end))
+        const anteriorRows = allFacturas.filter((r: any) => !r.anulada && r.fecha >= toISO(anteriorStart) && r.fecha <= toISO(anteriorEnd))
 
         const actual = actualRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
         const anterior = anteriorRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
@@ -816,7 +878,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user, refreshKey])
+  }, [activeTab, dateRange, user, refreshKey, rangeActive])
 
   // ═══════════════════════════════════════════════════════════════════════════
   // EXPORT PDF — MEJORADO
@@ -1101,9 +1163,10 @@ export default function ReportesPage() {
     }
 
     if (activeTab === "ventas") {
-      const total = ventasData.reduce((s, v) => s + safeNumber(v.vrFactura || v.total), 0)
-      const rows = ventasData.length
-        ? ventasData.map((v) => [
+      const exportData = ventasFiltradas.length > 0 ? ventasFiltradas : ventasData
+      const total = exportData.reduce((s, v) => s + safeNumber(v.vrFactura || v.total), 0)
+      const rows = exportData.length
+        ? exportData.map((v) => [
             v.noFactura || "-",
             v.nombreCliente || "-",
             v.vendedor || "-",
@@ -1132,8 +1195,8 @@ export default function ReportesPage() {
         ],
         summary: [
           { label: "Total ventas", value: formatMoney(total) },
-          { label: "Facturas", value: formatCount(ventasData.length) },
-          { label: "Ticket prom.", value: formatMoney(ventasData.length > 0 ? total / ventasData.length : 0) },
+          { label: "Facturas", value: formatCount(exportData.length) },
+          { label: "Ticket prom.", value: formatMoney(exportData.length > 0 ? total / exportData.length : 0) },
         ],
       })
       return
@@ -1256,9 +1319,10 @@ export default function ReportesPage() {
 
     if (activeTab === "clientes") {
       const ciudades = new Set((clientesData || []).map((c) => c.poblacion).filter(Boolean)).size
+      const conTelefono = clientesData.filter((c) => c.telefono || c.celular).length
       const rows = clientesData.length
-        ? clientesData.map((c) => [c.nombre || "-", c.telefono || "-", c.email || "-", c.poblacion || "-"])
-        : emptyRow(4, "Sin clientes registrados")
+        ? clientesData.map((c) => [c.nombre || "-", c.telefono || c.celular || "-", c.negocio || c.poblacion || "-"])
+        : emptyRow(3, "Sin clientes registrados")
 
       await exportHtmlLikeReport({
         title: "Reporte de Clientes",
@@ -1267,12 +1331,12 @@ export default function ReportesPage() {
         columns: [
           { header: "Nombre", align: "left" },
           { header: "Teléfono", align: "center" },
-          { header: "Email", align: "left" },
-          { header: "Población", align: "left" },
+          { header: "Población / Negocio", align: "left" },
         ],
         rows,
         summary: [
           { label: "Clientes", value: formatCount(clientesData.length) },
+          { label: "Con teléfono", value: formatCount(conTelefono) },
           { label: "Ciudades", value: formatCount(ciudades) },
         ],
       })
@@ -2552,7 +2616,7 @@ export default function ReportesPage() {
   }, [
     activeTab, dateRange, companyConfig, user,
     ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales,
-    ventasPorVendedor, ventasData,
+    ventasPorVendedor, ventasData, ventasFiltradas,
     comprasData, comprasPorProveedor,
     totalGanancias, margenPromedio,
     gastosDetalleData, gastosData, totalGastos,
@@ -2562,7 +2626,7 @@ export default function ReportesPage() {
     inventarioLista, inventarioBajoStock,
     entregasPorEstado, entregas,
     comparativaVentas, comparativaAnterior,
-    devolucionesFiltradas, filtroDevVendedor, filtroDevCliente,
+    devolucionesFiltradas, filtroDevVendedor, filtroDevCliente, filtroVentasVendedor,
   ])
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2578,7 +2642,8 @@ export default function ReportesPage() {
     }
     if (activeTab === "ventas") {
       rows.push(["Factura", "Cliente", "Vendedor", "Monto", "Fecha"])
-      ventasData.forEach((v) => rows.push([v.noFactura || "", v.nombreCliente || "", v.vendedor || "", safeNumber(v.vrFactura || v.total), formatDate(v.fecha)]))
+      const exportData = ventasFiltradas.length > 0 ? ventasFiltradas : ventasData
+      exportData.forEach((v) => rows.push([v.noFactura || "", v.nombreCliente || "", v.vendedor || "", safeNumber(v.vrFactura || v.total), formatDate(v.fecha)]))
     }
     if (activeTab === "compras") {
       rows.push(["Proveedor", "Total"])
@@ -2642,7 +2707,7 @@ export default function ReportesPage() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas])
+  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, ventasFiltradas, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas])
 
   const handleExport = async (format: "csv" | "pdf") => {
     try {
@@ -2683,44 +2748,160 @@ export default function ReportesPage() {
   // ═══════════════════════════════════════════════════════════════════════════
   // RENDER
   // ═══════════════════════════════════════════════════════════════════════════
+
+  function Paginate({ dataKey, total }: { dataKey: string; total: number }) {
+    const page = tp(dataKey)
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+    if (totalPages <= 1) return null
+    return (
+      <div className="flex items-center justify-between pt-2">
+        <span className="text-xs text-muted-foreground">
+          {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, total)} de {total}
+        </span>
+        <div className="flex gap-1">
+          <Button variant="outline" size="sm" disabled={page === 0} onClick={() => sp(dataKey, page - 1)}>
+            Anterior
+          </Button>
+          <Button variant="outline" size="sm" disabled={page >= totalPages - 1} onClick={() => sp(dataKey, page + 1)}>
+            Siguiente
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <ProtectedRoute>
-      <div className="space-y-6 pb-10">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div className="space-y-4 pb-10">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-foreground mb-1 text-balance">Reportes Avanzados</h1>
-            <p className="text-muted-foreground text-sm text-pretty">Análisis detallado de ventas, compras, gastos, inventario, entregas y más</p>
+            <h1 className="text-2xl font-bold text-foreground">Reportes Avanzados</h1>
+            <p className="text-muted-foreground text-xs">Análisis detallado de ventas, compras, gastos, inventario, entregas y más</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
             <Button variant="outline" size="sm" onClick={() => handleExport("csv")} disabled={loading}>
-              <Download className="h-4 w-4 mr-1.5" /> CSV
+              <Download className="h-4 w-4" /> CSV
             </Button>
             <Button size="sm" onClick={() => handleExport("pdf")} disabled={loading}>
-              <Download className="h-4 w-4 mr-1.5" /> PDF
+              <Download className="h-4 w-4" /> PDF
             </Button>
           </div>
         </div>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Calendar className="h-4 w-4" /> Rango de Fechas
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="flex flex-col sm:flex-row gap-4">
-              <div className="flex-1 space-y-1">
-                <Label htmlFor="start-date" className="text-xs text-muted-foreground">Fecha inicio</Label>
-                <Input id="start-date" type="date" value={dateRange.start.toISOString().split("T")[0]} onChange={(e) => handleDateChange("start", e.target.value)} />
-              </div>
-              <div className="flex-1 space-y-1">
-                <Label htmlFor="end-date" className="text-xs text-muted-foreground">Fecha fin</Label>
-                <Input id="end-date" type="date" value={dateRange.end.toISOString().split("T")[0]} onChange={(e) => handleDateChange("end", e.target.value)} />
-              </div>
+        {/* Date Range + Filters bar */}
+        <div className="flex flex-wrap items-end gap-3 bg-card border border-border rounded-lg p-3">
+          <div className="flex items-end gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="start-date" className="text-xs text-muted-foreground">Fecha inicio</Label>
+              <Input id="start-date" type="date" className={`h-9 w-40 ${!rangeActive ? "text-muted-foreground" : ""}`}
+                value={rangeActive ? dateRange.start.toISOString().split("T")[0] : ""}
+                placeholder="--/--/----"
+                onChange={(e) => handleDateChange("start", e.target.value)} />
             </div>
-          </CardContent>
-        </Card>
+            <span className="text-muted-foreground pb-2">→</span>
+            <div className="space-y-1">
+              <Label htmlFor="end-date" className="text-xs text-muted-foreground">Fecha fin</Label>
+              <Input id="end-date" type="date" className={`h-9 w-40 ${!rangeActive ? "text-muted-foreground" : ""}`}
+                value={rangeActive ? dateRange.end.toISOString().split("T")[0] : ""}
+                placeholder="--/--/----"
+                onChange={(e) => handleDateChange("end", e.target.value)} />
+            </div>
+            <div className="flex items-end gap-1 pb-px">
+              {(["today","week","month","3months","6months","year","all"] as const).map((key) => (
+                <Button key={key} variant={activePreset === key ? "default" : "outline"} size="sm" className="h-9 text-xs" onClick={() => applyPreset(key)}>
+                  {{today:"Hoy",week:"Semana",month:"Mes","3months":"3M","6months":"6M",year:"Año",all:"Todo"}[key]}
+                </Button>
+              ))}
+              {rangeActive && (
+                <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => { setRangeActive(false); setActivePreset("") }}>
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Tab-specific filters */}
+          {activeTab === "ventas" && (() => {
+            const vendedoresUnicos = Array.from(new Set(ventasData.map((v) => v.vendedor).filter((v): v is string => !!v))).sort()
+            const hasFilter = filtroVentasVendedor !== "todos"
+            return (
+              <div className="flex items-end gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Vendedor</Label>
+                  <Select value={filtroVentasVendedor} onValueChange={setFiltroVentasVendedor}>
+                    <SelectTrigger className="h-9 w-44">
+                      <SelectValue placeholder="Todos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos los vendedores</SelectItem>
+                      {vendedoresUnicos.map((v) => (
+                        <SelectItem key={v} value={v}>{v}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {hasFilter && (
+                  <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => setFiltroVentasVendedor("todos")}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            )
+          })()}
+
+          {activeTab === "devoluciones" && (() => {
+            const vendedoresUnicos = Array.from(new Set(devolucionesData.map((d) => d.vendedor).filter(Boolean))).sort()
+            const hasFilter = filtroDevVendedor !== "todos" || !!filtroDevCliente || !!filtroDevProducto || filtroDevEstado !== "todos"
+            return (
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Vendedor</Label>
+                  <Select value={filtroDevVendedor} onValueChange={setFiltroDevVendedor}>
+                    <SelectTrigger className="h-9 w-36">
+                      <SelectValue placeholder="Todos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos</SelectItem>
+                      {vendedoresUnicos.map((v) => (
+                        <SelectItem key={v} value={v}>{v}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Cliente</Label>
+                  <Input placeholder="Buscar cliente..." value={filtroDevCliente} onChange={(e) => setFiltroDevCliente(e.target.value)} className="h-9 w-32" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Producto</Label>
+                  <Input placeholder="Nombre o código..." value={filtroDevProducto} onChange={(e) => setFiltroDevProducto(e.target.value)} className="h-9 w-32" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Estado</Label>
+                  <Select value={filtroDevEstado} onValueChange={setFiltroDevEstado}>
+                    <SelectTrigger className="h-9 w-28">
+                      <SelectValue placeholder="Todos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos</SelectItem>
+                      <SelectItem value="Pendiente">Pendiente</SelectItem>
+                      <SelectItem value="Aprobada">Aprobada</SelectItem>
+                      <SelectItem value="Completada">Completada</SelectItem>
+                      <SelectItem value="Rechazada">Rechazada</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {hasFilter && (
+                  <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => { setFiltroDevVendedor("todos"); setFiltroDevCliente(""); setFiltroDevProducto(""); setFiltroDevEstado("todos") }}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            )
+          })()}
+        </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="flex flex-wrap h-auto gap-1 bg-muted p-1">
@@ -2794,77 +2975,80 @@ export default function ReportesPage() {
           <TabsContent value="ventas" className="space-y-4 pt-4">
             {ventasChartData.length > 0 ? (
               <>
-                <Card>
-                  <CardHeader><CardTitle className="text-base">Ventas por Vendedor</CardTitle></CardHeader>
-                  <CardContent>
-                    <ResponsiveContainer width="100%" height={300}>
-                      <BarChart data={ventasChartData}>
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="name" angle={-30} textAnchor="end" height={70} />
-                        <YAxis tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`} />
-                        <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
-                        <Bar dataKey="value" fill="#3b82f6" radius={[6,6,0,0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader><CardTitle className="text-base">Ranking de Vendedores</CardTitle></CardHeader>
-                  <CardContent>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>#</TableHead><TableHead>Vendedor</TableHead>
-                          <TableHead className="text-right">Facturas</TableHead><TableHead className="text-right">Monto Total</TableHead>
-                          <TableHead className="text-right hidden sm:table-cell">Promedio</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {ventasPorVendedor.map((item, i) => (
-                          <TableRow key={item.vendedor}>
-                            <TableCell className="font-medium text-muted-foreground">{i + 1}</TableCell>
-                            <TableCell className="font-medium">{item.vendedor}</TableCell>
-                            <TableCell className="text-right">{item.cantidad}</TableCell>
-                            <TableCell className="text-right font-semibold">{formatCurrency(item.monto)}</TableCell>
-                            <TableCell className="text-right text-muted-foreground hidden sm:table-cell">{formatCurrency(item.cantidad > 0 ? item.monto / item.cantidad : 0)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
-                {ventasData.length > 0 && (
-                  <Card>
-                    <CardHeader><CardTitle className="text-base">Detalle de Facturas</CardTitle></CardHeader>
-                    <CardContent>
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Factura</TableHead><TableHead>Cliente</TableHead>
-                            <TableHead className="hidden sm:table-cell">Vendedor</TableHead>
-                            <TableHead className="text-right">Monto</TableHead>
-                            <TableHead className="hidden md:table-cell">Fecha</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {ventasData.map((venta) => (
-                            <TableRow key={venta.id}>
-                              <TableCell className="font-mono text-xs">{venta.noFactura || "-"}</TableCell>
-                              <TableCell>{venta.nombreCliente || "-"}</TableCell>
-                              <TableCell className="hidden sm:table-cell text-muted-foreground">{venta.vendedor || "Sin asignar"}</TableCell>
-                              <TableCell className="text-right font-semibold">{formatCurrency(venta.vrFactura || venta.total || 0)}</TableCell>
-                              <TableCell className="hidden md:table-cell text-muted-foreground text-sm">{formatDate(venta.fecha)}</TableCell>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <Card>
+                      <CardHeader><CardTitle className="text-base">Ventas por Vendedor</CardTitle></CardHeader>
+                      <CardContent>
+                        <ResponsiveContainer width="100%" height={350}>
+                          <BarChart data={ventasChartData} layout="vertical">
+                            <CartesianGrid strokeDasharray="3 3" />
+                            <XAxis type="number" tickFormatter={(v) => `$${(Number(v) / 1000).toFixed(0)}k`} />
+                            <YAxis type="category" dataKey="name" width={120} />
+                            <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
+                            <Bar dataKey="value" fill="#3b82f6" radius={[0,6,6,0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardHeader><CardTitle className="text-base">Ranking de Vendedores</CardTitle></CardHeader>
+                      <CardContent>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>#</TableHead><TableHead>Vendedor</TableHead>
+                              <TableHead className="text-right">Facturas</TableHead><TableHead className="text-right">Monto Total</TableHead>
+                              <TableHead className="text-right hidden sm:table-cell">Promedio</TableHead>
                             </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </CardContent>
-                  </Card>
-                )}
-              </>
-            ) : (
-              <EmptyState message="No hay ventas registradas en el período seleccionado." />
-            )}
+                          </TableHeader>
+                          <TableBody>
+                            {ventasPorVendedor.map((item, i) => (
+                              <TableRow key={item.vendedor}>
+                                <TableCell className="font-medium text-muted-foreground">{i + 1}</TableCell>
+                                <TableCell className="font-medium">{item.vendedor}</TableCell>
+                                <TableCell className="text-right">{item.cantidad}</TableCell>
+                                <TableCell className="text-right font-semibold">{formatCurrency(item.monto)}</TableCell>
+                                <TableCell className="text-right text-muted-foreground hidden sm:table-cell">{formatCurrency(item.cantidad > 0 ? item.monto / item.cantidad : 0)}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </CardContent>
+                    </Card>
+                  </div>
+                  {ventasFiltradas.length > 0 && (
+                    <Card>
+                      <CardHeader><CardTitle className="text-base">Detalle de Facturas</CardTitle></CardHeader>
+                      <CardContent>
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead>Factura</TableHead><TableHead>Cliente</TableHead>
+                              <TableHead className="hidden sm:table-cell">Vendedor</TableHead>
+                              <TableHead className="text-right">Monto</TableHead>
+                              <TableHead className="hidden md:table-cell">Fecha</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {ventasFiltradas.slice(tp("ventas") * PAGE_SIZE, (tp("ventas") + 1) * PAGE_SIZE).map((venta) => (
+                              <TableRow key={venta.id}>
+                                <TableCell className="font-mono text-xs">{venta.noFactura || "-"}</TableCell>
+                                <TableCell>{venta.nombreCliente || "-"}</TableCell>
+                                <TableCell className="hidden sm:table-cell text-muted-foreground">{venta.vendedor || "Sin asignar"}</TableCell>
+                                <TableCell className="text-right font-semibold">{formatCurrency(venta.vrFactura || venta.total || 0)}</TableCell>
+                                <TableCell className="hidden md:table-cell text-muted-foreground text-sm">{formatDate(venta.fecha)}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                        <Paginate dataKey="ventas" total={ventasFiltradas.length} />
+                      </CardContent>
+                    </Card>
+                  )}
+                </>
+              ) : (
+                <EmptyState message="No hay ventas registradas en el período seleccionado." />
+              )}
           </TabsContent>
 
           {/* ── Compras ───────────────────────────────────────────────────── */}
@@ -2912,7 +3096,7 @@ export default function ReportesPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {comprasFiltradas.map((compra) => (
+                        {comprasFiltradas.slice(tp("compras") * PAGE_SIZE, (tp("compras") + 1) * PAGE_SIZE).map((compra) => (
                           <TableRow key={compra.id}>
                             <TableCell className="font-mono text-xs">{compra.noCompra || "-"}</TableCell>
                             <TableCell>{compra.proveedor || "-"}</TableCell>
@@ -2927,6 +3111,7 @@ export default function ReportesPage() {
                         ))}
                       </TableBody>
                     </Table>
+                    <Paginate dataKey="compras" total={comprasFiltradas.length} />
                   </CardContent>
                 </Card>
               </>
@@ -3022,7 +3207,7 @@ export default function ReportesPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {gastosFiltrados.map((item) => (
+                        {gastosFiltrados.slice(tp("gastos") * PAGE_SIZE, (tp("gastos") + 1) * PAGE_SIZE).map((item) => (
                           <TableRow key={item.id}>
                             <TableCell className="font-mono text-xs">{item.numeroComprobante || "-"}</TableCell>
                             <TableCell className="font-medium">{item.nombre || "-"}</TableCell>
@@ -3039,6 +3224,7 @@ export default function ReportesPage() {
                         ))}
                       </TableBody>
                     </Table>
+                    <Paginate dataKey="gastos" total={gastosFiltrados.length} />
                   </CardContent>
                 </Card>
               </>
@@ -3080,7 +3266,7 @@ export default function ReportesPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {clientesData.map((cliente) => (
+                        {clientesData.slice(tp("clientes") * PAGE_SIZE, (tp("clientes") + 1) * PAGE_SIZE).map((cliente) => (
                           <TableRow key={cliente.id}>
                             <TableCell className="font-medium">{cliente.nombre || "-"}</TableCell>
                             <TableCell className="hidden sm:table-cell text-muted-foreground text-sm">{cliente.telefono || "-"}</TableCell>
@@ -3089,6 +3275,7 @@ export default function ReportesPage() {
                         ))}
                       </TableBody>
                     </Table>
+                    <Paginate dataKey="clientes" total={clientesData.length} />
                   </CardContent>
                 </Card>
               </>
@@ -3127,9 +3314,9 @@ export default function ReportesPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {productosTable.map((prod, i) => (
+                        {productosTable.slice(tp("productos") * PAGE_SIZE, (tp("productos") + 1) * PAGE_SIZE).map((prod, i) => (
                           <TableRow key={i}>
-                            <TableCell className="text-muted-foreground">{i + 1}</TableCell>
+                            <TableCell className="text-muted-foreground">{tp("productos") * PAGE_SIZE + i + 1}</TableCell>
                             <TableCell className="font-medium">{prod.nombre}</TableCell>
                             <TableCell className="hidden sm:table-cell font-mono text-xs text-muted-foreground">{prod.codigo}</TableCell>
                             <TableCell className="text-right">{prod.cantidad}</TableCell>
@@ -3138,6 +3325,7 @@ export default function ReportesPage() {
                         ))}
                       </TableBody>
                     </Table>
+                    <Paginate dataKey="productos" total={productosTable.length} />
                   </CardContent>
                 </Card>
               </>
@@ -3175,12 +3363,12 @@ export default function ReportesPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {categoriasData.map((cat, i) => {
+                        {categoriasData.slice(tp("categorias") * PAGE_SIZE, (tp("categorias") + 1) * PAGE_SIZE).map((cat, i) => {
                           const total = categoriasData.reduce((s, c) => s + c.value, 0)
                           return (
                             <TableRow key={i}>
                               <TableCell className="flex items-center gap-2">
-                                <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }} />
+                                <span className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: CHART_COLORS[(tp("categorias") * PAGE_SIZE + i) % CHART_COLORS.length] }} />
                                 {cat.name}
                               </TableCell>
                               <TableCell className="text-right font-semibold">{cat.value}</TableCell>
@@ -3190,6 +3378,7 @@ export default function ReportesPage() {
                         })}
                       </TableBody>
                     </Table>
+                    <Paginate dataKey="categorias" total={categoriasData.length} />
                   </CardContent>
                 </Card>
               </div>
@@ -3262,7 +3451,7 @@ export default function ReportesPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {inventarioBajoStock.map((prod) => (
+                      {inventarioBajoStock.slice(tp("inv-bajo") * PAGE_SIZE, (tp("inv-bajo") + 1) * PAGE_SIZE).map((prod) => (
                         <TableRow key={prod.id} className="bg-amber-50/30">
                           <TableCell className="font-mono text-xs">{prod.codigo || "-"}</TableCell>
                           <TableCell className="font-medium">{prod.nombre || "-"}</TableCell>
@@ -3273,6 +3462,7 @@ export default function ReportesPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  <Paginate dataKey="inv-bajo" total={inventarioBajoStock.length} />
                 </CardContent>
               </Card>
             )}
@@ -3291,7 +3481,7 @@ export default function ReportesPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {inventarioLista.map((prod) => (
+                      {inventarioLista.slice(tp("inventario") * PAGE_SIZE, (tp("inventario") + 1) * PAGE_SIZE).map((prod) => (
                         <TableRow key={prod.id}>
                           <TableCell className="font-mono text-xs">{prod.codigo || "-"}</TableCell>
                           <TableCell className="font-medium">{prod.nombre || "-"}</TableCell>
@@ -3305,6 +3495,7 @@ export default function ReportesPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  <Paginate dataKey="inventario" total={inventarioLista.length} />
                 </CardContent>
               </Card>
             )}
@@ -3346,7 +3537,7 @@ export default function ReportesPage() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {entregas.map((entrega) => (
+                        {entregas.slice(tp("entregas") * PAGE_SIZE, (tp("entregas") + 1) * PAGE_SIZE).map((entrega) => (
                           <TableRow key={entrega.id}>
                             <TableCell className="font-mono text-xs">{entrega.consecutivo || "-"}</TableCell>
                             <TableCell>{entrega.clienteNombre || "-"}</TableCell>
@@ -3363,6 +3554,7 @@ export default function ReportesPage() {
                         ))}
                       </TableBody>
                     </Table>
+                    <Paginate dataKey="entregas" total={entregas.length} />
                   </CardContent>
                 </Card>
               </>
@@ -3441,14 +3633,12 @@ export default function ReportesPage() {
               const aprobadas = devolucionesFiltradas.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
               const pendientes = devolucionesFiltradas.filter((d) => d.estado === "Pendiente").length
               const rechazadas = devolucionesFiltradas.filter((d) => d.estado === "Rechazada").length
-              const vendedoresUnicos = Array.from(new Set(devolucionesData.map((d) => d.vendedor).filter(Boolean))).sort()
               const estadoColor: Record<string, string> = {
                 Pendiente: "bg-amber-100 text-amber-800",
                 Aprobada: "bg-emerald-100 text-emerald-800",
                 Rechazada: "bg-red-100 text-red-800",
                 Completada: "bg-blue-100 text-blue-800",
               }
-              const hasFilters = filtroDevVendedor !== "todos" || !!filtroDevCliente || !!filtroDevProducto || filtroDevEstado !== "todos"
 
               return (
                 <>
@@ -3458,85 +3648,6 @@ export default function ReportesPage() {
                     <KPICard title="Aprobadas / Completadas" value={aprobadas} icon={TrendingDown} valueClass="text-emerald-600" />
                     <KPICard title="Pendientes" value={pendientes} icon={AlertTriangle} valueClass="text-amber-600" />
                   </div>
-
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                        <Search className="h-4 w-4" /> Filtros del reporte
-                      </CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div className="space-y-1">
-                          <Label className="text-xs text-muted-foreground">Vendedor</Label>
-                          <Select value={filtroDevVendedor} onValueChange={setFiltroDevVendedor}>
-                            <SelectTrigger className="h-9">
-                              <SelectValue placeholder="Todos" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="todos">Todos los vendedores</SelectItem>
-                              {vendedoresUnicos.map((v) => (
-                                <SelectItem key={v} value={v}>{v}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-xs text-muted-foreground">Cliente</Label>
-                          <Input
-                            placeholder="Buscar cliente..."
-                            value={filtroDevCliente}
-                            onChange={(e) => setFiltroDevCliente(e.target.value)}
-                            className="h-9"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-xs text-muted-foreground">Producto</Label>
-                          <Input
-                            placeholder="Nombre o código..."
-                            value={filtroDevProducto}
-                            onChange={(e) => setFiltroDevProducto(e.target.value)}
-                            className="h-9"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <Label className="text-xs text-muted-foreground">Estado</Label>
-                          <Select value={filtroDevEstado} onValueChange={setFiltroDevEstado}>
-                            <SelectTrigger className="h-9">
-                              <SelectValue placeholder="Todos" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="todos">Todos</SelectItem>
-                              <SelectItem value="Pendiente">Pendiente</SelectItem>
-                              <SelectItem value="Aprobada">Aprobada</SelectItem>
-                              <SelectItem value="Completada">Completada</SelectItem>
-                              <SelectItem value="Rechazada">Rechazada</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                      {hasFilters && (
-                        <div className="mt-3 flex items-center gap-2">
-                          <Badge variant="secondary" className="text-xs">
-                            {devolucionesFiltradas.length} de {devolucionesData.length} devoluciones
-                          </Badge>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 text-xs text-muted-foreground gap-1"
-                            onClick={() => {
-                              setFiltroDevVendedor("todos")
-                              setFiltroDevCliente("")
-                              setFiltroDevProducto("")
-                              setFiltroDevEstado("todos")
-                            }}
-                          >
-                            <X className="h-3 w-3" /> Limpiar filtros
-                          </Button>
-                        </div>
-                      )}
-                    </CardContent>
-                  </Card>
 
                   {devolucionesData.length > 0 && (
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -3589,7 +3700,7 @@ export default function ReportesPage() {
                               </TableRow>
                             </TableHeader>
                             <TableBody>
-                              {devolucionesFiltradas.map((dev) => (
+                              {devolucionesFiltradas.slice(tp("devoluciones") * PAGE_SIZE, (tp("devoluciones") + 1) * PAGE_SIZE).map((dev) => (
                                 <TableRow key={dev.id} className="hover:bg-muted/30">
                                   <TableCell className="font-mono text-sm font-semibold text-primary">
                                     {dev.consecutivo || "-"}
@@ -3615,6 +3726,7 @@ export default function ReportesPage() {
                               ))}
                             </TableBody>
                           </Table>
+                          <Paginate dataKey="devoluciones" total={devolucionesFiltradas.length} />
                         </div>
                       )}
                     </CardContent>
@@ -3640,8 +3752,13 @@ export default function ReportesPage() {
                               </TableRow>
                             </TableHeader>
                             <TableBody>
-                              {devolucionesFiltradas.flatMap((dev) =>
-                                dev.productos.map((prod, idx) => (
+                              {(() => {
+                                const allProductos = devolucionesFiltradas.flatMap((dev) =>
+                                  dev.productos.map((prod, idx) => ({ dev, prod, idx }))
+                                )
+                                const p = tp("dev-productos")
+                                const slice = allProductos.slice(p * PAGE_SIZE, (p + 1) * PAGE_SIZE)
+                                return slice.map(({ dev, prod, idx }) => (
                                   <TableRow key={`${dev.id}-${idx}`} className="hover:bg-muted/30">
                                     <TableCell className="font-mono text-xs text-primary">{dev.consecutivo}</TableCell>
                                     <TableCell className="text-sm font-medium">{prod.codigo || "-"}</TableCell>
@@ -3652,9 +3769,10 @@ export default function ReportesPage() {
                                     <TableCell className="text-right font-semibold">{formatCurrency(prod.subtotal)}</TableCell>
                                   </TableRow>
                                 ))
-                              )}
+                              })()}
                             </TableBody>
                           </Table>
+                          <Paginate dataKey="dev-productos" total={devolucionesFiltradas.reduce((s, d) => s + d.productos.length, 0)} />
                         </div>
                       </CardContent>
                     </Card>

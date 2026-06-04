@@ -786,19 +786,36 @@ export default function EntregasPage() {
         productos: productosDevolucion,
         total: totalDevolucion,
         motivo: devolucionMotivoGeneral,
-        estado: "Pendiente",
+        estado: "Aprobada",
         creada_por: user ? `${user.nombre || user.email} (${user.rol})` : "Distribuidor",
         fecha_creacion: nowISO(),
         stock_restaurado: false,
+        fecha_aprobacion: nowISO(),
+        aprobada_por: user?.email || "Sistema",
       }
       const { error: err1 } = await insforge.database.from("devoluciones").insert(devPayload)
       if (err1) {
-        // Retry without entrega_id in case the column doesn't exist yet in the schema
         const { entrega_id: _drop, ...payloadWithout } = devPayload
         const { error: err2 } = await insforge.database.from("devoluciones").insert(payloadWithout)
         devInsertError = err2
       }
       if (devInsertError) throw new Error(String((devInsertError as any)?.message || devInsertError))
+
+      // Restore stock automatically
+      for (const prod of productosDevolucion) {
+        if (prod.cantidadDevuelta <= 0) continue
+        const { data: productoData } = await insforge.database
+          .from("productos")
+          .select("id,stock")
+          .or(`codigo.eq.${prod.codigo},nombre.eq.${prod.nombre}`)
+          .limit(1)
+        if (productoData && productoData.length > 0) {
+          const p = productoData[0] as any
+          const newStock = (Number(p.stock) || 0) + prod.cantidadDevuelta
+          await insforge.database.from("productos").update({ stock: newStock, updated_at: nowISO() }).eq("id", p.id)
+        }
+      }
+      await insforge.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
 
       await notif.devolucionCreada(consecutivo, entregaParaDevolucion.clienteNombre)
       try {
@@ -807,7 +824,7 @@ export default function EntregasPage() {
         // best-effort
       }
 
-      toast({ title: "Devolución creada", description: `${consecutivo} fue enviada para aprobación del administrador.` })
+      toast({ title: "Devolución creada", description: `${consecutivo} creada y stock restaurado al inventario.` })
       setShowDevolucionDialog(false)
       setEntregaParaDevolucion(null)
       setDevolucionItems([])

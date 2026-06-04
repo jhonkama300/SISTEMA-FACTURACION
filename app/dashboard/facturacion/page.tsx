@@ -911,11 +911,29 @@ export default function FacturacionPage() {
         productos: productosDevolucion,
         total: totalDevolucion,
         motivo: devolucionMotivoGeneral || "",
-        estado: "Pendiente", // Pendiente, Aprobada, Rechazada, Completada
+        estado: "Aprobada",
         creada_por: user ? `${user.nombre || user.email} (${user.rol})` : "Sistema",
         fecha_creacion: nowISO(),
         stock_restaurado: false,
+        fecha_aprobacion: nowISO(),
+        aprobada_por: user?.email || "Sistema",
       })
+
+      // Restore stock automatically
+      for (const prod of productosDevolucion) {
+        if (prod.cantidadDevuelta <= 0) continue
+        const { data: productoData } = await insforge.database
+          .from("productos")
+          .select("id,stock")
+          .or(`codigo.eq.${prod.codigo},nombre.eq.${prod.nombre}`)
+          .limit(1)
+        if (productoData && productoData.length > 0) {
+          const p = productoData[0] as any
+          const newStock = (Number(p.stock) || 0) + prod.cantidadDevuelta
+          await insforge.database.from("productos").update({ stock: newStock, updated_at: nowISO() }).eq("id", p.id)
+        }
+      }
+      await insforge.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
 
       await notif.devolucionCreada(consecutivo, facturaParaDevolucion.nombreCliente || "Cliente Mostrador")
       try {
@@ -3118,8 +3136,6 @@ export default function FacturacionPage() {
                     <p className="font-semibold text-amber-800 dark:text-amber-400 text-sm">Informacion</p>
                   </div>
                   <ul className="text-xs text-amber-700 dark:text-amber-500 space-y-1">
-                    <li>• La devolucion quedara en estado "Pendiente" hasta ser aprobada</li>
-                    <li>• Al aprobar la devolucion, el stock se restaurara automaticamente al inventario</li>
                     <li>• Los productos devueltos no podran exceder la cantidad facturada</li>
                   </ul>
                 </div>

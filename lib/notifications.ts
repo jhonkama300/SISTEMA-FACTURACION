@@ -97,7 +97,7 @@ export const notif = {
 
   // Devoluciones
   devolucionCreada: (consecutivo: string, cliente: string) =>
-    createNotification({ titulo: `Nueva devolución ${consecutivo}`, mensaje: `Cliente: ${cliente} — pendiente de aprobación`, tipo: "warning", link: "/dashboard/devoluciones" }),
+    createNotification({ titulo: `Nueva devolución ${consecutivo}`, mensaje: `Cliente: ${cliente}`, tipo: "warning", link: "/dashboard/devoluciones" }),
 
   devolucionAprobada: (consecutivo: string) =>
     createNotification({ titulo: `Devolución ${consecutivo} aprobada`, mensaje: "Stock restaurado al inventario", tipo: "success", link: "/dashboard/devoluciones" }),
