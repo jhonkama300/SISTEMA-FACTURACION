@@ -132,8 +132,7 @@ function getBogotaDateString(): string {
 
 function parseDateAsBogota(dateString: string): Date {
   const [year, month, day] = dateString.split("-").map(Number)
-  // 17:00 UTC = 12:00 Bogotá (evita problemas de TZ)
-  return new Date(Date.UTC(year, month - 1, day, 17, 0, 0))
+  return new Date(year, month - 1, day)
 }
 
 type FormDataState = {
@@ -625,7 +624,7 @@ export default function GastosPage() {
     const fechaGasto = gasto.fecha
     const desde = filtroFechaDesde ? parseDateAsBogota(filtroFechaDesde) : null
     const hasta = filtroFechaHasta ? parseDateAsBogota(filtroFechaHasta) : null
-    if (hasta) hasta.setUTCHours(23, 59, 59, 999)
+    if (hasta) hasta.setHours(23, 59, 59, 999)
 
     const matchFechaDesde = !desde || fechaGasto >= desde
     const matchFechaHasta = !hasta || fechaGasto <= hasta

@@ -384,7 +384,7 @@ export default function ReportesPage() {
   const [filtroVentasVendedor, setFiltroVentasVendedor] = useState("todos")
 
   const handleDateChange = (type: keyof DateRange, value: string) => {
-    setDateRange((prev) => ({ ...prev, [type]: new Date(value) }))
+    setDateRange((prev) => ({ ...prev, [type]: new Date(value + "T00:00:00") }))
     setActivePreset("")
     setRangeActive(true)
   }

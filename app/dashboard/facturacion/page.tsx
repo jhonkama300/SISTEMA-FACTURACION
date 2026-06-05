@@ -349,13 +349,14 @@ export default function FacturacionPage() {
     if (filterEstado === "fuera" && (f.anulada || !f.noAfectaInventario)) return false
     if (filterDesde) {
       const fechaF = new Date(f.fecha)
-      const desde = new Date(filterDesde)
+      const [y, m, d] = filterDesde.split("-").map(Number)
+      const desde = new Date(y, m - 1, d)
       if (fechaF < desde) return false
     }
     if (filterHasta) {
       const fechaF = new Date(f.fecha)
-      const hasta = new Date(filterHasta)
-      hasta.setHours(23, 59, 59)
+      const [y, m, d] = filterHasta.split("-").map(Number)
+      const hasta = new Date(y, m - 1, d, 23, 59, 59)
       if (fechaF > hasta) return false
     }
     return true

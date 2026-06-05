@@ -216,7 +216,7 @@ export function AdminDashboard() {
 
   const dateRange = useMemo(() => {
     if (timePeriod === "custom" && customStart && customEnd) {
-      return getDateRange("custom", new Date(customStart), new Date(customEnd + "T23:59:59"))
+      return getDateRange("custom", new Date(customStart + "T00:00:00"), new Date(customEnd + "T23:59:59"))
     }
     return getDateRange(timePeriod)
   }, [timePeriod, customStart, customEnd])

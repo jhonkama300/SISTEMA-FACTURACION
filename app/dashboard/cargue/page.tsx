@@ -158,14 +158,15 @@ export default function CarguePage() {
         if (!matchSearch) return false
       }
       if (filterDesde || filterHasta) {
-        const fechaStr = f.fecha?.slice(0, 10) ?? ""
+        const fechaF = f.fecha ? new Date(f.fecha) : null
+        if (!fechaF) return false
         if (filterDesde) {
-          const desdeStr = filterDesde.toLocaleDateString("en-CA")
-          if (fechaStr < desdeStr) return false
+          const desde = new Date(filterDesde.getFullYear(), filterDesde.getMonth(), filterDesde.getDate())
+          if (fechaF < desde) return false
         }
         if (filterHasta) {
-          const hastaStr = filterHasta.toLocaleDateString("en-CA")
-          if (fechaStr > hastaStr) return false
+          const hasta = new Date(filterHasta.getFullYear(), filterHasta.getMonth(), filterHasta.getDate(), 23, 59, 59, 999)
+          if (fechaF > hasta) return false
         }
       }
       return true
