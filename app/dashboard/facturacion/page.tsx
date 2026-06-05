@@ -1205,21 +1205,26 @@ export default function FacturacionPage() {
           "• Para garantías, conservar esta factura original.",
           "• Precios expresados en Pesos Colombianos (COP).",
         ]
-        const termsH = 3.5 + 4 + termsLines.length * 3.2
-        const totalFooterH = 8 + 5 + termsH // separador+gracias + gap + términos+IVA
+
+        // Alturas separadas: pie "siempre" (separador + gracias + página) y
+        // bloque de términos/IVA que solo va en la última página.
+        const alwaysH = 5 + 5                       // separador + gracias/página
+        const termsH = 4 + 4 + termsLines.length * 3.2 // IVA + título + bullets
+        const lastPageFooterH = alwaysH + termsH
+        const lastPageY0 = pageHeight - 10 - lastPageFooterH
 
         for (let i = 1; i <= totalPages; i++) {
           pdf.setPage(i)
-          const footerY = pageHeight - 10
-          let fy = footerY - totalFooterH
+          const isLast = i === totalPages
+          const fyBase = isLast ? lastPageY0 : pageHeight - 10 - alwaysH
 
           // Separador
           pdf.setDrawColor(...LIGHT)
           pdf.setLineWidth(0.3)
-          pdf.line(margin, fy, pageWidth - margin, fy)
-          fy += 5
+          pdf.line(margin, fyBase, pageWidth - margin, fyBase)
+          let fy = fyBase + 5
 
-          // Gracias + Página
+          // Gracias + Página (todas las hojas)
           pdf.setFont("helvetica", "bold")
           pdf.setFontSize(7.5)
           pdf.setTextColor(...PRIMARY)
@@ -1228,28 +1233,29 @@ export default function FacturacionPage() {
           pdf.setFontSize(6)
           pdf.setTextColor(...GRAY)
           pdf.text(`Página ${i} de ${totalPages}`, pageWidth - margin, fy, { align: "right" })
-          fy += 5
 
-          // Nota IVA
-          pdf.setFont("helvetica", "italic")
-          pdf.setFontSize(6)
-          pdf.setTextColor(...GRAY)
-          pdf.text(ivaNotaText, margin, fy)
-          fy += 4
+          // Términos y nota IVA solo en la última hoja
+          if (isLast) {
+            fy += 5
+            pdf.setFont("helvetica", "italic")
+            pdf.setFontSize(6)
+            pdf.setTextColor(...GRAY)
+            pdf.text(ivaNotaText, margin, fy)
+            fy += 4
 
-          // Términos y condiciones
-          pdf.setFont("helvetica", "bold")
-          pdf.setFontSize(6.5)
-          pdf.setTextColor(...PRIMARY)
-          pdf.text("TÉRMINOS Y CONDICIONES", margin, fy)
-          fy += 4
-          pdf.setFont("helvetica", "normal")
-          pdf.setFontSize(5.8)
-          pdf.setTextColor(...GRAY)
-          termsLines.forEach((term) => {
-            pdf.text(term, margin, fy)
-            fy += 3.2
-          })
+            pdf.setFont("helvetica", "bold")
+            pdf.setFontSize(6.5)
+            pdf.setTextColor(...PRIMARY)
+            pdf.text("TÉRMINOS Y CONDICIONES", margin, fy)
+            fy += 4
+            pdf.setFont("helvetica", "normal")
+            pdf.setFontSize(5.8)
+            pdf.setTextColor(...GRAY)
+            termsLines.forEach((term) => {
+              pdf.text(term, margin, fy)
+              fy += 3.2
+            })
+          }
         }
       }
 
@@ -1503,8 +1509,16 @@ export default function FacturacionPage() {
 
       // Filas de productos
       for (let idx = 0; idx < productos.length; idx++) {
-        // Nueva página si se llena
-        if (idx > 0 && idx % maxRowsPerPage === 0) {
+        // Reservar menos footer en páginas intermedias: como los términos
+        // y la nota de IVA solo van en la última hoja, las anteriores
+        // solo necesitan espacio para "gracias" + página.
+        const isLastProductPage = idx === productos.length - 1
+        const pageLimit = pageHeight - (isLastProductPage ? 52 : 22)
+
+        // Nueva página si se llena por filas o por altura disponible
+        // (la página 1 pierde ~90mm por la cabecera de empresa, así que
+        // el chequeo por filas solas no basta para evitar pisar el footer)
+        if (idx > 0 && (idx % maxRowsPerPage === 0 || y + rowH > pageLimit)) {
           pdf.addPage()
           y = margin + 8
           y = drawTableHeader(y)
@@ -1661,12 +1675,6 @@ export default function FacturacionPage() {
       pdf.setTextColor(...WHITE)
       pdf.text("TOTAL:", totalsX + 3, y + 7.5)
       pdf.text(formatCurrency(totalFinal), pageWidth - margin - 3, y + 7.5, { align: "right" })
-
-      // Nota IVA — izquierda, al nivel del cuadro TOTAL
-      pdf.setFont("helvetica", "italic")
-      pdf.setFontSize(6.5)
-      pdf.setTextColor(...GRAY)
-      pdf.text(ivaNotaText, margin, y + 7.5)
 
       y += totalBoxH + 6
 
