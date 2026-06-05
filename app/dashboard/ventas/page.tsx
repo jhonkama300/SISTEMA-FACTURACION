@@ -89,6 +89,7 @@ interface Cliente {
   telefono: string
   nit: string
   vendedor: string
+  vendedor_id: string
 }
 
 interface Producto {
@@ -189,11 +190,19 @@ export default function VentasPage() {
     clienteSearchRef.current = setTimeout(async () => {
       const insforge = getInsforge()
       const search = busquedaCliente.trim()
-      const { data } = await insforge.database
+      const isVendedor = user?.rol === "Vendedor"
+
+      let query = insforge.database
         .from("clientes")
         .select()
         .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
         .limit(50)
+
+      if (isVendedor && user?.id) {
+        query = query.eq("vendedor_id", user.id)
+      }
+
+      const { data } = await query
 
       const mapped = (data as any[] || []).map(d => ({
         id: d.id as string,
@@ -205,16 +214,29 @@ export default function VentasPage() {
         telefono: d.telefono || "",
         nit: d.nit || "",
         vendedor: d.vendedor || "",
+        vendedor_id: d.vendedor_id || "",
       }))
       setClientesBusqueda(mapped)
     }, 300)
-  }, [busquedaCliente])
+  }, [busquedaCliente, user?.id, user?.rol])
 
   // Realtime data loading for ventas
   const loadVentasData = useCallback(async () => {
     const insforge = getInsforge()
+    const isVendedor = user?.rol === "Vendedor"
+
+    let clientesQuery = insforge.database
+      .from("clientes")
+      .select()
+      .order("created_at", { ascending: false })
+      .limit(50)
+
+    if (isVendedor && user?.id) {
+      clientesQuery = clientesQuery.eq("vendedor_id", user.id)
+    }
+
     const [{ data: clientesData }, { data: productosData }, { data: usuariosData }] = await Promise.all([
-      insforge.database.from("clientes").select().order("created_at", { ascending: false }).limit(50),
+      clientesQuery,
       insforge.database.from("productos").select(),
       insforge.database.from("usuarios").select(),
     ])
@@ -229,6 +251,7 @@ export default function VentasPage() {
       telefono: d.telefono || "",
       nit: d.nit || "",
       vendedor: d.vendedor || "",
+      vendedor_id: d.vendedor_id || "",
     }))
 
     const productosMapped = (productosData as any[] || []).map(d => ({
@@ -258,7 +281,7 @@ export default function VentasPage() {
     })
 
     return { clientes: clientesMapped, productos: productosMapped, vendedores: vendedoresData, distribuidores: distribuidoresData }
-  }, [])
+  }, [user?.id, user?.rol])
 
   const { data: ventasData, loading: dataLoading } = useRealtimeData(loadVentasData, ["clientes", "productos", "usuarios"])
 
