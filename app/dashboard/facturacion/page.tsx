@@ -1206,17 +1206,18 @@ export default function FacturacionPage() {
           "• Precios expresados en Pesos Colombianos (COP).",
         ]
 
-        // Alturas separadas: pie "siempre" (separador + gracias + página) y
-        // bloque de términos/IVA que solo va en la última página.
-        const alwaysH = 5 + 5                       // separador + gracias/página
-        const termsH = 4 + 4 + termsLines.length * 3.2 // IVA + título + bullets
-        const lastPageFooterH = alwaysH + termsH
+        // Páginas intermedias: solo separador + paginado.
+        // Última página: separador + paginado + gracias + IVA + términos.
+        const middleH = 5 + 5                                  // separador + paginado
+        const thanksH = 5                                      // línea de "gracias"
+        const termsH = 4 + 4 + termsLines.length * 3.2         // IVA + título + bullets
+        const lastPageFooterH = middleH + thanksH + termsH
         const lastPageY0 = pageHeight - 10 - lastPageFooterH
 
         for (let i = 1; i <= totalPages; i++) {
           pdf.setPage(i)
           const isLast = i === totalPages
-          const fyBase = isLast ? lastPageY0 : pageHeight - 10 - alwaysH
+          const fyBase = isLast ? lastPageY0 : pageHeight - 10 - middleH
 
           // Separador
           pdf.setDrawColor(...LIGHT)
@@ -1224,25 +1225,31 @@ export default function FacturacionPage() {
           pdf.line(margin, fyBase, pageWidth - margin, fyBase)
           let fy = fyBase + 5
 
-          // Gracias + Página (todas las hojas)
-          pdf.setFont("helvetica", "bold")
-          pdf.setFontSize(7.5)
-          pdf.setTextColor(...PRIMARY)
-          pdf.text(facturaDesign.footerMessage || defaultFacturaConfig.footerMessage, pageWidth / 2, fy, { align: "center" })
+          // Paginado (todas las hojas)
           pdf.setFont("helvetica", "normal")
           pdf.setFontSize(6)
           pdf.setTextColor(...GRAY)
           pdf.text(`Página ${i} de ${totalPages}`, pageWidth - margin, fy, { align: "right" })
 
-          // Términos y nota IVA solo en la última hoja
+          // Bloque final solo en la última hoja
           if (isLast) {
             fy += 5
+
+            // Gracias
+            pdf.setFont("helvetica", "bold")
+            pdf.setFontSize(7.5)
+            pdf.setTextColor(...PRIMARY)
+            pdf.text(facturaDesign.footerMessage || defaultFacturaConfig.footerMessage, pageWidth / 2, fy, { align: "center" })
+            fy += 5
+
+            // Nota IVA
             pdf.setFont("helvetica", "italic")
             pdf.setFontSize(6)
             pdf.setTextColor(...GRAY)
             pdf.text(ivaNotaText, margin, fy)
             fy += 4
 
+            // Términos y condiciones
             pdf.setFont("helvetica", "bold")
             pdf.setFontSize(6.5)
             pdf.setTextColor(...PRIMARY)
@@ -1509,11 +1516,11 @@ export default function FacturacionPage() {
 
       // Filas de productos
       for (let idx = 0; idx < productos.length; idx++) {
-        // Reservar menos footer en páginas intermedias: como los términos
-        // y la nota de IVA solo van en la última hoja, las anteriores
-        // solo necesitan espacio para "gracias" + página.
+        // Reservar menos footer en páginas intermedias: como el mensaje de
+        // gracias y los términos solo van en la última hoja, las anteriores
+        // solo necesitan espacio para el paginado.
         const isLastProductPage = idx === productos.length - 1
-        const pageLimit = pageHeight - (isLastProductPage ? 52 : 22)
+        const pageLimit = pageHeight - (isLastProductPage ? 52 : 14)
 
         // Nueva página si se llena por filas o por altura disponible
         // (la página 1 pierde ~90mm por la cabecera de empresa, así que
