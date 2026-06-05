@@ -1363,8 +1363,9 @@ export default function FacturacionPage() {
       const metaBoxX = margin + boxW + 4
       const headerH = 7
       const boxPad = 3.5
+      const fieldLineH = 3.6
 
-      const addField = (label: string, value: string, x: number, yPos: number, maxLen = 32): number => {
+      const addField = (label: string, value: string, x: number, yPos: number, maxWidth: number): number => {
         pdf.setFont("helvetica", "bold")
         pdf.setFontSize(5.8)
         pdf.setTextColor(...PRIMARY)
@@ -1373,19 +1374,14 @@ export default function FacturacionPage() {
         pdf.setFontSize(8)
         pdf.setTextColor(...DARK)
         const displayValue = value || "—"
-        const truncated = displayValue.length > maxLen ? displayValue.slice(0, maxLen) + "…" : displayValue
-        pdf.text(truncated, x, yPos + 3.8)
-        return yPos + 7
+        const lines = pdf.splitTextToSize(displayValue, maxWidth) as string[]
+        lines.forEach((line, i) => {
+          pdf.text(line, x, yPos + 3.8 + i * fieldLineH)
+        })
+        return yPos + 3.8 + lines.length * fieldLineH + 1.5
       }
 
       // ── Calcular altura dinámica ──────────────────────────────
-      const clientFields = [
-        factura.nombreCliente,
-        factura.razonSocial,
-        factura.telefono,
-        factura.poblacion,
-        factura.direccion,
-      ].filter(Boolean)
 
       // Layout 2 columnas para el bloque cliente
       const col1Fields: [string, string][] = [["CLIENTE", factura.nombreCliente || "—"]]
@@ -1408,10 +1404,29 @@ export default function FacturacionPage() {
       if (factura.metodoPago) metaFields.push(["MÉTODO DE PAGO", factura.metodoPago])
       if ((factura as any).condicionPago) metaFields.push(["CONDICIÓN DE PAGO", (factura as any).condicionPago])
 
-      const maxClientRows = Math.max(col1Fields.length, col2Fields.length)
-      const boxH = headerH + boxPad + maxClientRows * 7 + fullWidthFields.length * 7 + 4
-      const metaMaxRows = Math.ceil(metaFields.length / 2)
-      const metaBoxH = headerH + boxPad + metaMaxRows * 7 + 4
+      // Anchos disponibles por columna (restando padding lateral y gap entre columnas)
+      const col1W = (boxW / 2) - boxPad - 2
+      const col2W = (boxW / 2) - boxPad - 2
+      const fullFieldW = boxW - 2 * boxPad
+
+      // Pre-calcular altura de cada columna contando líneas reales (para que valores
+      // largos como nombres o direcciones no se corten ni rompan la caja).
+      const fieldHeight = (val: string, w: number) => {
+        const lines = pdf.splitTextToSize(val || "—", w) as string[]
+        return 3.8 + lines.length * fieldLineH + 1.5
+      }
+      const col1H = col1Fields.reduce((acc, [, v]) => acc + fieldHeight(v, col1W), 0)
+      const col2H = col2Fields.reduce((acc, [, v]) => acc + fieldHeight(v, col2W), 0)
+      const fullH = fullWidthFields.reduce((acc, [, v]) => acc + fieldHeight(v, fullFieldW), 0)
+      const clientRowsH = Math.max(col1H, col2H)
+      const boxH = headerH + boxPad + clientRowsH + fullH + 4
+
+      const mCol1Fields = metaFields.slice(0, Math.ceil(metaFields.length / 2))
+      const mCol2Fields = metaFields.slice(Math.ceil(metaFields.length / 2))
+      const mCol1H = mCol1Fields.reduce((acc, [, v]) => acc + fieldHeight(v, col1W), 0)
+      const mCol2H = mCol2Fields.reduce((acc, [, v]) => acc + fieldHeight(v, col2W), 0)
+      const metaRowsH = Math.max(mCol1H, mCol2H)
+      const metaBoxH = headerH + boxPad + metaRowsH + 4
       const finalBoxH = Math.max(boxH, metaBoxH)
 
       // ── Caja CLIENTE ─────────────────────────────────────────
@@ -1435,7 +1450,7 @@ export default function FacturacionPage() {
       const col1X = margin + boxPad
       let c1Y = y + headerH + boxPad + 3
       for (const [label, value] of col1Fields) {
-        c1Y = addField(label, value, col1X, c1Y, 22)
+        c1Y = addField(label, value, col1X, c1Y, col1W)
       }
 
       // Columna 2
@@ -1443,15 +1458,15 @@ export default function FacturacionPage() {
         const col2X = margin + boxW / 2 + 1
         let c2Y = y + headerH + boxPad + 3
         for (const [label, value] of col2Fields) {
-          c2Y = addField(label, value, col2X, c2Y, 22)
+          c2Y = addField(label, value, col2X, c2Y, col2W)
         }
       }
 
       // Dirección: fila completa bajo las columnas (usa todo el ancho de la caja)
       if (fullWidthFields.length > 0) {
-        let fwY = y + headerH + boxPad + 3 + maxClientRows * 7
+        let fwY = y + headerH + boxPad + 3 + clientRowsH
         for (const [label, value] of fullWidthFields) {
-          fwY = addField(label, value, col1X, fwY, 50)
+          fwY = addField(label, value, col1X, fwY, fullFieldW)
         }
       }
 
@@ -1471,18 +1486,18 @@ export default function FacturacionPage() {
       pdf.text("DATOS DE FACTURA", metaBoxX + boxPad, y + 4.8)
 
       // Dividir en 2 columnas si hay 4+ campos
-      const mCol1 = metaFields.slice(0, 2)
-      const mCol2 = metaFields.slice(2)
+      const mCol1 = metaFields.slice(0, Math.ceil(metaFields.length / 2))
+      const mCol2 = metaFields.slice(Math.ceil(metaFields.length / 2))
       const m1X = metaBoxX + boxPad
       const m2X = metaBoxX + boxW / 2 + 1
       let mY = y + headerH + boxPad + 3
       let m2Y = y + headerH + boxPad + 3
 
       for (const [label, value] of mCol1) {
-        mY = addField(label, value, m1X, mY, 22)
+        mY = addField(label, value, m1X, mY, col1W)
       }
       for (const [label, value] of mCol2) {
-        m2Y = addField(label, value, m2X, m2Y, 22)
+        m2Y = addField(label, value, m2X, m2Y, col2W)
       }
 
       y += finalBoxH + 6
