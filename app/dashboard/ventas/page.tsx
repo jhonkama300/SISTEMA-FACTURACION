@@ -457,8 +457,21 @@ export default function VentasPage() {
     setIsLoading(true)
     try {
       const insforge = getInsforge()
-      const noFactura = `FAC-${String(Date.now()).slice(-6)}`
       const fechaISO = new Date().toISOString()
+
+      // Consecutivo: tomar el último FAC-NNNNNN registrado en facturas
+      // y sumarle 1. Si no hay registros previos, empezar en 1.
+      const { data: lastFactura } = await insforge.database
+        .from("facturas")
+        .select("no_factura")
+        .ilike("no_factura", "FAC-%")
+        .order("no_factura", { ascending: false })
+        .limit(1)
+
+      const lastNo = (lastFactura as any[] | null)?.[0]?.no_factura as string | undefined
+      const lastNum = lastNo ? parseInt(lastNo.replace(/^FAC-/, ""), 10) : 0
+      const nextNum = Number.isFinite(lastNum) ? lastNum + 1 : 1
+      const noFactura = `FAC-${String(nextNum).padStart(6, "0")}`
 
       const nuevaVenta: Venta = {
         id: String(Date.now()),
