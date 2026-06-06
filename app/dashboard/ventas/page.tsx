@@ -67,6 +67,9 @@ import { getInsforge } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer"
+import { Textarea } from "@/components/ui/textarea"
 import {
   FileText,
   User,
@@ -230,6 +233,33 @@ function QtyInput({
   )
 }
 
+function NativeSelect({ value, onValueChange, placeholder, disabled, children, className }: {
+  value: string
+  onValueChange: (v: string) => void
+  placeholder: string
+  disabled?: boolean
+  children: React.ReactNode
+  className?: string
+}) {
+  return (
+    <select
+      value={value || ""}
+      onChange={(e) => onValueChange(e.target.value)}
+      disabled={disabled}
+      className={cn(
+        "flex h-10 w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm ring-offset-background",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+        "disabled:cursor-not-allowed disabled:opacity-50",
+        !value && "text-muted-foreground",
+        className,
+      )}
+    >
+      {!value && <option value="" disabled>{placeholder}</option>}
+      {children}
+    </select>
+  )
+}
+
 export default function VentasPage() {
   // State
   const { user } = useAuth()
@@ -252,7 +282,10 @@ export default function VentasPage() {
   const [ultimaVenta, setUltimaVenta] = useState<Venta | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [noAfectaInventario, setNoAfectaInventario] = useState(false)
+  const [codigosRapidos, setCodigosRapidos] = useState("")
   const clienteSearchRef = useRef<NodeJS.Timeout | undefined>(undefined)
+  const lastSearchRef = useRef("")
+  const isMobile = useIsMobile()
 
   // Auto-fill vendedor if user is Vendedor and disable editing
   useEffect(() => {
@@ -279,12 +312,19 @@ export default function VentasPage() {
 
   // Server-side client search with debounce
   useEffect(() => {
-    if (!busquedaCliente.trim()) { setClientesBusqueda([]); return }
+    if (!busquedaCliente.trim()) { setClientesBusqueda([]); lastSearchRef.current = ""; return }
     if (clienteSearchRef.current) clearTimeout(clienteSearchRef.current)
+
+    const currentSearch = busquedaCliente.trim()
+    // Clear old results if search changed so we don't show stale matches
+    if (currentSearch !== lastSearchRef.current) {
+      setClientesBusqueda([])
+    }
 
     clienteSearchRef.current = setTimeout(async () => {
       const insforge = getInsforge()
-      const search = busquedaCliente.trim()
+      const search = currentSearch
+      lastSearchRef.current = search
       const isVendedor = user?.rol === "Vendedor"
 
       let query = insforge.database
@@ -297,21 +337,27 @@ export default function VentasPage() {
         query = query.eq("vendedor_id", user.id)
       }
 
-      const { data } = await query
+      try {
+        const { data } = await query
+        // Ignore stale response if search changed while request was in flight
+        if (lastSearchRef.current !== search) return
 
-      const mapped = (data as any[] || []).map(d => ({
-        id: d.id as string,
-        codigo: d.codigo || "",
-        poblacion: d.poblacion || "",
-        nombre: d.nombre || "",
-        negocio: d.negocio || "",
-        direccion: d.direccion || "",
-        telefono: d.telefono || "",
-        nit: d.nit || "",
-        vendedor: d.vendedor || "",
-        vendedor_id: d.vendedor_id || "",
-      }))
-      setClientesBusqueda(mapped)
+        const mapped = (data as any[] || []).map(d => ({
+          id: d.id as string,
+          codigo: d.codigo || "",
+          poblacion: d.poblacion || "",
+          nombre: d.nombre || "",
+          negocio: d.negocio || "",
+          direccion: d.direccion || "",
+          telefono: d.telefono || "",
+          nit: d.nit || "",
+          vendedor: d.vendedor || "",
+          vendedor_id: d.vendedor_id || "",
+        }))
+        setClientesBusqueda(mapped)
+      } catch (error) {
+        console.error("Error buscando clientes:", error)
+      }
     }, 300)
   }, [busquedaCliente, user?.id, user?.rol])
 
@@ -398,7 +444,18 @@ export default function VentasPage() {
   // Filtered clients
   const clientesFiltrados = useMemo(() => {
     if (!busquedaCliente) return clientes
-    return clientesBusqueda
+
+    // Show server results when available (from debounced search)
+    if (clientesBusqueda.length > 0) return clientesBusqueda
+
+    // Instant client-side filtering while waiting for server
+    const search = busquedaCliente.toLowerCase()
+    return clientes.filter(c =>
+      c.nombre.toLowerCase().includes(search) ||
+      c.codigo.toLowerCase().includes(search) ||
+      c.negocio.toLowerCase().includes(search) ||
+      c.nit.toLowerCase().includes(search)
+    )
   }, [busquedaCliente, clientes, clientesBusqueda])
 
   // Filtered products
@@ -544,6 +601,69 @@ export default function VentasPage() {
 
   const handleRemoveItem = (index: number) => {
     setItems(items.filter((_, i) => i !== index))
+  }
+
+  const handleAgregarMultiples = () => {
+    const codigos = codigosRapidos
+      .split(/[\n,;]+/)
+      .map(c => c.trim())
+      .filter(Boolean)
+
+    if (codigos.length === 0) return
+
+    let currentItems = [...items]
+    let agregados = 0
+    const noEncontrados: string[] = []
+    const errores: string[] = []
+
+    for (const codigo of codigos) {
+      const producto = productos.find(p =>
+        p.codigo.toLowerCase() === codigo.toLowerCase() ||
+        (p.codigoBarras || "").toLowerCase() === codigo.toLowerCase()
+      )
+
+      if (!producto) { noEncontrados.push(codigo); continue }
+      if (producto.stock <= 0) { errores.push(`${codigo} (sin stock)`); continue }
+      if (!producto.precioVenta || producto.precioVenta <= 0) { errores.push(`${codigo} (sin precio)`); continue }
+
+      const existingIndex = currentItems.findIndex(item => item.producto.id === producto.id)
+      if (existingIndex >= 0) {
+        const nuevaCantidad = currentItems[existingIndex].cantidad + 1
+        if (nuevaCantidad > producto.stock) { errores.push(`${codigo} (stock insuficiente)`); continue }
+        currentItems[existingIndex] = {
+          ...currentItems[existingIndex],
+          cantidad: nuevaCantidad,
+          subtotal: nuevaCantidad * currentItems[existingIndex].precioUnitario
+            - currentItems[existingIndex].descuentoBruto
+            - (nuevaCantidad * currentItems[existingIndex].precioUnitario * currentItems[existingIndex].descuentoPorcentaje / 100)
+        }
+      } else {
+        currentItems.push({
+          producto,
+          cantidad: 1,
+          precioUnitario: producto.precioVenta,
+          descuentoPorcentaje: 0,
+          descuentoBruto: 0,
+          subtotal: producto.precioVenta,
+        })
+      }
+      agregados++
+    }
+
+    setItems(currentItems)
+
+    if (agregados > 0) {
+      toast({ title: "Productos agregados", description: `${agregados} producto(s) agregado(s)` })
+    }
+    if (noEncontrados.length > 0) {
+      toast({ title: "No encontrados", description: noEncontrados.join(", "), variant: "destructive" })
+    }
+    if (errores.length > 0) {
+      toast({ title: "Errores", description: errores.join(", "), variant: "destructive" })
+    }
+
+    setCodigosRapidos("")
+    setProductoOpen(false)
   }
 
   const handleConfirmVenta = async () => {
@@ -804,7 +924,7 @@ export default function VentasPage() {
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
-                    <Command>
+                    <Command shouldFilter={false}>
                       <CommandInput
                         placeholder="Buscar cliente..."
                         value={busquedaCliente}
@@ -905,57 +1025,136 @@ export default function VentasPage() {
                     </CardTitle>
                     <CardDescription>Agrega los productos a la venta.</CardDescription>
                   </div>
-                  <Popover open={productoOpen} onOpenChange={setProductoOpen}>
-                    <PopoverTrigger asChild>
-                      <Button className="btn-press">
+                  {isMobile ? (
+                    <>
+                      <Button className="btn-press" onClick={() => setProductoOpen(true)}>
                         <Plus className="h-4 w-4 mr-2" />
                         Agregar Producto
                       </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
-                      <Command>
-                        <CommandInput
-                          placeholder="Buscar producto (código o código de barras)..."
-                          value={busquedaProducto}
-                          onValueChange={setBusquedaProducto}
-                        />
-                        <CommandList>
-                          <CommandEmpty>No se encontró el producto.</CommandEmpty>
-                          <CommandGroup>
-                            {productosFiltrados.map((producto) => (
-                              <CommandItem
-                                key={producto.id}
-                                value={producto.nombre}
-                                onSelect={() => handleAddProducto(producto)}
-                                className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
-                              >
-                                <div className="flex flex-col flex-1 py-1 gap-0.5">
-                                  <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
-                                  <span className="text-xs text-muted-foreground">
-                                    Precio: {formatCurrency(producto.precioVenta)}
-                                    {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
-                                      Number(producto.precioVentaOpcion2 || 0) > 0 ||
-                                      Number(producto.precioVentaOpcion3 || 0) > 0) && (
-                                      <span className="font-semibold"> · Alternos</span>
-                                    )}{" "}
-                                    | Categoría: {producto.categoria}
-                                  </span>
-                                  <div className="flex items-center gap-2 text-xs">
-                                    <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
-                                      Stock: {producto.stock}
-                                    </Badge>
-                                    {producto.stock === 0 && (
-                                      <span className="text-destructive font-semibold">Sin disponibilidad</span>
-                                    )}
+                      <Drawer open={productoOpen} onOpenChange={setProductoOpen}>
+                        <DrawerContent>
+                          <DrawerHeader className="text-left">
+                            <DrawerTitle>Agregar Producto</DrawerTitle>
+                            <DrawerDescription>Ingresa códigos o busca productos</DrawerDescription>
+                          </DrawerHeader>
+                          <div className="px-4 pb-6 space-y-4">
+                            <div className="space-y-2">
+                              <Label className="text-xs font-medium">Códigos rápidos</Label>
+                              <div className="flex gap-2">
+                                <Textarea
+                                  placeholder="Pega códigos separados por coma, espacio o salto de línea..."
+                                  value={codigosRapidos}
+                                  onChange={(e) => setCodigosRapidos(e.target.value)}
+                                  className="min-h-[60px] resize-none text-sm"
+                                />
+                                <Button
+                                  size="default"
+                                  className="self-end h-[60px]"
+                                  onClick={handleAgregarMultiples}
+                                  disabled={!codigosRapidos.trim()}
+                                >
+                                  Agregar
+                                </Button>
+                              </div>
+                            </div>
+                            <Command shouldFilter={false}>
+                              <CommandInput
+                                placeholder="Buscar producto..."
+                                value={busquedaProducto}
+                                onValueChange={setBusquedaProducto}
+                              />
+                              <CommandList>
+                                <CommandEmpty>No se encontró el producto.</CommandEmpty>
+                                <CommandGroup>
+                                  {productosFiltrados.map((producto) => (
+                                    <CommandItem
+                                      key={producto.id}
+                                      value={producto.nombre}
+                                      onSelect={() => handleAddProducto(producto)}
+                                      className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
+                                    >
+                                      <div className="flex flex-col flex-1 py-1 gap-0.5">
+                                        <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
+                                        <span className="text-xs text-muted-foreground">
+                                          Precio: {formatCurrency(producto.precioVenta)}
+                                          {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
+                                            Number(producto.precioVentaOpcion2 || 0) > 0 ||
+                                            Number(producto.precioVentaOpcion3 || 0) > 0) && (
+                                            <span className="font-semibold"> · Alternos</span>
+                                          )}{" "}
+                                          | Categoría: {producto.categoria}
+                                        </span>
+                                        <div className="flex items-center gap-2 text-xs">
+                                          <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
+                                            Stock: {producto.stock}
+                                          </Badge>
+                                          {producto.stock === 0 && (
+                                            <span className="text-destructive font-semibold">Sin disponibilidad</span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </CommandItem>
+                                  ))}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                          </div>
+                        </DrawerContent>
+                      </Drawer>
+                    </>
+                  ) : (
+                    <Popover open={productoOpen} onOpenChange={setProductoOpen}>
+                      <PopoverTrigger asChild>
+                        <Button className="btn-press">
+                          <Plus className="h-4 w-4 mr-2" />
+                          Agregar Producto
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
+                        <Command>
+                          <CommandInput
+                            placeholder="Buscar producto (código o código de barras)..."
+                            value={busquedaProducto}
+                            onValueChange={setBusquedaProducto}
+                          />
+                          <CommandList>
+                            <CommandEmpty>No se encontró el producto.</CommandEmpty>
+                            <CommandGroup>
+                              {productosFiltrados.map((producto) => (
+                                <CommandItem
+                                  key={producto.id}
+                                  value={producto.nombre}
+                                  onSelect={() => handleAddProducto(producto)}
+                                  className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
+                                >
+                                  <div className="flex flex-col flex-1 py-1 gap-0.5">
+                                    <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
+                                    <span className="text-xs text-muted-foreground">
+                                      Precio: {formatCurrency(producto.precioVenta)}
+                                      {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
+                                        Number(producto.precioVentaOpcion2 || 0) > 0 ||
+                                        Number(producto.precioVentaOpcion3 || 0) > 0) && (
+                                        <span className="font-semibold"> · Alternos</span>
+                                      )}{" "}
+                                      | Categoría: {producto.categoria}
+                                    </span>
+                                    <div className="flex items-center gap-2 text-xs">
+                                      <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
+                                        Stock: {producto.stock}
+                                      </Badge>
+                                      {producto.stock === 0 && (
+                                        <span className="text-destructive font-semibold">Sin disponibilidad</span>
+                                      )}
+                                    </div>
                                   </div>
-                                </div>
-                              </CommandItem>
-                            ))}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </CommandList>
+                        </Command>
+                      </PopoverContent>
+                    </Popover>
+                  )}
                 </div>
               </CardHeader>
               <CardContent>
@@ -1083,64 +1282,54 @@ export default function VentasPage() {
                     </div>
 
                     {/* Mobile cards - visible only on mobile */}
-                    <div className="md:hidden space-y-3">
+                    <div className="md:hidden space-y-2">
                       {items.map((item, index) => {
                         const precioBase = item.cantidad * item.precioUnitario
                         const descuentoNeto = item.descuentoBruto + (precioBase * item.descuentoPorcentaje / 100)
                         const precioOpciones = getPrecioOpciones(item.producto)
+                        const tieneDescuento = item.descuentoPorcentaje > 0 || item.descuentoBruto > 0
 
                         return (
-                          <div key={item.producto.id} className="border rounded-xl p-4 space-y-3 bg-card shadow-sm active:scale-[0.99] transition-transform">
+                          <div key={item.producto.id} className="border rounded-lg p-2.5 space-y-1.5 bg-card shadow-sm">
                             {/* Header: Product info + Remove */}
-                            <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start justify-between gap-1">
                               <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <p className="font-semibold text-sm text-foreground truncate">{item.producto.nombre}</p>
-                                  <Badge variant={item.cantidad > item.producto.stock * 0.8 ? "destructive" : "default"} className="text-[10px] h-5 px-1.5 shrink-0">
-                                    Stock: {item.producto.stock}
-                                  </Badge>
-                                </div>
-                                <p className="text-xs text-muted-foreground font-mono mt-0.5">{item.producto.codigo}</p>
+                                <p className="font-semibold text-sm text-foreground truncate leading-tight">{item.producto.nombre}</p>
+                                <p className="text-[11px] text-muted-foreground font-mono mt-0.5">{item.producto.codigo} · Stock disp: {item.producto.stock - item.cantidad}</p>
                               </div>
                               <Button
                                 variant="ghost"
                                 size="icon"
                                 onClick={() => handleRemoveItem(index)}
-                                className="h-8 w-8 text-destructive hover:bg-destructive/10 shrink-0 -mr-1 -mt-1"
+                                className="h-7 w-7 text-destructive hover:bg-destructive/10 shrink-0 -mr-1 -mt-0.5"
                               >
-                                <X className="h-4 w-4" />
+                                <X className="h-3.5 w-3.5" />
                               </Button>
                             </div>
 
-                            {/* Quantity with +/- buttons */}
+                            {/* Quantity + Price in one row */}
                             <div className="flex items-center gap-2">
-                              <span className="text-xs text-muted-foreground w-16 shrink-0">Cantidad:</span>
-                              <div className="flex items-center gap-1 flex-1">
+                              <div className="flex items-center gap-0.5 shrink-0">
                                 <Button
                                   type="button"
                                   variant="outline"
                                   size="icon-sm"
-                                  className="h-9 w-9 shrink-0 rounded-lg"
-                                  onClick={() => {
-                                    const next = Math.max(1, item.cantidad - 1)
-                                    handleUpdateItem(index, 'cantidad', next)
-                                  }}
+                                  className="h-8 w-8 shrink-0 rounded-md"
+                                  onClick={() => handleUpdateItem(index, 'cantidad', Math.max(1, item.cantidad - 1))}
                                 >
-                                  <Minus className="h-4 w-4" />
+                                  <Minus className="h-3.5 w-3.5" />
                                 </Button>
-                                <div className="flex-1">
-                                  <QtyInput
-                                    value={item.cantidad}
-                                    onChange={(v) => handleUpdateItem(index, 'cantidad', v)}
-                                    max={item.producto.stock}
-                                    className="h-9 text-center font-bold text-base"
-                                  />
-                                </div>
+                                <QtyInput
+                                  value={item.cantidad}
+                                  onChange={(v) => handleUpdateItem(index, 'cantidad', v)}
+                                  max={item.producto.stock}
+                                  className="h-8 w-10 text-center font-bold text-sm"
+                                />
                                 <Button
                                   type="button"
                                   variant="outline"
                                   size="icon-sm"
-                                  className="h-9 w-9 shrink-0 rounded-lg"
+                                  className="h-8 w-8 shrink-0 rounded-md"
                                   disabled={item.cantidad >= item.producto.stock}
                                   onClick={() => {
                                     if (item.cantidad < item.producto.stock) {
@@ -1148,85 +1337,81 @@ export default function VentasPage() {
                                     }
                                   }}
                                 >
-                                  <Plus className="h-4 w-4" />
+                                  <Plus className="h-3.5 w-3.5" />
                                 </Button>
                               </div>
+                              <FloatInput
+                                value={item.precioUnitario}
+                                onChange={(v) => handleUpdateItem(index, 'precioUnitario', v)}
+                                className="h-8 text-sm font-semibold flex-1 min-w-0"
+                              />
                             </div>
 
-                            {/* Price */}
-                            <div>
-                              <div className="flex items-center gap-2 mb-1">
-                                <span className="text-xs text-muted-foreground w-16 shrink-0">Precio:</span>
-                                <FloatInput
-                                  value={item.precioUnitario}
-                                  onChange={(v) => handleUpdateItem(index, 'precioUnitario', v)}
-                                  className="h-9 text-sm font-semibold flex-1"
-                                />
+                            {/* Alt price options */}
+                            {precioOpciones.length > 1 && (
+                              <div className="flex flex-wrap gap-1">
+                                {precioOpciones.map((p) => (
+                                  <button
+                                    key={p}
+                                    type="button"
+                                    onClick={() => handleUpdateItem(index, "precioUnitario", p)}
+                                    className={cn(
+                                      "px-2 py-0.5 text-[11px] rounded-md border transition-colors",
+                                      item.precioUnitario === p
+                                        ? "bg-primary text-primary-foreground border-primary"
+                                        : "bg-transparent text-muted-foreground border-border hover:border-primary/50"
+                                    )}
+                                  >
+                                    {formatCurrency(p)}
+                                  </button>
+                                ))}
                               </div>
-                              {precioOpciones.length > 1 && (
-                                <div className="flex flex-wrap gap-1.5 ml-[4.5rem]">
-                                  {precioOpciones.map((p) => (
-                                    <button
-                                      key={p}
-                                      type="button"
-                                      onClick={() => handleUpdateItem(index, "precioUnitario", p)}
-                                      className={cn(
-                                        "px-2.5 py-1 text-xs rounded-lg border transition-colors",
-                                        item.precioUnitario === p
-                                          ? "bg-primary text-primary-foreground border-primary"
-                                          : "bg-transparent text-muted-foreground border-border hover:border-primary/50"
-                                      )}
-                                    >
-                                      {formatCurrency(p)}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
+                            )}
 
-                            {/* Discounts */}
-                            <div className="bg-muted/30 rounded-lg p-3 space-y-2">
-                              <p className="text-xs font-semibold text-muted-foreground">Descuentos</p>
-                              <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label className="text-[11px] text-muted-foreground block mb-0.5">% Desc.</label>
+                            {/* Discounts (collapsed if all zero) */}
+                            {tieneDescuento ? (
+                              <div className="bg-muted/30 rounded-md p-2 space-y-1.5">
+                                <div className="grid grid-cols-2 gap-2">
                                   <div className="flex items-center gap-1">
                                     <FloatInput
                                       value={item.descuentoPorcentaje}
                                       onChange={(v) => handleUpdateItem(index, 'descuentoPorcentaje', v)}
-                                      min={0}
-                                      max={100}
-                                    className="h-8 text-sm flex-1"
+                                      min={0} max={100}
+                                      className="h-7 text-xs flex-1"
                                     />
-                                    <span className="text-xs text-muted-foreground font-semibold shrink-0">%</span>
+                                    <span className="text-[11px] text-muted-foreground font-semibold shrink-0">%</span>
                                   </div>
-                                </div>
-                                <div>
-                                  <label className="text-[11px] text-muted-foreground block mb-0.5">$ Desc.</label>
                                   <div className="flex items-center gap-1">
                                     <FloatInput
                                       value={item.descuentoBruto}
                                       onChange={(v) => handleUpdateItem(index, 'descuentoBruto', v)}
                                       min={0}
-                                    className="h-8 text-sm flex-1"
+                                      className="h-7 text-xs flex-1"
                                     />
-                                    <span className="text-xs text-muted-foreground font-semibold shrink-0">$</span>
+                                    <span className="text-[11px] text-muted-foreground font-semibold shrink-0">$</span>
                                   </div>
                                 </div>
+                                {descuentoNeto > 0 && (
+                                  <div className="flex justify-between text-[11px] pt-1 border-t border-border/50">
+                                    <span className="text-muted-foreground">Total desc:</span>
+                                    <span className="font-semibold text-orange-600">-{formatCurrency(descuentoNeto)}</span>
+                                  </div>
+                                )}
                               </div>
-                              {descuentoNeto > 0 && (
-                                <div className="flex justify-between text-xs pt-1 border-t border-border/50">
-                                  <span className="text-muted-foreground">Total descuento:</span>
-                                  <span className="font-semibold text-orange-600">-{formatCurrency(descuentoNeto)}</span>
-                                </div>
-                              )}
-                            </div>
+                            ) : (
+                              <div className="flex justify-between items-center pt-0.5">
+                                <span className="text-xs text-muted-foreground">Subtotal</span>
+                                <span className="font-semibold text-sm text-foreground">{formatCurrency(item.subtotal)}</span>
+                              </div>
+                            )}
 
-                            {/* Subtotal */}
-                            <div className="flex justify-between items-center pt-1">
-                              <span className="text-sm text-muted-foreground">Subtotal</span>
-                              <span className="font-bold text-lg text-foreground">{formatCurrency(item.subtotal)}</span>
-                            </div>
+                            {/* Subtotal when discounts are open */}
+                            {tieneDescuento && (
+                              <div className="flex justify-between items-center pt-0.5">
+                                <span className="text-xs text-muted-foreground">Subtotal</span>
+                                <span className="font-semibold text-sm text-foreground">{formatCurrency(item.subtotal)}</span>
+                              </div>
+                            )}
                           </div>
                         )
                       })}
@@ -1308,22 +1493,35 @@ export default function VentasPage() {
                 <CardDescription>Asigna el vendedor responsable de la venta.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <Select
-                  value={vendedorSeleccionado}
-                  onValueChange={setVendedorSeleccionado}
-                  disabled={user?.rol === "Vendedor"}
-                >
-                  <SelectTrigger className="bg-transparent">
-                    <SelectValue placeholder="Seleccionar vendedor" />
-                  </SelectTrigger>
-                  <SelectContent>
+                {isMobile ? (
+                  <NativeSelect
+                    value={vendedorSeleccionado}
+                    onValueChange={setVendedorSeleccionado}
+                    placeholder="Seleccionar vendedor"
+                    disabled={user?.rol === "Vendedor"}
+                  >
                     {vendedores.map((vendedor) => (
-                      <SelectItem key={vendedor} value={vendedor}>
-                        {vendedor}
-                      </SelectItem>
+                      <option key={vendedor} value={vendedor}>{vendedor}</option>
                     ))}
-                  </SelectContent>
-                </Select>
+                  </NativeSelect>
+                ) : (
+                  <Select
+                    value={vendedorSeleccionado}
+                    onValueChange={setVendedorSeleccionado}
+                    disabled={user?.rol === "Vendedor"}
+                  >
+                    <SelectTrigger className="bg-transparent">
+                      <SelectValue placeholder="Seleccionar vendedor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {vendedores.map((vendedor) => (
+                        <SelectItem key={vendedor} value={vendedor}>
+                          {vendedor}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
 
                 {user?.rol === "Vendedor" && (
                   <p className="text-xs text-muted-foreground bg-muted/50 p-2 rounded-md">
@@ -1333,22 +1531,35 @@ export default function VentasPage() {
 
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Distribuidor {user?.rol !== "Distribuidor" ? "(opcional)" : ""}</label>
-                  <Select
-                    value={distribuidorSeleccionado}
-                    onValueChange={setDistribuidorSeleccionado}
-                    disabled={user?.rol === "Distribuidor"}
-                  >
-                    <SelectTrigger className="bg-transparent">
-                      <SelectValue placeholder="Seleccionar distribuidor para entrega" />
-                    </SelectTrigger>
-                    <SelectContent>
+                  {isMobile ? (
+                    <NativeSelect
+                      value={distribuidorSeleccionado}
+                      onValueChange={setDistribuidorSeleccionado}
+                      placeholder="Seleccionar distribuidor para entrega"
+                      disabled={user?.rol === "Distribuidor"}
+                    >
                       {distribuidores.map((distribuidor) => (
-                        <SelectItem key={distribuidor.id} value={distribuidor.id}>
-                          {distribuidor.nombre}
-                        </SelectItem>
+                        <option key={distribuidor.id} value={distribuidor.id}>{distribuidor.nombre}</option>
                       ))}
-                    </SelectContent>
-                  </Select>
+                    </NativeSelect>
+                  ) : (
+                    <Select
+                      value={distribuidorSeleccionado}
+                      onValueChange={setDistribuidorSeleccionado}
+                      disabled={user?.rol === "Distribuidor"}
+                    >
+                      <SelectTrigger className="bg-transparent">
+                        <SelectValue placeholder="Seleccionar distribuidor para entrega" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {distribuidores.map((distribuidor) => (
+                          <SelectItem key={distribuidor.id} value={distribuidor.id}>
+                            {distribuidor.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                   {user?.rol === "Distribuidor" && (
                     <p className="text-xs text-muted-foreground bg-muted/50 p-2 rounded-md">
                       Distribuidor asignado automáticamente
@@ -1363,40 +1574,64 @@ export default function VentasPage() {
 
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Condicion de pago</label>
-                  <Select
-                    value={condicionPago}
-                    onValueChange={(value) => setCondicionPago(value as (typeof CONDICIONES_PAGO)[number])}
-                  >
-                    <SelectTrigger className="bg-transparent">
-                      <SelectValue placeholder="Seleccionar condicion" />
-                    </SelectTrigger>
-                    <SelectContent>
+                  {isMobile ? (
+                    <NativeSelect
+                      value={condicionPago}
+                      onValueChange={(v) => setCondicionPago(v as (typeof CONDICIONES_PAGO)[number])}
+                      placeholder="Seleccionar condicion"
+                    >
                       {CONDICIONES_PAGO.map((condicion) => (
-                        <SelectItem key={condicion} value={condicion}>
-                          {condicion}
-                        </SelectItem>
+                        <option key={condicion} value={condicion}>{condicion}</option>
                       ))}
-                    </SelectContent>
-                  </Select>
+                    </NativeSelect>
+                  ) : (
+                    <Select
+                      value={condicionPago}
+                      onValueChange={(value) => setCondicionPago(value as (typeof CONDICIONES_PAGO)[number])}
+                    >
+                      <SelectTrigger className="bg-transparent">
+                        <SelectValue placeholder="Seleccionar condicion" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CONDICIONES_PAGO.map((condicion) => (
+                          <SelectItem key={condicion} value={condicion}>
+                            {condicion}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                 </div>
 
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Metodo de pago</label>
-                  <Select
-                    value={metodoPago}
-                    onValueChange={(value) => setMetodoPago(value as (typeof METODOS_PAGO)[number])}
-                  >
-                    <SelectTrigger className="bg-transparent">
-                      <SelectValue placeholder="Seleccionar metodo de pago" />
-                    </SelectTrigger>
-                    <SelectContent>
+                  {isMobile ? (
+                    <NativeSelect
+                      value={metodoPago}
+                      onValueChange={(v) => setMetodoPago(v as (typeof METODOS_PAGO)[number])}
+                      placeholder="Seleccionar metodo de pago"
+                    >
                       {METODOS_PAGO.map((metodo) => (
-                        <SelectItem key={metodo} value={metodo}>
-                          {metodo}
-                        </SelectItem>
+                        <option key={metodo} value={metodo}>{metodo}</option>
                       ))}
-                    </SelectContent>
-                  </Select>
+                    </NativeSelect>
+                  ) : (
+                    <Select
+                      value={metodoPago}
+                      onValueChange={(value) => setMetodoPago(value as (typeof METODOS_PAGO)[number])}
+                    >
+                      <SelectTrigger className="bg-transparent">
+                        <SelectValue placeholder="Seleccionar metodo de pago" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {METODOS_PAGO.map((metodo) => (
+                          <SelectItem key={metodo} value={metodo}>
+                            {metodo}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     {condicionPago === "Credito"
                       ? "Para ventas a credito puedes dejar 'Por cobrar' o registrar el medio usado."
