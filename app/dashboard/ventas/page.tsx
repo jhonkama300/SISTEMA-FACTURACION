@@ -14,6 +14,7 @@ import {
   Check,
   Trash2,
   Plus,
+  Minus,
 } from "lucide-react"
 
 import { DialogFooter } from "@/components/ui/dialog"
@@ -134,6 +135,100 @@ interface Venta {
 
 const CONDICIONES_PAGO = ["Contado", "Credito"] as const
 const METODOS_PAGO = ["Efectivo", "Tarjeta", "Transferencia", "Nequi", "Daviplata", "Mixto", "Por cobrar", "Otro"] as const
+
+function FloatInput({
+  value,
+  onChange,
+  min,
+  max,
+  className,
+}: {
+  value: number
+  onChange: (val: number) => void
+  min?: number
+  max?: number
+  className?: string
+}) {
+  const [str, setStr] = useState(String(value))
+
+  useEffect(() => {
+    setStr(String(value))
+  }, [value])
+
+  const commit = () => {
+    const n = parseFloat(str)
+    if (isNaN(n)) {
+      const fallback = min ?? 0
+      setStr(String(fallback))
+      onChange(fallback)
+    } else {
+      let clamped = n
+      if (min !== undefined) clamped = Math.max(min, clamped)
+      if (max !== undefined) clamped = Math.min(max, clamped)
+      if (clamped !== value || str !== String(clamped)) {
+        setStr(String(clamped))
+        onChange(clamped)
+      }
+    }
+  }
+
+  return (
+    <Input
+      type="number"
+      min={min}
+      max={max}
+      value={str}
+      onChange={(e) => setStr(e.target.value)}
+      onBlur={commit}
+      className={className}
+    />
+  )
+}
+
+function QtyInput({
+  value,
+  onChange,
+  max,
+  className,
+}: {
+  value: number
+  onChange: (val: number) => void
+  max: number
+  className?: string
+}) {
+  const [str, setStr] = useState(String(value))
+
+  useEffect(() => {
+    setStr(String(value))
+  }, [value])
+
+  const commit = () => {
+    const n = parseInt(str, 10)
+    if (isNaN(n) || n < 1) {
+      setStr("1")
+      onChange(1)
+    } else if (n > max) {
+      setStr(String(max))
+      onChange(max)
+    } else if (n !== value) {
+      onChange(n)
+    } else {
+      setStr(String(n))
+    }
+  }
+
+  return (
+    <Input
+      type="number"
+      min={1}
+      value={str}
+      onChange={(e) => setStr(e.target.value)}
+      onBlur={commit}
+      onFocus={(e) => e.target.select()}
+      className={className}
+    />
+  )
+}
 
 export default function VentasPage() {
   // State
@@ -906,20 +1001,18 @@ export default function VentasPage() {
                                   </div>
                                 </TableCell>
                                 <TableCell>
-                                  <Input
-                                    type="number"
-                                    min={1}
+                                  <QtyInput
                                     value={item.cantidad}
-                                    onChange={(e) => handleUpdateItem(index, 'cantidad', parseInt(e.target.value) || 1)}
+                                    onChange={(v) => handleUpdateItem(index, 'cantidad', v)}
+                                    max={item.producto.stock}
                                     className="w-16 text-center"
                                   />
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex flex-col items-end gap-1">
-                                    <Input
-                                      type="number"
+                                    <FloatInput
                                       value={item.precioUnitario}
-                                      onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
+                                      onChange={(v) => handleUpdateItem(index, 'precioUnitario', v)}
                                     className="w-32 text-right"
                                   />
                                   {precioOpciones.length > 1 && (
@@ -945,27 +1038,23 @@ export default function VentasPage() {
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex items-center gap-1">
-                                    <Input
-                                      type="number"
+                                    <FloatInput
+                                      value={item.descuentoPorcentaje}
+                                      onChange={(v) => handleUpdateItem(index, 'descuentoPorcentaje', v)}
                                       min={0}
                                       max={100}
-                                      value={item.descuentoPorcentaje}
-                                      onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
-                                      placeholder="0"
-                                      className="w-16 text-center h-9 text-sm"
+                                    className="w-16 text-center h-9 text-sm"
                                     />
                                     <span className="text-xs text-muted-foreground whitespace-nowrap">%</span>
                                   </div>
                                 </TableCell>
                                 <TableCell>
                                   <div className="flex items-center gap-1">
-                                    <Input
-                                      type="number"
-                                      min={0}
+                                    <FloatInput
                                       value={item.descuentoBruto}
-                                      onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
-                                      placeholder="0"
-                                      className="w-16 text-center h-9 text-sm"
+                                      onChange={(v) => handleUpdateItem(index, 'descuentoBruto', v)}
+                                      min={0}
+                                    className="w-16 text-center h-9 text-sm"
                                     />
                                     <span className="text-xs text-muted-foreground whitespace-nowrap">$</span>
                                   </div>
@@ -1001,113 +1090,142 @@ export default function VentasPage() {
                         const precioOpciones = getPrecioOpciones(item.producto)
 
                         return (
-                          <div key={item.producto.id} className="border rounded-lg p-3 space-y-3 bg-card">
+                          <div key={item.producto.id} className="border rounded-xl p-4 space-y-3 bg-card shadow-sm active:scale-[0.99] transition-transform">
+                            {/* Header: Product info + Remove */}
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex-1 min-w-0">
-                                <p className="font-semibold text-sm text-foreground truncate">{item.producto.nombre}</p>
-                                <p className="text-xs text-muted-foreground font-mono">{item.producto.codigo}</p>
-                                <div className={`text-xs font-semibold mt-1 ${item.cantidad >= item.producto.stock ? 'text-destructive' :
-                                    item.cantidad > (item.producto.stock * 0.8) ? 'text-amber-600' :
-                                      'text-green-600'
-                                  }`}>
-                                  Stock disp: {item.producto.stock - item.cantidad} / {item.producto.stock}
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <p className="font-semibold text-sm text-foreground truncate">{item.producto.nombre}</p>
+                                  <Badge variant={item.cantidad > item.producto.stock * 0.8 ? "destructive" : "default"} className="text-[10px] h-5 px-1.5 shrink-0">
+                                    Stock: {item.producto.stock}
+                                  </Badge>
                                 </div>
+                                <p className="text-xs text-muted-foreground font-mono mt-0.5">{item.producto.codigo}</p>
                               </div>
                               <Button
                                 variant="ghost"
                                 size="icon"
                                 onClick={() => handleRemoveItem(index)}
-                                className="h-7 w-7 text-destructive hover:bg-destructive/10 shrink-0"
+                                className="h-8 w-8 text-destructive hover:bg-destructive/10 shrink-0 -mr-1 -mt-1"
                               >
-                                <X className="h-3.5 w-3.5" />
+                                <X className="h-4 w-4" />
                               </Button>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2">
-                              <div className="space-y-1">
-                                <label className="text-xs text-muted-foreground">Cantidad</label>
-                                <Input
-                                  type="number"
-                                  min={1}
-                                  value={item.cantidad}
-                                  onChange={(e) => handleUpdateItem(index, 'cantidad', parseInt(e.target.value) || 1)}
-                                  className="h-8 text-sm font-semibold"
+                            {/* Quantity with +/- buttons */}
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs text-muted-foreground w-16 shrink-0">Cantidad:</span>
+                              <div className="flex items-center gap-1 flex-1">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="icon-sm"
+                                  className="h-9 w-9 shrink-0 rounded-lg"
+                                  onClick={() => {
+                                    const next = Math.max(1, item.cantidad - 1)
+                                    handleUpdateItem(index, 'cantidad', next)
+                                  }}
+                                >
+                                  <Minus className="h-4 w-4" />
+                                </Button>
+                                <div className="flex-1">
+                                  <QtyInput
+                                    value={item.cantidad}
+                                    onChange={(v) => handleUpdateItem(index, 'cantidad', v)}
+                                    max={item.producto.stock}
+                                    className="h-9 text-center font-bold text-base"
+                                  />
+                                </div>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="icon-sm"
+                                  className="h-9 w-9 shrink-0 rounded-lg"
+                                  disabled={item.cantidad >= item.producto.stock}
+                                  onClick={() => {
+                                    if (item.cantidad < item.producto.stock) {
+                                      handleUpdateItem(index, 'cantidad', item.cantidad + 1)
+                                    }
+                                  }}
+                                >
+                                  <Plus className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            </div>
+
+                            {/* Price */}
+                            <div>
+                              <div className="flex items-center gap-2 mb-1">
+                                <span className="text-xs text-muted-foreground w-16 shrink-0">Precio:</span>
+                                <FloatInput
+                                  value={item.precioUnitario}
+                                  onChange={(v) => handleUpdateItem(index, 'precioUnitario', v)}
+                                  className="h-9 text-sm font-semibold flex-1"
                                 />
                               </div>
-                              <div className="space-y-1">
-                                <label className="text-xs text-muted-foreground">Precio Unit.</label>
-                                <div className="space-y-1">
-                                  <Input
-                                    type="number"
-                                    value={item.precioUnitario}
-                                    onChange={(e) => handleUpdateItem(index, 'precioUnitario', parseFloat(e.target.value) || 0)}
-                                    className="h-8 text-sm font-semibold"
-                                  />
-                                  {precioOpciones.length > 1 && (
-                                    <div className="grid grid-cols-2 gap-1">
-                                      {precioOpciones.map((p) => (
-                                        <Button
-                                          key={p}
-                                          type="button"
-                                          size="sm"
-                                          variant={item.precioUnitario === p ? "default" : "outline"}
-                                          className={cn(
-                                            "h-7 px-2 text-[11px] w-full justify-center",
-                                            item.precioUnitario === p ? "" : "bg-transparent"
-                                          )}
-                                          onClick={() => handleUpdateItem(index, "precioUnitario", p)}
-                                        >
-                                          {formatCurrency(p)}
-                                        </Button>
-                                      ))}
-                                    </div>
-                                  )}
+                              {precioOpciones.length > 1 && (
+                                <div className="flex flex-wrap gap-1.5 ml-[4.5rem]">
+                                  {precioOpciones.map((p) => (
+                                    <button
+                                      key={p}
+                                      type="button"
+                                      onClick={() => handleUpdateItem(index, "precioUnitario", p)}
+                                      className={cn(
+                                        "px-2.5 py-1 text-xs rounded-lg border transition-colors",
+                                        item.precioUnitario === p
+                                          ? "bg-primary text-primary-foreground border-primary"
+                                          : "bg-transparent text-muted-foreground border-border hover:border-primary/50"
+                                      )}
+                                    >
+                                      {formatCurrency(p)}
+                                    </button>
+                                  ))}
                                 </div>
-                              </div>
+                              )}
                             </div>
 
-                            <div className="border-t pt-2 space-y-2">
-                              <p className="text-xs text-muted-foreground font-semibold">Descuentos</p>
-                              <div className="space-y-2">
-                                <div className="space-y-1">
-                                  <label className="text-xs text-muted-foreground">Descuento Porcentaje (%)</label>
+                            {/* Discounts */}
+                            <div className="bg-muted/30 rounded-lg p-3 space-y-2">
+                              <p className="text-xs font-semibold text-muted-foreground">Descuentos</p>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[11px] text-muted-foreground block mb-0.5">% Desc.</label>
                                   <div className="flex items-center gap-1">
-                                    <Input
-                                      type="number"
+                                    <FloatInput
+                                      value={item.descuentoPorcentaje}
+                                      onChange={(v) => handleUpdateItem(index, 'descuentoPorcentaje', v)}
                                       min={0}
                                       max={100}
-                                      value={item.descuentoPorcentaje}
-                                      onChange={(e) => handleUpdateItem(index, 'descuentoPorcentaje', parseFloat(e.target.value) || 0)}
-                                      placeholder="0"
-                                      className="h-8 text-sm flex-1"
+                                    className="h-8 text-sm flex-1"
                                     />
-                                    <span className="text-xs text-muted-foreground font-semibold">%</span>
+                                    <span className="text-xs text-muted-foreground font-semibold shrink-0">%</span>
                                   </div>
                                 </div>
-                                <div className="space-y-1">
-                                  <label className="text-xs text-muted-foreground">Descuento Fijo ($)</label>
+                                <div>
+                                  <label className="text-[11px] text-muted-foreground block mb-0.5">$ Desc.</label>
                                   <div className="flex items-center gap-1">
-                                    <Input
-                                      type="number"
-                                      min={0}
+                                    <FloatInput
                                       value={item.descuentoBruto}
-                                      onChange={(e) => handleUpdateItem(index, 'descuentoBruto', parseFloat(e.target.value) || 0)}
-                                      placeholder="0"
-                                      className="h-8 text-sm flex-1"
+                                      onChange={(v) => handleUpdateItem(index, 'descuentoBruto', v)}
+                                      min={0}
+                                    className="h-8 text-sm flex-1"
                                     />
-                                    <span className="text-xs text-muted-foreground font-semibold">$</span>
+                                    <span className="text-xs text-muted-foreground font-semibold shrink-0">$</span>
                                   </div>
-                                </div>
-                                <div className="flex justify-between pt-1 border-t text-xs">
-                                  <span className="text-muted-foreground">Total descuento:</span>
-                                  <span className="font-semibold text-orange-600">{formatCurrency(descuentoNeto)}</span>
                                 </div>
                               </div>
+                              {descuentoNeto > 0 && (
+                                <div className="flex justify-between text-xs pt-1 border-t border-border/50">
+                                  <span className="text-muted-foreground">Total descuento:</span>
+                                  <span className="font-semibold text-orange-600">-{formatCurrency(descuentoNeto)}</span>
+                                </div>
+                              )}
                             </div>
 
-                            <div className="border-t pt-2 flex justify-between items-center">
-                              <span className="text-xs text-muted-foreground">Subtotal</span>
-                              <span className="font-bold text-base">{formatCurrency(item.subtotal)}</span>
+                            {/* Subtotal */}
+                            <div className="flex justify-between items-center pt-1">
+                              <span className="text-sm text-muted-foreground">Subtotal</span>
+                              <span className="font-bold text-lg text-foreground">{formatCurrency(item.subtotal)}</span>
                             </div>
                           </div>
                         )
@@ -1152,12 +1270,11 @@ export default function VentasPage() {
                   <div className="flex items-center gap-2 pt-2">
                     <Label className="text-sm text-muted-foreground flex-1">Descuento global</Label>
                     <div className="flex items-center gap-1 w-24">
-                      <Input
-                        type="number"
+                      <FloatInput
+                        value={descuentoGlobal}
+                        onChange={setDescuentoGlobal}
                         min={0}
                         max={100}
-                        value={descuentoGlobal}
-                        onChange={(e) => setDescuentoGlobal(parseFloat(e.target.value) || 0)}
                         className="w-16 text-center h-8"
                       />
                       <Percent className="h-4 w-4 text-muted-foreground" />
