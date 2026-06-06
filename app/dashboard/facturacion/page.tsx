@@ -2058,7 +2058,7 @@ export default function FacturacionPage() {
                       <TableHead className="font-bold text-slate-900 dark:text-white text-right px-6">Total</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6">Estado</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6 hidden lg:table-cell">Devolucion</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6">Acciones</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6 sticky right-0 bg-slate-100 dark:bg-slate-800 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.1)] z-10">Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
 
@@ -2090,14 +2090,14 @@ export default function FacturacionPage() {
                           </span>
                         </TableCell>
 
-                        <TableCell className={`font-semibold px-6 py-4 ${
+                        <TableCell className={`font-semibold px-4 py-4 max-w-[220px] whitespace-normal break-words ${
                           factura.devolucionEstado === "Aprobada" ? "line-through text-slate-500 dark:text-slate-400" : "text-slate-900 dark:text-white"
                         }`}>
-                          {factura.nombreCliente}
+                          <span className="line-clamp-2">{factura.nombreCliente}</span>
                         </TableCell>
 
-                        <TableCell className="text-slate-700 dark:text-slate-300 px-6 py-4 hidden lg:table-cell text-sm">
-                          {factura.razonSocial}
+                        <TableCell className="text-slate-700 dark:text-slate-300 px-4 py-4 hidden lg:table-cell text-sm max-w-[180px] whitespace-normal break-words">
+                          <span className="line-clamp-2">{factura.razonSocial}</span>
                         </TableCell>
 
                         <TableCell className="px-6 py-4 hidden xl:table-cell">
@@ -2177,7 +2177,7 @@ export default function FacturacionPage() {
                           )}
                         </TableCell>
 
-                        <TableCell className="text-center px-2 py-2">
+                        <TableCell className="text-center px-2 py-2 sticky right-0 bg-white dark:bg-slate-900 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.1)] z-10">
                           <div className="flex items-center justify-center gap-0.5">
                             <Button
                               variant="ghost"
