@@ -36,7 +36,7 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
-const DEFAULT_IDLE_TIMEOUT_MINUTES = 120
+const DEFAULT_IDLE_TIMEOUT_MINUTES = 1440
 const IDLE_TIMEOUT_MINUTES = Number(process.env.NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES || DEFAULT_IDLE_TIMEOUT_MINUTES)
 const IDLE_TIMEOUT_MS =
   (Number.isFinite(IDLE_TIMEOUT_MINUTES) && IDLE_TIMEOUT_MINUTES > 0
@@ -118,7 +118,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const restore = async () => {
       setLoading(true)
       try {
-        // Skip refresh request if no prior session exists in localStorage
         const cached = localStorage.getItem("currentUser")
         if (!cached) {
           setUser(null)
@@ -126,58 +125,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return
         }
 
-        const insforge = getInsforge()
-        const { data, error } = await insforge.auth.getCurrentUser()
-        if (cancelled) return
-        if (error || !data?.user?.id) {
+        // Restore user from localStorage directly (no depende de cookie httpOnly)
+        const parsed = JSON.parse(cached) as Partial<Usuario>
+        if (!parsed.id || !parsed.rol) {
           setUser(null)
           setAllowedViews([])
           localStorage.removeItem("currentUser")
           return
         }
 
-        const authUserId = data.user.id
-        const { data: rows } = await insforge.database
-          .from("usuarios")
-          .select()
-          .eq("auth_user_id", authUserId)
-          .limit(1)
-
-        if (!rows || rows.length === 0) {
-          // Auth session exists but no app-user profile.
-          await insforge.auth.signOut()
-          setUser(null)
-          localStorage.removeItem("currentUser")
-          return
-        }
-
-        const row = rows[0] as Record<string, unknown>
-        if (row.estado !== "Activo") {
-          await insforge.auth.signOut()
-          setUser(null)
-          localStorage.removeItem("currentUser")
-          return
-        }
-
         const restored: Usuario = {
-          id: row.id as string,
-          identificacion: row.identificacion as string,
-          nombre: row.nombre as string,
-          email: (row.email as string) || "",
-          telefono: (row.telefono as string) || "",
-          rol: (row.rol as UserRole) || "Vendedor",
-          estado: (row.estado as "Activo" | "Inactivo") || "Activo",
-          ultimoAcceso: (row.ultimo_acceso as string) || "-",
-          foto: (row.foto as string) || "",
-          auth_user_id: (row.auth_user_id as string) || authUserId,
+          id: parsed.id as string,
+          identificacion: (parsed.identificacion as string) || "",
+          nombre: (parsed.nombre as string) || "",
+          email: (parsed.email as string) || "",
+          telefono: (parsed.telefono as string) || "",
+          rol: parsed.rol as string,
+          estado: (parsed.estado as "Activo" | "Inactivo") || "Activo",
+          ultimoAcceso: (parsed.ultimoAcceso as string) || "-",
+          foto: (parsed.foto as string) || "",
+          auth_user_id: (parsed.auth_user_id as string) || "",
         }
 
         setUser(restored)
-        persistUser(restored)
-
         await loadRoleViews(restored.rol)
+
+        // Best-effort: intentar refrescar el token InsForge en 2do plano
+        // (si la cookie expiró, no afecta — el usuario sigue logueado)
+        try {
+          const insforge = getInsforge()
+          await insforge.auth.refreshSession()
+        } catch { /* ignore — no bloquea */ }
+
       } catch (err) {
         console.warn("[Auth] Failed to restore session:", err)
+        const cached = localStorage.getItem("currentUser")
+        if (cached) {
+          try {
+            const parsed = JSON.parse(cached) as Usuario
+            if (parsed.id && parsed.rol) {
+              setUser(parsed)
+              await loadRoleViews(parsed.rol)
+              return
+            }
+          } catch { /* ignore */ }
+        }
         setUser(null)
         setAllowedViews([])
         localStorage.removeItem("currentUser")
