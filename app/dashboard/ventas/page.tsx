@@ -51,10 +51,7 @@ import { CommandEmpty } from "@/components/ui/command"
 import { CommandList } from "@/components/ui/command"
 import { CommandInput } from "@/components/ui/command"
 import { Command } from "@/components/ui/command"
-import { PopoverContent } from "@/components/ui/popover"
 import { Button } from "@/components/ui/button"
-import { PopoverTrigger } from "@/components/ui/popover"
-import { Popover } from "@/components/ui/popover"
 import { CardContent } from "@/components/ui/card"
 import { CardDescription } from "@/components/ui/card"
 import { CardTitle } from "@/components/ui/card"
@@ -283,6 +280,7 @@ export default function VentasPage() {
   const [isLoading, setIsLoading] = useState(false)
   const [noAfectaInventario, setNoAfectaInventario] = useState(false)
   const [codigosRapidos, setCodigosRapidos] = useState("")
+  const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set())
   const clienteSearchRef = useRef<NodeJS.Timeout | undefined>(undefined)
   const lastSearchRef = useRef("")
   const isMobile = useIsMobile()
@@ -666,6 +664,58 @@ export default function VentasPage() {
     setProductoOpen(false)
   }
 
+  const toggleProductSelection = (producto: Producto) => {
+    if (producto.stock <= 0) return
+    setSelectedProductIds(prev => {
+      const next = new Set(prev)
+      if (next.has(producto.id)) {
+        next.delete(producto.id)
+      } else {
+        next.add(producto.id)
+      }
+      return next
+    })
+  }
+
+  const handleAddSelectedProducts = () => {
+    if (selectedProductIds.size === 0) return
+    let currentItems = [...items]
+    let agregados = 0
+    for (const producto of productosFiltrados.filter(p => selectedProductIds.has(p.id))) {
+      if (producto.stock <= 0) continue
+      if (!producto.precioVenta || producto.precioVenta <= 0) continue
+      const existingIndex = currentItems.findIndex(item => item.producto.id === producto.id)
+      if (existingIndex >= 0) {
+        const nuevaCantidad = currentItems[existingIndex].cantidad + 1
+        if (nuevaCantidad > producto.stock) continue
+        currentItems[existingIndex] = {
+          ...currentItems[existingIndex],
+          cantidad: nuevaCantidad,
+          subtotal: nuevaCantidad * currentItems[existingIndex].precioUnitario
+            - currentItems[existingIndex].descuentoBruto
+            - (nuevaCantidad * currentItems[existingIndex].precioUnitario * currentItems[existingIndex].descuentoPorcentaje / 100),
+        }
+      } else {
+        currentItems.push({
+          producto,
+          cantidad: 1,
+          precioUnitario: producto.precioVenta,
+          descuentoPorcentaje: 0,
+          descuentoBruto: 0,
+          subtotal: producto.precioVenta,
+        })
+      }
+      agregados++
+    }
+    setItems(currentItems)
+    setSelectedProductIds(new Set())
+    setProductoOpen(false)
+    setBusquedaProducto("")
+    if (agregados > 0) {
+      toast({ title: "Productos agregados", description: `${agregados} producto(s) agregado(s)` })
+    }
+  }
+
   const handleConfirmVenta = async () => {
     if (items.length === 0 || !user) return
 
@@ -954,69 +1004,50 @@ export default function VentasPage() {
                     )}
                   </div>
                 ) : (
-                  <Popover open={clienteOpen} onOpenChange={setClienteOpen}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        variant="outline"
-                        role="combobox"
-                        aria-expanded={clienteOpen}
-                        className="w-full justify-between bg-transparent h-11"
-                      >
-                        {clienteSeleccionado
-                          ? `${clienteSeleccionado.codigo} - ${clienteSeleccionado.nombre}`
-                          : "Buscar cliente por nombre, código o NIT..."
-                        }
-                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
-                      <Command shouldFilter={false}>
-                        <CommandInput
-                          placeholder="Buscar cliente..."
+                  <div className="space-y-1">
+                    {clienteSeleccionado ? (
+                      <div className="flex items-center justify-between gap-2 p-2 border rounded-md bg-muted/30">
+                        <span className="text-sm font-medium truncate">{clienteSeleccionado.codigo} - {clienteSeleccionado.nombre}</span>
+                        <button onClick={handleClearCliente} className="text-destructive shrink-0">
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <Input
+                          placeholder="Buscar cliente por nombre, código o NIT..."
                           value={busquedaCliente}
-                          onValueChange={setBusquedaCliente}
+                          onChange={(e) => setBusquedaCliente(e.target.value)}
+                          autoFocus
+                          className="h-11"
                         />
-                        <CommandList>
-                          <CommandEmpty>No se encontró el cliente.</CommandEmpty>
-                          <CommandGroup>
-                            <CommandItem
-                              onSelect={handleClearCliente}
-                              className="cursor-pointer hover:bg-accent/50"
+                        {busquedaCliente && (
+                          <div className="border rounded-lg max-h-56 overflow-y-auto divide-y">
+                            <button
+                              onClick={() => { handleClearCliente(); setBusquedaCliente("") }}
+                              className="w-full text-left px-3 py-2.5 text-sm text-muted-foreground italic hover:bg-accent/50"
                             >
-                              <X
-                                className={cn(
-                                  "mr-2 h-4 w-4",
-                                  !clienteSeleccionado ? "opacity-100" : "opacity-0"
-                                )}
-                              />
-                              <div className="flex flex-col py-1">
-                                <span className="font-medium text-sm text-muted-foreground italic">Sin cliente (Mostrador)</span>
-                              </div>
-                            </CommandItem>
-                            {clientesFiltrados.map((cliente) => (
-                              <CommandItem
-                                key={cliente.id}
-                                value={cliente.nombre}
-                                onSelect={() => handleSelectCliente(cliente)}
-                                className="cursor-pointer hover:bg-accent/50"
-                              >
-                                <Check
-                                  className={cn(
-                                    "mr-2 h-4 w-4",
-                                    clienteSeleccionado?.id === cliente.id ? "opacity-100" : "opacity-0"
-                                  )}
-                                />
-                                <div className="flex flex-col py-1">
-                                  <span className="font-medium text-sm text-foreground">{cliente.codigo} - {cliente.nombre}</span>
-                                  <span className="text-xs text-muted-foreground mt-0.5">{cliente.negocio} | {cliente.poblacion}</span>
-                                </div>
-                              </CommandItem>
-                            ))}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
+                              Sin cliente (Mostrador)
+                            </button>
+                            {clientesFiltrados.length === 0 ? (
+                              <p className="text-sm text-muted-foreground p-3 text-center">No se encontró el cliente.</p>
+                            ) : (
+                              clientesFiltrados.map((cliente) => (
+                                <button
+                                  key={cliente.id}
+                                  className="w-full text-left px-3 py-2.5 hover:bg-accent/50 active:bg-accent/70"
+                                  onClick={() => handleSelectCliente(cliente)}
+                                >
+                                  <span className="text-sm font-medium">{cliente.codigo} - {cliente.nombre}</span>
+                                  <span className="text-xs text-muted-foreground block">{cliente.negocio} | {cliente.poblacion}</span>
+                                </button>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 )}
 
                 {clienteSeleccionado && (
@@ -1078,11 +1109,11 @@ export default function VentasPage() {
                         <Plus className="h-4 w-4 mr-2" />
                         Agregar Producto
                       </Button>
-                      <Drawer open={productoOpen} onOpenChange={setProductoOpen}>
+                      <Drawer open={productoOpen} onOpenChange={(open) => { setProductoOpen(open); if (!open) { setSelectedProductIds(new Set()) } }}>
                         <DrawerContent>
                           <DrawerHeader className="text-left">
                             <DrawerTitle>Agregar Producto</DrawerTitle>
-                            <DrawerDescription>Ingresa códigos o busca productos</DrawerDescription>
+                            <DrawerDescription>Selecciona varios productos o ingresa códigos rápidos</DrawerDescription>
                           </DrawerHeader>
                           <div className="px-4 pb-6 space-y-4">
                             <div className="space-y-2">
@@ -1097,7 +1128,7 @@ export default function VentasPage() {
                                 <Button
                                   size="default"
                                   className="self-end h-[60px]"
-                                  onClick={handleAgregarMultiples}
+                                  onClick={() => { handleAgregarMultiples(); setSelectedProductIds(new Set()) }}
                                   disabled={!codigosRapidos.trim()}
                                 >
                                   Agregar
@@ -1117,9 +1148,13 @@ export default function VentasPage() {
                                     <CommandItem
                                       key={producto.id}
                                       value={producto.nombre}
-                                      onSelect={() => handleAddProducto(producto)}
+                                      onSelect={() => toggleProductSelection(producto)}
                                       className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
                                     >
+                                      <Checkbox
+                                        checked={selectedProductIds.has(producto.id)}
+                                        className="mr-3"
+                                      />
                                       <div className="flex flex-col flex-1 py-1 gap-0.5">
                                         <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
                                         <span className="text-xs text-muted-foreground">
@@ -1145,62 +1180,101 @@ export default function VentasPage() {
                                 </CommandGroup>
                               </CommandList>
                             </Command>
+                            {selectedProductIds.size > 0 && (
+                              <Button className="w-full" onClick={handleAddSelectedProducts}>
+                                Agregar {selectedProductIds.size} producto(s)
+                              </Button>
+                            )}
                           </div>
                         </DrawerContent>
                       </Drawer>
                     </>
                   ) : (
-                    <Popover open={productoOpen} onOpenChange={setProductoOpen}>
-                      <PopoverTrigger asChild>
-                        <Button className="btn-press">
-                          <Plus className="h-4 w-4 mr-2" />
-                          Agregar Producto
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
-                        <Command>
-                          <CommandInput
-                            placeholder="Buscar producto (código o código de barras)..."
-                            value={busquedaProducto}
-                            onValueChange={setBusquedaProducto}
-                          />
-                          <CommandList>
-                            <CommandEmpty>No se encontró el producto.</CommandEmpty>
-                            <CommandGroup>
-                              {productosFiltrados.map((producto) => (
-                                <CommandItem
-                                  key={producto.id}
-                                  value={producto.nombre}
-                                  onSelect={() => handleAddProducto(producto)}
-                                  className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
+                    <>
+                      <Button className="btn-press" onClick={() => setProductoOpen(true)}>
+                        <Plus className="h-4 w-4 mr-2" />
+                        Agregar Producto
+                      </Button>
+                      <Dialog open={productoOpen} onOpenChange={(open) => { setProductoOpen(open); if (!open) { setSelectedProductIds(new Set()) } }}>
+                        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+                          <DialogHeader>
+                            <DialogTitle>Agregar Producto</DialogTitle>
+                            <DialogDescription>Selecciona varios productos o ingresa códigos rápidos</DialogDescription>
+                          </DialogHeader>
+                          <div className="space-y-4">
+                            <div className="space-y-2">
+                              <Label className="text-xs font-medium">Códigos rápidos</Label>
+                              <div className="flex gap-2">
+                                <Textarea
+                                  placeholder="Pega códigos separados por coma, espacio o salto de línea..."
+                                  value={codigosRapidos}
+                                  onChange={(e) => setCodigosRapidos(e.target.value)}
+                                  className="min-h-[60px] resize-none text-sm"
+                                />
+                                <Button
+                                  size="default"
+                                  className="self-end h-[60px]"
+                                  onClick={() => { handleAgregarMultiples(); setSelectedProductIds(new Set()) }}
+                                  disabled={!codigosRapidos.trim()}
                                 >
-                                  <div className="flex flex-col flex-1 py-1 gap-0.5">
-                                    <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
-                                    <span className="text-xs text-muted-foreground">
-                                      Precio: {formatCurrency(producto.precioVenta)}
-                                      {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
-                                        Number(producto.precioVentaOpcion2 || 0) > 0 ||
-                                        Number(producto.precioVentaOpcion3 || 0) > 0) && (
-                                        <span className="font-semibold"> · Alternos</span>
-                                      )}{" "}
-                                      | Categoría: {producto.categoria}
-                                    </span>
-                                    <div className="flex items-center gap-2 text-xs">
-                                      <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
-                                        Stock: {producto.stock}
-                                      </Badge>
-                                      {producto.stock === 0 && (
-                                        <span className="text-destructive font-semibold">Sin disponibilidad</span>
-                                      )}
-                                    </div>
-                                  </div>
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          </CommandList>
-                        </Command>
-                      </PopoverContent>
-                    </Popover>
+                                  Agregar
+                                </Button>
+                              </div>
+                            </div>
+                            <Command shouldFilter={false}>
+                              <CommandInput
+                                placeholder="Buscar producto (código o código de barras)..."
+                                value={busquedaProducto}
+                                onValueChange={setBusquedaProducto}
+                              />
+                              <CommandList>
+                                <CommandEmpty>No se encontró el producto.</CommandEmpty>
+                                <CommandGroup>
+                                  {productosFiltrados.map((producto) => (
+                                    <CommandItem
+                                      key={producto.id}
+                                      value={producto.nombre}
+                                      onSelect={() => toggleProductSelection(producto)}
+                                      className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
+                                    >
+                                      <Checkbox
+                                        checked={selectedProductIds.has(producto.id)}
+                                        className="mr-3"
+                                      />
+                                      <div className="flex flex-col flex-1 py-1 gap-0.5">
+                                        <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
+                                        <span className="text-xs text-muted-foreground">
+                                          Precio: {formatCurrency(producto.precioVenta)}
+                                          {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
+                                            Number(producto.precioVentaOpcion2 || 0) > 0 ||
+                                            Number(producto.precioVentaOpcion3 || 0) > 0) && (
+                                            <span className="font-semibold"> · Alternos</span>
+                                          )}{" "}
+                                          | Categoría: {producto.categoria}
+                                        </span>
+                                        <div className="flex items-center gap-2 text-xs">
+                                          <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
+                                            Stock: {producto.stock}
+                                          </Badge>
+                                          {producto.stock === 0 && (
+                                            <span className="text-destructive font-semibold">Sin disponibilidad</span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </CommandItem>
+                                  ))}
+                                </CommandGroup>
+                              </CommandList>
+                            </Command>
+                            {selectedProductIds.size > 0 && (
+                              <Button className="w-full" onClick={handleAddSelectedProducts}>
+                                Agregar {selectedProductIds.size} producto(s)
+                              </Button>
+                            )}
+                          </div>
+                        </DialogContent>
+                      </Dialog>
+                    </>
                   )}
                 </div>
               </CardHeader>
