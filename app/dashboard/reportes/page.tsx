@@ -1,7 +1,7 @@
 "use client"
 
 import { ProtectedRoute } from "@/components/protected-route"
-import { useState, useEffect, useCallback, useMemo } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -304,6 +304,16 @@ export default function ReportesPage() {
   const tp = (key: string) => tablePages[key] || 0
   const sp = (key: string, page: number) => setTablePages((prev) => ({ ...prev, [key]: page }))
 
+  // Reset pagination when date range changes
+  const prevRangeKey = useRef("")
+  useEffect(() => {
+    const key = `${dateRange.start.getTime()}-${dateRange.end.getTime()}`
+    if (prevRangeKey.current && prevRangeKey.current !== key) {
+      setTablePages({})
+    }
+    prevRangeKey.current = key
+  }, [dateRange])
+
   // Realtime subscription for ALL tables (use global provider; avoids unsubscribing channels used elsewhere)
   useEffect(() => {
     if (!isConnected) return
@@ -440,9 +450,6 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const start = toISO(dateRange.start)
-        const end = toISO(dateRange.end)
-
         const [facturasRows, comprasRows, productosRows, entregasRows, clientesRows, gastosRows] =
           await Promise.all([
             fetchAllFrom<any>("facturas", "fecha"),
@@ -453,7 +460,7 @@ export default function ReportesPage() {
             fetchAllFrom<any>("gastos", "fecha"),
           ])
 
-        const facturasFiltradas = facturasRows.filter((r: any) => !r.anulada && r.fecha >= start && r.fecha <= end)
+        const facturasFiltradas = facturasRows.filter((r: any) => !r.anulada && isWithinRange(r.fecha, dateRange.start, dateRange.end))
         const comprasFiltradas: Compra[] = comprasRows.map((row: any) => ({
           id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
           totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
@@ -496,7 +503,7 @@ export default function ReportesPage() {
       try {
         const rows = await fetchAllFrom<any>("facturas", "fecha")
         const ventas: Venta[] = rows
-          .filter((row: any) => !row.anulada && row.fecha >= toISO(dateRange.start) && row.fecha <= toISO(dateRange.end))
+          .filter((row: any) => !row.anulada && isWithinRange(row.fecha, dateRange.start, dateRange.end))
           .map((row: any) => ({
             id: row.id, noFactura: row.no_factura, nombreCliente: row.nombre_cliente,
             vendedor: row.vendedor, vrFactura: safeNumber(row.vr_factura),
@@ -578,7 +585,7 @@ export default function ReportesPage() {
           fetchAllFrom<any>("gastos", "fecha"),
         ])
 
-        const facturasRows = facRows.filter((r: any) => !r.anulada && r.fecha >= toISO(dateRange.start) && r.fecha <= toISO(dateRange.end))
+        const facturasRows = facRows.filter((r: any) => !r.anulada && isWithinRange(r.fecha, dateRange.start, dateRange.end))
         const tv = facturasRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
         const tc = compRows
           .map((row: any) => ({ total: safeNumber(row.total), fecha: row.fecha }))
@@ -692,7 +699,7 @@ export default function ReportesPage() {
         const prodMap: Record<string, ProductoBestSeller> = {}
         ;facturasRows.forEach((row: any) => {
           if (row.anulada) return
-          if (!(row.fecha >= toISO(dateRange.start) && row.fecha <= toISO(dateRange.end))) return
+          if (!isWithinRange(row.fecha, dateRange.start, dateRange.end)) return
           ;(row.productos || row.items || []).forEach((p: any) => {
             const key = p.codigo || p.referencia || p.nombre
             if (!key) return
@@ -859,8 +866,8 @@ export default function ReportesPage() {
 
         const allFacturas = await fetchAllFrom<any>("facturas", "fecha")
 
-        const actualRows = allFacturas.filter((r: any) => !r.anulada && r.fecha >= toISO(dateRange.start) && r.fecha <= toISO(dateRange.end))
-        const anteriorRows = allFacturas.filter((r: any) => !r.anulada && r.fecha >= toISO(anteriorStart) && r.fecha <= toISO(anteriorEnd))
+        const actualRows = allFacturas.filter((r: any) => !r.anulada && isWithinRange(r.fecha, dateRange.start, dateRange.end))
+        const anteriorRows = allFacturas.filter((r: any) => !r.anulada && isWithinRange(r.fecha, anteriorStart, anteriorEnd))
 
         const actual = actualRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
         const anterior = anteriorRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
