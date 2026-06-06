@@ -443,7 +443,7 @@ export default function VentasPage() {
 
   // Filtered clients
   const clientesFiltrados = useMemo(() => {
-    if (!busquedaCliente) return clientes
+    if (!busquedaCliente) return []
 
     // Show server results when available (from debounced search)
     if (clientesBusqueda.length > 0) return clientesBusqueda
@@ -908,69 +908,116 @@ export default function VentasPage() {
                 <CardDescription>Busca y selecciona un cliente para autocompletar los datos.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <Popover open={clienteOpen} onOpenChange={setClienteOpen}>
-                  <PopoverTrigger asChild>
-                    <Button
-                      variant="outline"
-                      role="combobox"
-                      aria-expanded={clienteOpen}
-                      className="w-full justify-between bg-transparent h-11"
-                    >
-                      {clienteSeleccionado
-                        ? `${clienteSeleccionado.codigo} - ${clienteSeleccionado.nombre}`
-                        : "Buscar cliente por nombre, código o NIT..."
-                      }
-                      <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
-                    <Command shouldFilter={false}>
-                      <CommandInput
-                        placeholder="Buscar cliente..."
-                        value={busquedaCliente}
-                        onValueChange={setBusquedaCliente}
-                      />
-                      <CommandList>
-                        <CommandEmpty>No se encontró el cliente.</CommandEmpty>
-                        <CommandGroup>
-                          <CommandItem
-                            onSelect={handleClearCliente}
-                            className="cursor-pointer hover:bg-accent/50"
-                          >
-                            <X
-                              className={cn(
-                                "mr-2 h-4 w-4",
-                                !clienteSeleccionado ? "opacity-100" : "opacity-0"
-                              )}
-                            />
-                            <div className="flex flex-col py-1">
-                              <span className="font-medium text-sm text-muted-foreground italic">Sin cliente (Mostrador)</span>
-                            </div>
-                          </CommandItem>
-                          {clientesFiltrados.map((cliente) => (
+                {isMobile ? (
+                  <div className="space-y-1">
+                    {clienteSeleccionado ? (
+                      <div className="flex items-center justify-between gap-2 p-2 border rounded-md bg-muted/30">
+                        <span className="text-sm font-medium truncate">{clienteSeleccionado.codigo} - {clienteSeleccionado.nombre}</span>
+                        <button onClick={handleClearCliente} className="text-destructive shrink-0">
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <Input
+                          placeholder="Buscar cliente por nombre, código o NIT..."
+                          value={busquedaCliente}
+                          onChange={(e) => setBusquedaCliente(e.target.value)}
+                          autoFocus
+                          className="h-11"
+                        />
+                        {busquedaCliente && (
+                          <div className="border rounded-lg max-h-56 overflow-y-auto divide-y">
+                            <button
+                              onClick={() => { handleClearCliente(); setBusquedaCliente("") }}
+                              className="w-full text-left px-3 py-2.5 text-sm text-muted-foreground italic hover:bg-accent/50"
+                            >
+                              Sin cliente (Mostrador)
+                            </button>
+                            {clientesFiltrados.length === 0 ? (
+                              <p className="text-sm text-muted-foreground p-3 text-center">No se encontró el cliente.</p>
+                            ) : (
+                              clientesFiltrados.map((cliente) => (
+                                <button
+                                  key={cliente.id}
+                                  className="w-full text-left px-3 py-2.5 hover:bg-accent/50 active:bg-accent/70"
+                                  onClick={() => handleSelectCliente(cliente)}
+                                >
+                                  <span className="text-sm font-medium">{cliente.codigo} - {cliente.nombre}</span>
+                                  <span className="text-xs text-muted-foreground block">{cliente.negocio} | {cliente.poblacion}</span>
+                                </button>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <Popover open={clienteOpen} onOpenChange={setClienteOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={clienteOpen}
+                        className="w-full justify-between bg-transparent h-11"
+                      >
+                        {clienteSeleccionado
+                          ? `${clienteSeleccionado.codigo} - ${clienteSeleccionado.nombre}`
+                          : "Buscar cliente por nombre, código o NIT..."
+                        }
+                        <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-[--radix-popover-trigger-width] max-w-[calc(100vw-2rem)] p-0" align="end">
+                      <Command shouldFilter={false}>
+                        <CommandInput
+                          placeholder="Buscar cliente..."
+                          value={busquedaCliente}
+                          onValueChange={setBusquedaCliente}
+                        />
+                        <CommandList>
+                          <CommandEmpty>No se encontró el cliente.</CommandEmpty>
+                          <CommandGroup>
                             <CommandItem
-                              key={cliente.id}
-                              value={cliente.nombre}
-                              onSelect={() => handleSelectCliente(cliente)}
+                              onSelect={handleClearCliente}
                               className="cursor-pointer hover:bg-accent/50"
                             >
-                              <Check
+                              <X
                                 className={cn(
                                   "mr-2 h-4 w-4",
-                                  clienteSeleccionado?.id === cliente.id ? "opacity-100" : "opacity-0"
+                                  !clienteSeleccionado ? "opacity-100" : "opacity-0"
                                 )}
                               />
                               <div className="flex flex-col py-1">
-                                <span className="font-medium text-sm text-foreground">{cliente.codigo} - {cliente.nombre}</span>
-                                <span className="text-xs text-muted-foreground mt-0.5">{cliente.negocio} | {cliente.poblacion}</span>
+                                <span className="font-medium text-sm text-muted-foreground italic">Sin cliente (Mostrador)</span>
                               </div>
                             </CommandItem>
-                          ))}
-                        </CommandGroup>
-                      </CommandList>
-                    </Command>
-                  </PopoverContent>
-                </Popover>
+                            {clientesFiltrados.map((cliente) => (
+                              <CommandItem
+                                key={cliente.id}
+                                value={cliente.nombre}
+                                onSelect={() => handleSelectCliente(cliente)}
+                                className="cursor-pointer hover:bg-accent/50"
+                              >
+                                <Check
+                                  className={cn(
+                                    "mr-2 h-4 w-4",
+                                    clienteSeleccionado?.id === cliente.id ? "opacity-100" : "opacity-0"
+                                  )}
+                                />
+                                <div className="flex flex-col py-1">
+                                  <span className="font-medium text-sm text-foreground">{cliente.codigo} - {cliente.nombre}</span>
+                                  <span className="text-xs text-muted-foreground mt-0.5">{cliente.negocio} | {cliente.poblacion}</span>
+                                </div>
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                )}
 
                 {clienteSeleccionado && (
                   <div className="space-y-3">
@@ -1287,7 +1334,6 @@ export default function VentasPage() {
                         const precioBase = item.cantidad * item.precioUnitario
                         const descuentoNeto = item.descuentoBruto + (precioBase * item.descuentoPorcentaje / 100)
                         const precioOpciones = getPrecioOpciones(item.producto)
-                        const tieneDescuento = item.descuentoPorcentaje > 0 || item.descuentoBruto > 0
 
                         return (
                           <div key={item.producto.id} className="border rounded-lg p-2.5 space-y-1.5 bg-card shadow-sm">
@@ -1368,50 +1414,41 @@ export default function VentasPage() {
                               </div>
                             )}
 
-                            {/* Discounts (collapsed if all zero) */}
-                            {tieneDescuento ? (
-                              <div className="bg-muted/30 rounded-md p-2 space-y-1.5">
-                                <div className="grid grid-cols-2 gap-2">
-                                  <div className="flex items-center gap-1">
-                                    <FloatInput
-                                      value={item.descuentoPorcentaje}
-                                      onChange={(v) => handleUpdateItem(index, 'descuentoPorcentaje', v)}
-                                      min={0} max={100}
-                                      className="h-7 text-xs flex-1"
-                                    />
-                                    <span className="text-[11px] text-muted-foreground font-semibold shrink-0">%</span>
-                                  </div>
-                                  <div className="flex items-center gap-1">
-                                    <FloatInput
-                                      value={item.descuentoBruto}
-                                      onChange={(v) => handleUpdateItem(index, 'descuentoBruto', v)}
-                                      min={0}
-                                      className="h-7 text-xs flex-1"
-                                    />
-                                    <span className="text-[11px] text-muted-foreground font-semibold shrink-0">$</span>
-                                  </div>
+                            {/* Discounts */}
+                            <div className="bg-muted/30 rounded-md p-2 space-y-1.5">
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="flex items-center gap-1">
+                                  <FloatInput
+                                    value={item.descuentoPorcentaje}
+                                    onChange={(v) => handleUpdateItem(index, 'descuentoPorcentaje', v)}
+                                    min={0} max={100}
+                                    className="h-7 text-xs flex-1"
+                                  />
+                                  <span className="text-[11px] text-muted-foreground font-semibold shrink-0">%</span>
                                 </div>
-                                {descuentoNeto > 0 && (
-                                  <div className="flex justify-between text-[11px] pt-1 border-t border-border/50">
-                                    <span className="text-muted-foreground">Total desc:</span>
-                                    <span className="font-semibold text-orange-600">-{formatCurrency(descuentoNeto)}</span>
-                                  </div>
-                                )}
+                                <div className="flex items-center gap-1">
+                                  <FloatInput
+                                    value={item.descuentoBruto}
+                                    onChange={(v) => handleUpdateItem(index, 'descuentoBruto', v)}
+                                    min={0}
+                                    className="h-7 text-xs flex-1"
+                                  />
+                                  <span className="text-[11px] text-muted-foreground font-semibold shrink-0">$</span>
+                                </div>
                               </div>
-                            ) : (
-                              <div className="flex justify-between items-center pt-0.5">
-                                <span className="text-xs text-muted-foreground">Subtotal</span>
-                                <span className="font-semibold text-sm text-foreground">{formatCurrency(item.subtotal)}</span>
-                              </div>
-                            )}
+                              {descuentoNeto > 0 && (
+                                <div className="flex justify-between text-[11px] pt-1 border-t border-border/50">
+                                  <span className="text-muted-foreground">Total desc:</span>
+                                  <span className="font-semibold text-orange-600">-{formatCurrency(descuentoNeto)}</span>
+                                </div>
+                              )}
+                            </div>
 
-                            {/* Subtotal when discounts are open */}
-                            {tieneDescuento && (
-                              <div className="flex justify-between items-center pt-0.5">
-                                <span className="text-xs text-muted-foreground">Subtotal</span>
-                                <span className="font-semibold text-sm text-foreground">{formatCurrency(item.subtotal)}</span>
-                              </div>
-                            )}
+                            {/* Subtotal */}
+                            <div className="flex justify-between items-center pt-0.5">
+                              <span className="text-xs text-muted-foreground">Subtotal</span>
+                              <span className="font-semibold text-sm text-foreground">{formatCurrency(item.subtotal)}</span>
+                            </div>
                           </div>
                         )
                       })}
