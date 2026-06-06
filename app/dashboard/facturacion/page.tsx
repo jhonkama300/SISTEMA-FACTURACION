@@ -193,7 +193,9 @@ export default function FacturacionPage() {
   const [editProductSearch, setEditProductSearch] = useState("")
   const [editClienteSearch, setEditClienteSearch] = useState("")
   const [editClienteOpen, setEditClienteOpen] = useState(false)
-  const [clientesLista, setClientesLista] = useState<any[]>([])
+  const [editClientesIniciales, setEditClientesIniciales] = useState<any[]>([])
+  const [editClientesBusqueda, setEditClientesBusqueda] = useState<any[]>([])
+  const editClienteSearchRef = useRef<any>(null)
   const [vendedoresLista, setVendedoresLista] = useState<string[]>([])
   const [editDescGlobalPct, setEditDescGlobalPct] = useState(0)
   
@@ -301,24 +303,66 @@ export default function FacturacionPage() {
     setFacturaPreviewUrl("")
   }, [facturaOpen, facturaPreviewUrl])
 
+  // Load productos and usuarios once
   useEffect(() => {
     const insforge = getInsforge()
-    Promise.all([
-      insforge.database.from("productos").select(),
-      insforge.database.from("clientes").select(),
-      insforge.database.from("usuarios").select(),
-    ]).then(([{ data: prods }, { data: clientes }, { data: usuarios }]) => {
-      if (prods) setProductosInventario(prods as any[])
-      if (clientes) setClientesLista(clientes as any[])
-      if (usuarios) {
+    ;(async () => {
+      const [prods, usuarios] = await Promise.all([
+        insforge.database.from("productos").select().limit(10000),
+        insforge.database.from("usuarios").select(),
+      ])
+      if (prods?.data) setProductosInventario(prods.data as any[])
+      if (usuarios?.data) {
         const vendedores: string[] = []
-        ;(usuarios as any[]).forEach((u: any) => {
+        ;(usuarios.data as any[]).forEach((u: any) => {
           if (u.rol === "Vendedor" && u.nombre && !vendedores.includes(u.nombre)) vendedores.push(u.nombre)
         })
         setVendedoresLista(vendedores)
       }
-    })
+    })()
   }, [])
+
+  // Load initial 50 clientes for the edit popover
+  useEffect(() => {
+    const insforge = getInsforge()
+    const isVendedor = user?.rol === "Vendedor"
+    let query = insforge.database.from("clientes").select().order("created_at", { ascending: false }).limit(50)
+    if (isVendedor && user?.id) query = query.eq("vendedor_id", user.id) as any
+    query.then(({ data }) => {
+      if (data) setEditClientesIniciales(data as any[])
+    })
+  }, [user?.id, user?.rol])
+
+  // Debounced server-side search for edit popover
+  useEffect(() => {
+    if (!editClienteSearch.trim()) { setEditClientesBusqueda([]); return }
+    if (editClienteSearchRef.current) clearTimeout(editClienteSearchRef.current)
+    editClienteSearchRef.current = setTimeout(async () => {
+      const insforge = getInsforge()
+      const search = editClienteSearch.trim()
+      const isVendedor = user?.rol === "Vendedor"
+      let query = insforge.database
+        .from("clientes")
+        .select()
+        .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
+        .limit(50)
+      if (isVendedor && user?.id) query = query.eq("vendedor_id", user.id)
+      const { data } = await query
+      const mapped = (data as any[] || []).map(d => ({
+        id: d.id,
+        codigo: d.codigo || "",
+        poblacion: d.poblacion || "",
+        nombre: d.nombre || "",
+        negocio: d.negocio || "",
+        direccion: d.direccion || "",
+        telefono: d.telefono || "",
+        nit: d.nit || "",
+        vendedor: d.vendedor || "",
+        vendedor_id: d.vendedor_id || "",
+      }))
+      setEditClientesBusqueda(mapped)
+    }, 300)
+  }, [editClienteSearch, user?.id, user?.rol])
 
   const facturasActivas = facturas.filter((f) => !f.anulada)
   const facturasAnuladas = facturas.filter((f) => f.anulada)
@@ -1780,11 +1824,8 @@ export default function FacturacionPage() {
     : productosInventario
 
   const editClientesFiltrados = editClienteSearch
-    ? clientesLista.filter((c: any) => {
-        const s = editClienteSearch.toLowerCase()
-        return (c.nombre || "").toLowerCase().includes(s) || (c.negocio || "").toLowerCase().includes(s)
-      })
-    : clientesLista
+    ? editClientesBusqueda
+    : editClientesIniciales
 
   const detailProds = (selectedFactura?.productos as any[]) || []
   const detailTotalBruto = detailProds.reduce(
@@ -2712,34 +2753,46 @@ export default function FacturacionPage() {
                               onValueChange={setEditClienteSearch}
                             />
                             <CommandList className="max-h-60">
-                              <CommandEmpty>Sin resultados.</CommandEmpty>
                               <CommandGroup>
-                                {editClientesFiltrados.slice(0, 60).map((c: any) => (
-                                  <CommandItem
-                                    key={c.id}
-                                    value={c.nombre}
-                                    onSelect={() => {
-                                      setEditFormData({
-                                        ...editFormData,
-                                        nombreCliente: c.nombre,
-                                        razonSocial: c.negocio || c.nombre,
-                                        poblacion: c.poblacion || "",
-                                        direccion: c.direccion || "",
-                                        telefono: c.telefono || "",
-                                      })
-                                      setEditClienteOpen(false)
-                                      setEditClienteSearch("")
-                                    }}
-                                    className="cursor-pointer"
-                                  >
-                                    <div className="flex flex-col py-0.5">
-                                      <span className="font-medium text-sm">{c.nombre}</span>
-                                      <span className="text-xs text-muted-foreground">
-                                        {c.negocio && c.negocio !== c.nombre ? `${c.negocio} · ` : ""}{c.poblacion}
-                                      </span>
-                                    </div>
-                                  </CommandItem>
-                                ))}
+                                {editClientesFiltrados.length === 0 ? (
+                                  <div className="py-6 text-center text-sm text-muted-foreground">
+                                    {editClienteSearch ? "Sin resultados." : "Escribe para buscar clientes..."}
+                                  </div>
+                                ) : (
+                                  editClientesFiltrados.map((c: any) => (
+                                    <CommandItem
+                                      key={c.id}
+                                      value={`${c.nombre} ${c.codigo || ""} ${c.negocio || ""} ${c.nit || ""}`}
+                                      onSelect={() => {
+                                        setEditFormData({
+                                          ...editFormData,
+                                          nombreCliente: c.nombre,
+                                          razonSocial: c.negocio || c.nombre,
+                                          poblacion: c.poblacion || "",
+                                          direccion: c.direccion || "",
+                                          telefono: c.telefono || "",
+                                        })
+                                        setEditClienteOpen(false)
+                                        setEditClienteSearch("")
+                                      }}
+                                      className="cursor-pointer"
+                                    >
+                                      <div className="flex flex-col py-0.5 min-w-0">
+                                        <span className="font-medium text-sm truncate">{c.nombre}</span>
+                                        <span className="text-xs text-muted-foreground truncate">
+                                          {c.codigo ? `${c.codigo} · ` : ""}
+                                          {c.negocio && c.negocio !== c.nombre ? `${c.negocio} · ` : ""}
+                                          {c.poblacion}
+                                        </span>
+                                      </div>
+                                      {c.nit && (
+                                        <span className="ml-auto text-[11px] text-muted-foreground/60 shrink-0">
+                                          NIT: {c.nit}
+                                        </span>
+                                      )}
+                                    </CommandItem>
+                                  ))
+                                )}
                               </CommandGroup>
                             </CommandList>
                           </Command>
