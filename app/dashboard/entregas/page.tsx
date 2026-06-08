@@ -76,8 +76,10 @@ interface Entrega {
     codigo: string
     cantidad: number
     precioUnitario: number
+    cantidadDevuelta?: number
   }[]
   total: number
+  totalDevuelto?: number
   estado: "Pendiente" | "Entregada" | "Cancelada" | "Devuelta"
   fechaCreacion: any
   fechaEntrega?: any
@@ -87,7 +89,7 @@ interface Entrega {
   distribuidorNombre: string
   descripcion?: string
   motivoCancelacion?: string
-  devolucion?: { consecutivo: string; estado: string; total: number }
+  devoluciones?: { consecutivo: string; estado: string; total: number }[]
 }
 
 const ESTADOS = ["todos", "Pendiente", "Entregada", "Cancelada", "Devuelta"] as const
@@ -307,15 +309,24 @@ function EntregaRow({
 
       {/* Total */}
       <div className="w-32 flex-shrink-0 px-4 py-3.5 text-right hidden sm:block">
-        <p className="text-sm font-bold text-foreground">
-          ${entrega.total.toLocaleString()}
-        </p>
+        {entrega.totalDevuelto ? (
+          <div>
+            <p className="text-xs text-muted-foreground line-through">${entrega.total.toLocaleString()}</p>
+            <p className="text-sm font-bold text-foreground">${(entrega.total - entrega.totalDevuelto).toLocaleString()}</p>
+          </div>
+        ) : (
+          <p className="text-sm font-bold text-foreground">
+            ${entrega.total.toLocaleString()}
+          </p>
+        )}
       </div>
 
       {/* Estado */}
       <div className="w-32 flex-shrink-0 px-4 py-3.5 space-y-1">
         <EstadoBadge estado={entrega.estado} />
-        {entrega.devolucion && <DevolucionBadge estado={entrega.devolucion.estado} />}
+        {entrega.devoluciones?.map((dev, i) => (
+          <DevolucionBadge key={i} estado={dev.estado} />
+        ))}
       </div>
 
       {/* Acción */}
@@ -377,11 +388,20 @@ function DistribuidorEntregaCard({
         <div className="flex items-start justify-between">
           <div className="flex flex-col gap-1">
             <EstadoBadge estado={entrega.estado} />
-            {entrega.devolucion && <DevolucionBadge estado={entrega.devolucion.estado} />}
+            {entrega.devoluciones?.map((dev, i) => (
+              <DevolucionBadge key={i} estado={dev.estado} />
+            ))}
             <p className="text-[11px] font-mono font-semibold text-muted-foreground">{entrega.consecutivo}</p>
           </div>
           <div className="text-right">
-            <p className="text-lg font-bold text-foreground">${entrega.total.toLocaleString()}</p>
+            {entrega.totalDevuelto ? (
+              <div>
+                <p className="text-xs text-muted-foreground line-through">${entrega.total.toLocaleString()}</p>
+                <p className="text-lg font-bold text-foreground">${(entrega.total - entrega.totalDevuelto).toLocaleString()}</p>
+              </div>
+            ) : (
+              <p className="text-lg font-bold text-foreground">${entrega.total.toLocaleString()}</p>
+            )}
             <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{fecha}</p>
           </div>
         </div>
@@ -427,11 +447,19 @@ function DistribuidorEntregaCard({
           </p>
           <div className="space-y-0.5">
             {entrega.productos.slice(0, 3).map((p, i) => (
-              <p key={i} className="text-xs text-foreground truncate">
-                <span className="font-semibold">{p.cantidad}x</span>{" "}
-                <span>{p.nombre}</span>
-                {p.codigo && <span className="text-muted-foreground text-[10px] ml-1">({p.codigo})</span>}
-              </p>
+              <div key={i} className="flex items-center gap-1.5">
+                <span className="text-xs text-foreground truncate">
+                  <span className="font-semibold">{p.cantidad - (p.cantidadDevuelta || 0)}x</span>{" "}
+                  <span>{p.nombre}</span>
+                  {p.codigo && <span className="text-muted-foreground text-[10px] ml-1">({p.codigo})</span>}
+                </span>
+                {p.cantidadDevuelta ? (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-700 shrink-0">
+                    <RotateCcw className="h-2.5 w-2.5" />
+                    Dev. {p.cantidadDevuelta}
+                  </span>
+                ) : null}
+              </div>
             ))}
             {entrega.productos.length > 3 && (
               <p className="text-xs text-muted-foreground italic">
@@ -538,7 +566,7 @@ function DistribuidorEntregaCard({
                 <Eye className="h-4 w-4 mr-2" />
                 Ver Detalles
               </Button>
-              {entrega.estado === "Entregada" && !entrega.devolucion && (
+              {entrega.estado === "Entregada" && (
                 <Button
                   variant="outline"
                   className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
@@ -590,7 +618,7 @@ export default function EntregasPage() {
   // Devolucion state
   const [showDevolucionDialog, setShowDevolucionDialog] = useState(false)
   const [entregaParaDevolucion, setEntregaParaDevolucion] = useState<Entrega | null>(null)
-  const [devolucionItems, setDevolucionItems] = useState<{ nombre: string; codigo: string; cantidadOriginal: number; cantidadDevuelta: number; precioUnitario: number; motivo: string }[]>([])
+  const [devolucionItems, setDevolucionItems] = useState<{ nombre: string; codigo: string; cantidadOriginal: number; cantidadDevuelta: number; precioUnitario: number; motivo: string; maxDevolver: number }[]>([])
   const [devolucionMotivoGeneral, setDevolucionMotivoGeneral] = useState("")
   const [creandoDevolucion, setCreandoDevolucion] = useState(false)
 
@@ -611,40 +639,54 @@ export default function EntregasPage() {
     if (!user?.id) return []
     const insforge = getInsforge()
     const { data: entregasData } = await insforge.database.from("entregas").select()
-    let entregasList: Entrega[] = (entregasData || []).map((d: Record<string, unknown>) => ({
-      id: d.id as string,
-      consecutivo: (d.consecutivo as string) || "",
-      ventaId: (d.venta_id as string) || "",
-      clienteId: (d.cliente_id as string) || "",
-      clienteNombre: (d.cliente_nombre as string) || "",
-      clientePoblacion: (d.cliente_poblacion as string) || "",
-      clienteDireccion: (d.cliente_direccion as string) || "",
-      clienteTelefono: (d.cliente_telefono as string) || "",
-      clienteNegocio: (d.cliente_negocio as string) || "",
-      productos: (d.productos as Entrega["productos"]) || [],
-      total: Number(d.total || 0),
-      estado: (d.estado as Entrega["estado"]) || "Pendiente",
-      fechaCreacion: d.fecha_creacion || null,
-      fechaEntrega: d.fecha_entrega || null,
-      horaEntrega: (d.hora_entrega as string) || undefined,
-      fechaCancelacion: d.fecha_cancelacion || null,
-      distribuidorId: (d.distribuidor_id as string) || "",
-      distribuidorNombre: (d.distribuidor_nombre as string) || "",
-      descripcion: (d.descripcion as string) || undefined,
-      motivoCancelacion: (d.motivo_cancelacion as string) || undefined,
-    }))
+    let entregasList: Entrega[] = (entregasData || []).map((d: Record<string, unknown>) => {
+      const rawProductos = (d.productos as any[]) || []
+      const productos = rawProductos.map((p: any) => ({
+        nombre: p.nombre || "",
+        codigo: p.codigo || "",
+        cantidad: Number(p.cantidad || 0),
+        precioUnitario: Number(p.precioUnitario || 0),
+        cantidadDevuelta: Number(p.cantidad_devuelta || p.cantidadDevuelta || 0),
+      }))
+      return {
+        id: d.id as string,
+        consecutivo: (d.consecutivo as string) || "",
+        ventaId: (d.venta_id as string) || "",
+        clienteId: (d.cliente_id as string) || "",
+        clienteNombre: (d.cliente_nombre as string) || "",
+        clientePoblacion: (d.cliente_poblacion as string) || "",
+        clienteDireccion: (d.cliente_direccion as string) || "",
+        clienteTelefono: (d.cliente_telefono as string) || "",
+        clienteNegocio: (d.cliente_negocio as string) || "",
+        productos,
+        total: Number(d.total || 0),
+        totalDevuelto: Number(d.total_devuelto || 0),
+        estado: (d.estado as Entrega["estado"]) || "Pendiente",
+        fechaCreacion: d.fecha_creacion || null,
+        fechaEntrega: d.fecha_entrega || null,
+        horaEntrega: (d.hora_entrega as string) || undefined,
+        fechaCancelacion: d.fecha_cancelacion || null,
+        distribuidorId: (d.distribuidor_id as string) || "",
+        distribuidorNombre: (d.distribuidor_nombre as string) || "",
+        descripcion: (d.descripcion as string) || undefined,
+        motivoCancelacion: (d.motivo_cancelacion as string) || undefined,
+      }
+    })
 
     const { data: devolucionesData } = await insforge.database
       .from("devoluciones")
       .select("consecutivo,estado,total,entrega_id,no_factura")
     const devoluciones = (devolucionesData || []) as any[]
-    const devById = new Map(devoluciones.filter((d) => d.entrega_id).map((d) => [d.entrega_id, d]))
-    const devByConsecutivo = new Map(devoluciones.filter((d) => !d.entrega_id && d.no_factura).map((d) => [d.no_factura, d]))
+    const devByEntrega = new Map<string, { consecutivo: string; estado: string; total: number }[]>()
+    for (const d of devoluciones) {
+      const eid = d.entrega_id as string
+      if (!eid) continue
+      if (!devByEntrega.has(eid)) devByEntrega.set(eid, [])
+      devByEntrega.get(eid)!.push({ consecutivo: d.consecutivo, estado: d.estado, total: Number(d.total || 0) })
+    }
     entregasList = entregasList.map((e) => {
-      const dev = devById.get(e.id) || devByConsecutivo.get(e.consecutivo)
-      return dev
-        ? { ...e, devolucion: { consecutivo: dev.consecutivo, estado: dev.estado, total: Number(dev.total || 0) } }
-        : e
+      const devs = devByEntrega.get(e.id)
+      return devs ? { ...e, devoluciones: devs } : e
     })
 
     if (user?.rol === "Distribuidor") {
@@ -731,6 +773,7 @@ export default function EntregasPage() {
         cantidadDevuelta: 0,
         precioUnitario: p.precioUnitario,
         motivo: "",
+        maxDevolver: p.cantidad - (p.cantidadDevuelta || 0),
       }))
     )
     setDevolucionMotivoGeneral("")
@@ -817,6 +860,32 @@ export default function EntregasPage() {
       }
       await insforge.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
 
+      // Actualizar la entrega: total_devuelto y cantidad_devuelta por producto
+      const updatedProductos = entregaParaDevolucion.productos.map((p) => {
+        const devuelto = productosDevolucion.find((d) => d.codigo === p.codigo && d.nombre === p.nombre)
+        return devuelto
+          ? { ...p, cantidad_devuelta: (p.cantidadDevuelta || 0) + devuelto.cantidadDevuelta }
+          : p
+      })
+      const nuevoTotalDevuelto = (entregaParaDevolucion.totalDevuelto || 0) + totalDevolucion
+      await insforge.database.from("entregas").update({
+        total_devuelto: nuevoTotalDevuelto,
+        productos: updatedProductos,
+        updated_at: nowISO(),
+      }).eq("id", entregaParaDevolucion.id)
+
+      // Actualizar estado local
+      setEntregas((prev) => prev.map((e) =>
+        e.id === entregaParaDevolucion.id
+          ? {
+              ...e,
+              totalDevuelto: nuevoTotalDevuelto,
+              productos: updatedProductos,
+              devoluciones: [...(e.devoluciones || []), { consecutivo, estado: "Aprobada", total: totalDevolucion }],
+            }
+          : e
+      ))
+
       await notif.devolucionCreada(consecutivo, entregaParaDevolucion.clienteNombre)
       try {
         await insforge.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
@@ -824,7 +893,7 @@ export default function EntregasPage() {
         // best-effort
       }
 
-      toast({ title: "Devolución creada", description: `${consecutivo} creada y stock restaurado al inventario.` })
+      toast({ title: "Devolución creada", description: `${consecutivo} creada, stock restaurado y entrega actualizada.` })
       setShowDevolucionDialog(false)
       setEntregaParaDevolucion(null)
       setDevolucionItems([])
@@ -1169,12 +1238,12 @@ export default function EntregasPage() {
 
         {/* Modal Detalles */}
         <Dialog open={showDetailModal} onOpenChange={setShowDetailModal}>
-          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto bg-background border-border">
+          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto bg-background border-border mx-2 sm:mx-auto">
             <DialogHeader className="pb-4 border-b border-border">
-              <div className="flex items-center justify-between">
-                <DialogTitle className="text-lg font-bold text-foreground">Detalle de Entrega</DialogTitle>
-                <code className="text-xs font-mono px-2 py-1 rounded bg-muted text-muted-foreground border border-border">
-                  {selectedEntrega?.id.slice(0, 12)}...
+              <div className="flex items-center justify-between gap-2">
+                <DialogTitle className="text-base sm:text-lg font-bold text-foreground">Detalle de Entrega</DialogTitle>
+                <code className="text-[10px] sm:text-xs font-mono px-1.5 sm:px-2 py-1 rounded bg-muted text-muted-foreground border border-border shrink-0">
+                  {selectedEntrega?.id.slice(0, 8)}...
                 </code>
               </div>
               <DialogDescription className="sr-only">
@@ -1183,18 +1252,30 @@ export default function EntregasPage() {
             </DialogHeader>
 
             {selectedEntrega && (
-              <div className="space-y-5 pt-2">
+              <div className="space-y-4 sm:space-y-5 pt-2">
                 {/* Estado / Total / Distribuidor */}
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
                   <div className="rounded-lg border border-border bg-muted/30 p-3">
                     <p className="text-xs text-muted-foreground font-medium mb-2">Estado</p>
                     <EstadoBadge estado={selectedEntrega.estado} />
                   </div>
                   <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 p-3">
                     <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium mb-1">Total</p>
-                    <p className="text-xl font-bold text-emerald-700 dark:text-emerald-300">
-                      ${selectedEntrega.total.toLocaleString()}
-                    </p>
+                    {selectedEntrega.totalDevuelto ? (
+                      <div>
+                        <p className="text-xs text-muted-foreground line-through">${selectedEntrega.total.toLocaleString()}</p>
+                        <p className="text-lg sm:text-xl font-bold text-emerald-700 dark:text-emerald-300">
+                          ${(selectedEntrega.total - selectedEntrega.totalDevuelto).toLocaleString()}
+                        </p>
+                        <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                          Devuelto: ${selectedEntrega.totalDevuelto.toLocaleString()}
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-lg sm:text-xl font-bold text-emerald-700 dark:text-emerald-300">
+                        ${selectedEntrega.total.toLocaleString()}
+                      </p>
+                    )}
                   </div>
                   <div className="rounded-lg border border-border bg-muted/30 p-3">
                     <p className="text-xs text-muted-foreground font-medium mb-1">Distribuidor</p>
@@ -1211,36 +1292,38 @@ export default function EntregasPage() {
                 </div>
 
                 {/* Datos del cliente */}
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div className="space-y-2">
                     <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                       <User className="h-4 w-4 text-muted-foreground" />
                       Cliente
                     </h3>
-                    {[
-                      { label: "Nombre", value: selectedEntrega.clienteNombre },
-                      { label: "Negocio", value: selectedEntrega.clienteNegocio },
-                      { label: "Teléfono", value: selectedEntrega.clienteTelefono },
-                      { label: "Población", value: selectedEntrega.clientePoblacion },
-                    ].map((item) => (
-                      <div key={item.label} className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
-                        <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">{item.label}</p>
-                        <p className="text-sm font-medium text-foreground mt-0.5">{item.value || "-"}</p>
-                      </div>
-                    ))}
+                    <div className="grid grid-cols-2 sm:grid-cols-1 gap-2">
+                      {[
+                        { label: "Nombre", value: selectedEntrega.clienteNombre },
+                        { label: "Negocio", value: selectedEntrega.clienteNegocio },
+                        { label: "Teléfono", value: selectedEntrega.clienteTelefono },
+                        { label: "Población", value: selectedEntrega.clientePoblacion },
+                      ].map((item) => (
+                        <div key={item.label} className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+                          <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">{item.label}</p>
+                          <p className="text-sm font-medium text-foreground mt-0.5 truncate">{item.value || "-"}</p>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                   <div className="space-y-2">
                     <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                       <MapPin className="h-4 w-4 text-muted-foreground" />
                       Dirección
                     </h3>
-                    <div className="rounded-lg border border-border bg-muted/20 px-3 py-2.5 h-[calc(100%-2rem)]">
+                    <div className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
                       <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">Dirección completa</p>
-                      <p className="text-sm font-medium text-foreground mt-0.5 leading-relaxed">{selectedEntrega.clienteDireccion}</p>
+                      <p className="text-sm font-medium text-foreground mt-0.5 leading-relaxed break-words">{selectedEntrega.clienteDireccion}</p>
                       {selectedEntrega.descripcion && (
                         <div className="mt-3 pt-3 border-t border-border">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">Observaciones</p>
-                          <p className="text-sm text-muted-foreground mt-0.5">{selectedEntrega.descripcion}</p>
+                          <p className="text-sm text-muted-foreground mt-0.5 break-words">{selectedEntrega.descripcion}</p>
                         </div>
                       )}
                     </div>
@@ -1254,32 +1337,44 @@ export default function EntregasPage() {
                     Productos
                     <span className="text-xs font-normal text-muted-foreground">({selectedEntrega.productos.length})</span>
                   </h3>
-                  <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                    {selectedEntrega.productos.map((producto, idx) => (
-                      <div key={idx} className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5 hover:border-border/80 transition-colors">
-                        <div className="min-w-0 flex-1 mr-4">
-                          <p className="text-sm font-semibold text-foreground truncate">{producto.nombre}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            {producto.codigo ? `${producto.codigo} · ` : ""}{producto.cantidad} un.
-                          </p>
+                  <div className="space-y-2 max-h-48 sm:max-h-52 overflow-y-auto pr-1">
+                    {selectedEntrega.productos.map((producto, idx) => {
+                      const cantidadRestante = producto.cantidad - (producto.cantidadDevuelta || 0)
+                      return (
+                        <div key={idx} className="flex items-start sm:items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5 gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-sm font-semibold text-foreground truncate">{producto.nombre}</p>
+                              {producto.cantidadDevuelta ? (
+                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-700 shrink-0">
+                                  <RotateCcw className="h-2.5 w-2.5" />
+                                  Dev. {producto.cantidadDevuelta}
+                                </span>
+                              ) : null}
+                            </div>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              {producto.codigo ? `${producto.codigo} · ` : ""}
+                              {cantidadRestante} de {producto.cantidad} un.
+                            </p>
+                          </div>
+                          <div className="text-right flex-shrink-0">
+                            <p className="text-sm font-bold text-foreground">${(producto.precioUnitario * cantidadRestante).toLocaleString()}</p>
+                            <p className="text-[11px] text-muted-foreground">${producto.precioUnitario.toLocaleString()} c/u</p>
+                          </div>
                         </div>
-                        <div className="text-right flex-shrink-0">
-                          <p className="text-sm font-bold text-foreground">${(producto.precioUnitario * producto.cantidad).toLocaleString()}</p>
-                          <p className="text-xs text-muted-foreground">${producto.precioUnitario.toLocaleString()} c/u</p>
-                        </div>
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
 
                 {/* Info entrega / cancelación */}
                 {selectedEntrega.estado === "Entregada" && (
-                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/20 p-4">
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/20 p-3 sm:p-4">
                     <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-2 mb-3">
                       <CheckCircle2 className="h-4 w-4" />
                       Entrega Completada
                     </h3>
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <p className="text-xs text-emerald-600 dark:text-emerald-500 font-medium">Fecha</p>
                         <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300 mt-0.5">
@@ -1312,12 +1407,12 @@ export default function EntregasPage() {
                 )}
 
                 {selectedEntrega.estado === "Cancelada" && selectedEntrega.motivoCancelacion && (
-                  <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/20 p-4">
+                  <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/20 p-3 sm:p-4">
                     <h3 className="text-sm font-semibold text-red-700 dark:text-red-400 flex items-center gap-2 mb-2">
                       <X className="h-4 w-4" />
                       Motivo de Cancelación
                     </h3>
-                    <p className="text-sm text-red-800 dark:text-red-300">{selectedEntrega.motivoCancelacion}</p>
+                    <p className="text-sm text-red-800 dark:text-red-300 break-words">{selectedEntrega.motivoCancelacion}</p>
                   </div>
                 )}
 
@@ -1378,6 +1473,19 @@ export default function EntregasPage() {
                         Cancelar Entrega
                       </Button>
                     </>
+                  )}
+                  {selectedEntrega.estado === "Entregada" && user?.rol === "Distribuidor" && (
+                    <Button
+                      variant="outline"
+                      className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
+                      onClick={() => {
+                        setShowDetailModal(false)
+                        handleAbrirDevolucion(selectedEntrega)
+                      }}
+                    >
+                      <ArrowRight className="h-4 w-4 mr-2 rotate-180" />
+                      Crear devolución
+                    </Button>
                   )}
                   <Button
                     variant="outline"
@@ -1594,7 +1702,7 @@ export default function EntregasPage() {
               <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
                 <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-500 uppercase">
                   <div className="col-span-5">Producto</div>
-                  <div className="col-span-2 text-center">Cant. orig.</div>
+                  <div className="col-span-2 text-center">Disponible</div>
                   <div className="col-span-2 text-center">A devolver</div>
                   <div className="col-span-3">Motivo específico</div>
                 </div>
@@ -1611,10 +1719,10 @@ export default function EntregasPage() {
                       <Input
                         type="number"
                         min={0}
-                        max={item.cantidadOriginal}
+                        max={item.maxDevolver}
                         value={item.cantidadDevuelta}
                         onChange={(e) => {
-                          const val = Math.min(item.cantidadOriginal, Math.max(0, parseInt(e.target.value) || 0))
+                          const val = Math.min(item.maxDevolver, Math.max(0, parseInt(e.target.value) || 0))
                           setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, cantidadDevuelta: val } : p))
                         }}
                         className="h-8 text-center text-sm w-full"

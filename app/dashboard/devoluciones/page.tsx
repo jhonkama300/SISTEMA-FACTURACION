@@ -312,7 +312,7 @@ export default function DevolucionesPage() {
                   <TableHeader>
                     <TableRow className="border-b border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800">
                       <TableHead className="font-bold text-slate-900 dark:text-white">Consecutivo</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white">Factura</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white">Factura / Entrega</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white">Cliente</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white hidden md:table-cell">Fecha y Hora</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white hidden lg:table-cell">Solicitado por</TableHead>
@@ -339,6 +339,11 @@ export default function DevolucionesPage() {
 
                           <TableCell className="font-semibold text-slate-900 dark:text-white">
                             {dev.noFactura}
+                            {dev.entregaId && (
+                              <span className="ml-1 text-[10px] text-amber-600 dark:text-amber-400 font-mono">
+                                (ENT-{dev.entregaId.slice(0, 8)})
+                              </span>
+                            )}
                           </TableCell>
 
                           <TableCell className="text-slate-700 dark:text-slate-300">
@@ -441,6 +446,11 @@ export default function DevolucionesPage() {
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                     <p className="text-xs text-slate-500 font-semibold">Factura Original</p>
                     <p className="font-mono font-bold text-blue-600">{selectedDevolucion.noFactura}</p>
+                    {selectedDevolucion.entregaId && (
+                      <p className="text-[10px] text-amber-600 dark:text-amber-400 font-mono mt-1">
+                        Entrega ID: {selectedDevolucion.entregaId.slice(0, 12)}...
+                      </p>
+                    )}
                   </div>
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                     <p className="text-xs text-slate-500 font-semibold">Total Devolucion</p>
