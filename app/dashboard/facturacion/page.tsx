@@ -1339,7 +1339,6 @@ export default function FacturacionPage() {
       const pageHeight = pdf.internal.pageSize.getHeight()
       const margin = 14
       const contentWidth = pageWidth - margin * 2
-      const usableHeight = pageHeight - 52 // espacio para footer + términos + nota IVA
 
       // Paleta de colores
       const PRIMARY: [number, number, number] = hexToRgb(facturaDesign.primaryColor, [30, 64, 125])
@@ -1389,59 +1388,56 @@ export default function FacturacionPage() {
         ? `* Incluye IVA del 19% por valor de ${formatCurrency(factura.iva || 0)}`
         : "* Factura sin IVA aplicable"
 
+      const footerTermsLines = customTerms.length > 0 ? customTerms : [
+        "• Esta factura es válida como comprobante de pago.",
+        "• Los productos vendidos no tienen devolución después de 30 días.",
+        "• Para garantías, conservar esta factura original.",
+        "• Precios expresados en Pesos Colombianos (COP).",
+      ]
+
+      // Páginas intermedias: solo separador + paginado (5+5=10mm) + 10mm padding
+      // Última página: separador + paginado + gracias + IVA + términos
+      const INTERMEDIATE_SAFE = 25
+      const LAST_PAGE_MIDDLE_H = 10
+      const LAST_PAGE_THANKS_H = 5
+      const LAST_PAGE_TERMS_H = 4 + 4 + footerTermsLines.length * 3.2
+      const LAST_PAGE_FOOTER_H = LAST_PAGE_MIDDLE_H + LAST_PAGE_THANKS_H + LAST_PAGE_TERMS_H
+      const LAST_PAGE_SAFE = LAST_PAGE_FOOTER_H + 15
+      const lastPageFooterY0 = pageHeight - 10 - LAST_PAGE_FOOTER_H
+
       const drawFooter = () => {
         const totalPages = pdf.getNumberOfPages()
-        const termsLines = customTerms.length > 0 ? customTerms : [
-          "• Esta factura es válida como comprobante de pago.",
-          "• Los productos vendidos no tienen devolución después de 30 días.",
-          "• Para garantías, conservar esta factura original.",
-          "• Precios expresados en Pesos Colombianos (COP).",
-        ]
-
-        // Páginas intermedias: solo separador + paginado.
-        // Última página: separador + paginado + gracias + IVA + términos.
-        const middleH = 5 + 5                                  // separador + paginado
-        const thanksH = 5                                      // línea de "gracias"
-        const termsH = 4 + 4 + termsLines.length * 3.2         // IVA + título + bullets
-        const lastPageFooterH = middleH + thanksH + termsH
-        const lastPageY0 = pageHeight - 10 - lastPageFooterH
 
         for (let i = 1; i <= totalPages; i++) {
           pdf.setPage(i)
           const isLast = i === totalPages
-          const fyBase = isLast ? lastPageY0 : pageHeight - 10 - middleH
+          const fyBase = isLast ? lastPageFooterY0 : pageHeight - 10 - LAST_PAGE_MIDDLE_H
 
-          // Separador
           pdf.setDrawColor(...LIGHT)
           pdf.setLineWidth(0.3)
           pdf.line(margin, fyBase, pageWidth - margin, fyBase)
           let fy = fyBase + 5
 
-          // Paginado (todas las hojas)
           pdf.setFont("helvetica", "normal")
           pdf.setFontSize(6)
           pdf.setTextColor(...GRAY)
           pdf.text(`Página ${i} de ${totalPages}`, pageWidth - margin, fy, { align: "right" })
 
-          // Bloque final solo en la última hoja
           if (isLast) {
             fy += 5
 
-            // Gracias
             pdf.setFont("helvetica", "bold")
             pdf.setFontSize(7.5)
             pdf.setTextColor(...PRIMARY)
             pdf.text(facturaDesign.footerMessage || defaultFacturaConfig.footerMessage, pageWidth / 2, fy, { align: "center" })
             fy += 5
 
-            // Nota IVA
             pdf.setFont("helvetica", "italic")
             pdf.setFontSize(6)
             pdf.setTextColor(...GRAY)
             pdf.text(ivaNotaText, margin, fy)
             fy += 4
 
-            // Términos y condiciones
             pdf.setFont("helvetica", "bold")
             pdf.setFontSize(6.5)
             pdf.setTextColor(...PRIMARY)
@@ -1450,7 +1446,7 @@ export default function FacturacionPage() {
             pdf.setFont("helvetica", "normal")
             pdf.setFontSize(5.8)
             pdf.setTextColor(...GRAY)
-            termsLines.forEach((term) => {
+            footerTermsLines.forEach((term) => {
               pdf.text(term, margin, fy)
               fy += 3.2
             })
@@ -1710,7 +1706,6 @@ export default function FacturacionPage() {
       }
 
       const rowH = 8
-      const maxRowsPerPage = 28
 
       // Pre-calcular bruto total para distribuir descuento global proporcionalmente
       const totalBrutoProductos = productos.reduce((s: number, p: any) => {
@@ -1718,21 +1713,27 @@ export default function FacturacionPage() {
       }, 0)
       const descuentoGlobalTotal = factura.descuentoGlobal || 0
 
+      const checkPageBreak = (needed: number) => {
+        if (y + needed > pageHeight - INTERMEDIATE_SAFE) {
+          pdf.addPage()
+          y = margin + 8
+          y = drawTableHeader(y)
+          return true
+        }
+        return false
+      }
+
       // Cabecera página 1
       y = drawTableHeader(y)
 
       // Filas de productos
       for (let idx = 0; idx < productos.length; idx++) {
-        // Reservar menos footer en páginas intermedias: como el mensaje de
-        // gracias y los términos solo van en la última hoja, las anteriores
-        // solo necesitan espacio para el paginado.
-        const isLastProductPage = idx === productos.length - 1
-        const pageLimit = pageHeight - (isLastProductPage ? 52 : 14)
+        const isLastProductRow = idx === productos.length - 1
 
-        // Nueva página si se llena por filas o por altura disponible
-        // (la página 1 pierde ~90mm por la cabecera de empresa, así que
-        // el chequeo por filas solas no basta para evitar pisar el footer)
-        if (idx > 0 && (idx % maxRowsPerPage === 0 || y + rowH > pageLimit)) {
+        // En la última fila, usar safe zone de última página (permite que los totales quepan).
+        // En páginas intermedias, usar safe zone normal.
+        const safeZone = isLastProductRow ? LAST_PAGE_SAFE : INTERMEDIATE_SAFE
+        if (idx > 0 && y + rowH > pageHeight - safeZone) {
           pdf.addPage()
           y = margin + 8
           y = drawTableHeader(y)
@@ -1821,11 +1822,10 @@ export default function FacturacionPage() {
       y += 5
 
       // Si no hay espacio suficiente para totales, nueva página
-      if (y > usableHeight - 50) {
+      const totalsBlockH = 60
+      if (y + totalsBlockH > pageHeight - INTERMEDIATE_SAFE) {
         pdf.addPage()
         y = margin + 8
-        y = drawTableHeader(y)
-        y += 3
       }
 
       // ═══════════════════════════════════════════════════════

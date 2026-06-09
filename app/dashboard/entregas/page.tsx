@@ -90,6 +90,7 @@ interface Entrega {
   descripcion?: string
   motivoCancelacion?: string
   devoluciones?: { consecutivo: string; estado: string; total: number }[]
+  noFactura?: string
 }
 
 const ESTADOS = ["todos", "Pendiente", "Entregada", "Cancelada", "Devuelta"] as const
@@ -245,7 +246,7 @@ function EntregaRow({
       {/* ID / Consecutivo */}
       <div className="w-36 flex-shrink-0 px-4 py-3.5">
         <p className="text-xs font-semibold font-mono text-foreground">{entrega.consecutivo || entrega.id.slice(0, 10)}</p>
-        <p className="text-[10px] text-muted-foreground truncate mt-0.5" title={entrega.id}>{entrega.id.slice(0, 8)}</p>
+        <p className="text-[10px] text-muted-foreground truncate mt-0.5">{entrega.noFactura || entrega.id.slice(0, 8)}</p>
       </div>
 
       {/* Cliente */}
@@ -670,6 +671,7 @@ export default function EntregasPage() {
         distribuidorNombre: (d.distribuidor_nombre as string) || "",
         descripcion: (d.descripcion as string) || undefined,
         motivoCancelacion: (d.motivo_cancelacion as string) || undefined,
+        noFactura: (d.no_factura as string) || "",
       }
     })
 
@@ -719,6 +721,7 @@ export default function EntregasPage() {
       if (fid) addDevToBucket(`FID:${fid}`, d)
     }
     entregasList = entregasList.map((e) => {
+      const fac = facturaByVenta.get(e.ventaId)
       // Try multiple keys to find linked devoluciones
       const keysToTry = [
         e.id,
@@ -726,7 +729,6 @@ export default function EntregasPage() {
         e.consecutivo,
       ]
       // Try by linked factura
-      const fac = facturaByVenta.get(e.ventaId)
       if (fac) {
         keysToTry.push(`FID:${fac.id}`)
         keysToTry.push(`FACTURA:${fac.noFactura}`)
@@ -890,7 +892,7 @@ export default function EntregasPage() {
       const devPayload: Record<string, unknown> = {
         consecutivo,
         factura_id: factura?.id || "",
-        no_factura: entregaParaDevolucion.consecutivo,
+        no_factura: factura?.no_factura || entregaParaDevolucion.consecutivo,
         entrega_id: entregaParaDevolucion.id,
         cliente_id: entregaParaDevolucion.clienteId || "",
         cliente_nombre: entregaParaDevolucion.clienteNombre,
@@ -1337,7 +1339,7 @@ export default function EntregasPage() {
               <div className="flex items-center justify-between gap-2">
                 <DialogTitle className="text-base sm:text-lg font-bold text-foreground">Detalle de Entrega</DialogTitle>
                 <code className="text-[10px] sm:text-xs font-mono px-1.5 sm:px-2 py-1 rounded bg-muted text-muted-foreground border border-border shrink-0">
-                  {selectedEntrega?.id.slice(0, 8)}...
+                  {selectedEntrega?.noFactura || selectedEntrega?.consecutivo}
                 </code>
               </div>
               <DialogDescription className="sr-only">
@@ -1608,7 +1610,7 @@ export default function EntregasPage() {
             </DialogHeader>
             <div className="space-y-4 pt-2">
               <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1">
-                <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">Entrega:</span> {selectedEntrega?.id.slice(0, 12)}...</p>
+                  <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">Entrega:</span> {selectedEntrega?.noFactura || selectedEntrega?.consecutivo}</p>
                 <p className="text-xs text-muted-foreground"><span className="font-semibold text-foreground">Cliente:</span> {selectedEntrega?.clienteNombre}</p>
               </div>
               <div>

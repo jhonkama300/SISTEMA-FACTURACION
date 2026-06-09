@@ -65,6 +65,7 @@ interface Devolucion {
   facturaId: string
   noFactura: string
   entregaId?: string
+  entregaConsecutivo?: string
   clienteId: string
   clienteNombre: string
   vendedor: string
@@ -129,12 +130,31 @@ export default function DevolucionesPage() {
     const insforge = getInsforge()
     const { data } = await insforge.database.from("devoluciones").select()
 
+    // Fetch facturas to resolve factura_id -> no_factura for old records
+    const { data: facturasData } = await insforge.database
+      .from("facturas")
+      .select("id,no_factura")
+    const facturaMap = new Map<string, string>()
+    for (const f of (facturasData || []) as any[]) {
+      facturaMap.set(f.id as string, f.no_factura as string)
+    }
+
+    // Fetch entregas to show entrega consecutivo alongside factura ref
+    const { data: entregasData } = await insforge.database
+      .from("entregas")
+      .select("id,consecutivo")
+    const entregaMap = new Map<string, string>()
+    for (const e of (entregasData || []) as any[]) {
+      entregaMap.set(e.id as string, e.consecutivo as string)
+    }
+
     const mapped = (data || []).map((row: any) => ({
       id: row.id,
       consecutivo: row.consecutivo || "",
       facturaId: row.factura_id || "",
-      noFactura: row.no_factura || "",
+      noFactura: facturaMap.get(row.factura_id as string) || row.no_factura || "",
       entregaId: row.entrega_id || undefined,
+      entregaConsecutivo: row.entrega_id ? (entregaMap.get(row.entrega_id as string) || undefined) : undefined,
       clienteId: row.cliente_id || "",
       clienteNombre: row.cliente_nombre || "",
       vendedor: row.vendedor || "",
@@ -338,10 +358,10 @@ export default function DevolucionesPage() {
                           </TableCell>
 
                           <TableCell className="font-semibold text-slate-900 dark:text-white">
-                            {dev.noFactura}
-                            {dev.entregaId && (
-                              <span className="ml-1 text-[10px] text-amber-600 dark:text-amber-400 font-mono">
-                                (ENT-{dev.entregaId.slice(0, 8)})
+                            <span className="text-blue-600 dark:text-blue-400">{dev.noFactura}</span>
+                            {dev.entregaConsecutivo && (
+                              <span className="ml-1.5 text-[10px] text-amber-600 dark:text-amber-400 font-mono">
+                                ({dev.entregaConsecutivo})
                               </span>
                             )}
                           </TableCell>
@@ -446,9 +466,9 @@ export default function DevolucionesPage() {
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
                     <p className="text-xs text-slate-500 font-semibold">Factura Original</p>
                     <p className="font-mono font-bold text-blue-600">{selectedDevolucion.noFactura}</p>
-                    {selectedDevolucion.entregaId && (
+                    {selectedDevolucion.entregaConsecutivo && (
                       <p className="text-[10px] text-amber-600 dark:text-amber-400 font-mono mt-1">
-                        Entrega ID: {selectedDevolucion.entregaId.slice(0, 12)}...
+                        Entrega: {selectedDevolucion.entregaConsecutivo}
                       </p>
                     )}
                   </div>
