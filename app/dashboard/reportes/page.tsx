@@ -1568,11 +1568,9 @@ export default function ReportesPage() {
       const cx = x0 + pad, cy = y0 + pad
       const cw = w0 - pad * 2
 
-      // Pages tracking
-      let pageCount = 1
-      const addPage = () => { pdf.addPage(); pageCount++; y = cy + 2 }
+      const addPage = () => { pdf.addPage(); y = cy + 2 }
 
-      // ── Draw page frame + footer ────────────────────────────────────────────
+      // ── Draw page frame (no footer) ─────────────────────────────────────────
       const drawFrame = () => {
         const pp = pdf.getNumberOfPages()
         for (let i = 1; i <= pp; i++) {
@@ -1580,14 +1578,6 @@ export default function ReportesPage() {
           pdf.setDrawColor(0, 0, 0)
           pdf.setLineWidth(0.8)
           pdf.rect(x0, y0, w0, h0)
-          const fy2 = y0 + h0 - pad
-          pdf.setLineWidth(0.4)
-          pdf.rect(cx, fy2, cw, 9)
-          pdf.setFont("helvetica", "normal")
-          pdf.setFontSize(9)
-          pdf.setTextColor(0, 0, 0)
-          pdf.text(new Date().toLocaleString("es-CO").replace(",", ""), cx + 2, fy2 + 6)
-          pdf.text(`Página ${i}`, cx + cw - 2, fy2 + 6, { align: "right" })
         }
       }
 
@@ -1676,7 +1666,9 @@ export default function ReportesPage() {
       drawHeader()
 
       for (const e of entregasFiltradas) {
-        if (y + ROW_H + 30 > y0 + h0 - pad) { addPage(); drawHeader() }
+        // If at top of new page (detail overflowed), draw header; else if near bottom, new page + header
+        if (y < cy + 10) { drawHeader() }
+        else if (y + ROW_H + 30 > y0 + h0 - pad) { addPage(); drawHeader() }
 
         rowTotal += e.total || 0
         rowCantProd += e.cantidadProductos || 0
@@ -1729,6 +1721,7 @@ export default function ReportesPage() {
           pdf.text("Productos", cx + 2, y)
           y += 4
           for (const p of e.productos) {
+            if (y + 8 > y0 + h0 - pad) { addPage() }
             const k = `${p.codigo || ""}|${p.nombre || ""}`
             const devQty = devQtyMap.get(k) || 0
             const restante = (p.cantidad || 0) - devQty
@@ -1761,6 +1754,7 @@ export default function ReportesPage() {
           pdf.text("Devoluciones", cx + 2, y)
           y += 4
           for (const d of e.devoluciones) {
+            if (y + 8 > y0 + h0 - pad) { addPage() }
             const dName = truncate(d.productos?.map((p) => `${p.nombre} x${p.cantidadDevuelta}`).join(", ") || "—", colWidths[1] + colWidths[2] + colWidths[3], 5.5)
             const devParts = [
               { text: d.consecutivo, w: colWidths[0], align: "left" as const },
