@@ -673,20 +673,89 @@ export default function EntregasPage() {
       }
     })
 
+    // Build factura lookup by venta_id for cross-referencing
+    const { data: facturasAll } = await insforge.database
+      .from("facturas")
+      .select("id,no_factura,venta_id")
+    const facturaByVenta = new Map<string, { id: string; noFactura: string }>()
+    const facturaById = new Map<string, { id: string; noFactura: string; ventaId: string }>()
+    for (const f of (facturasAll || []) as any[]) {
+      if (f.venta_id) {
+        facturaByVenta.set(f.venta_id as string, { id: f.id, noFactura: f.no_factura })
+      }
+      facturaById.set(f.id as string, { id: f.id, noFactura: f.no_factura, ventaId: f.venta_id })
+    }
+
     const { data: devolucionesData } = await insforge.database
       .from("devoluciones")
-      .select("consecutivo,estado,total,entrega_id,no_factura")
+      .select("consecutivo,estado,total,entrega_id,no_factura,productos,factura_id")
     const devoluciones = (devolucionesData || []) as any[]
     const devByEntrega = new Map<string, { consecutivo: string; estado: string; total: number }[]>()
+    const totalDevueltoByEntrega = new Map<string, number>()
+    const devQtyByEntregaProducto = new Map<string, Map<string, number>>()
+    const addDevToBucket = (key: string, d: any) => {
+      if (!devByEntrega.has(key)) devByEntrega.set(key, [])
+      devByEntrega.get(key)!.push({ consecutivo: d.consecutivo, estado: d.estado, total: Number(d.total || 0) })
+      totalDevueltoByEntrega.set(key, (totalDevueltoByEntrega.get(key) || 0) + Number(d.total || 0))
+      const productos = (d.productos || []) as any[]
+      for (const prod of productos) {
+        const qty = Number(prod.cantidadDevuelta || 0)
+        if (qty <= 0) continue
+        const prodKey = `${prod.codigo || ""}|${prod.nombre || ""}`
+        if (!devQtyByEntregaProducto.has(key)) devQtyByEntregaProducto.set(key, new Map())
+        const prodMap = devQtyByEntregaProducto.get(key)!
+        prodMap.set(prodKey, (prodMap.get(prodKey) || 0) + qty)
+      }
+    }
     for (const d of devoluciones) {
       const eid = d.entrega_id as string
-      if (!eid) continue
-      if (!devByEntrega.has(eid)) devByEntrega.set(eid, [])
-      devByEntrega.get(eid)!.push({ consecutivo: d.consecutivo, estado: d.estado, total: Number(d.total || 0) })
+      if (eid) addDevToBucket(eid, d)
+      const nf = d.no_factura as string
+      if (nf) {
+        addDevToBucket(`FACTURA:${nf}`, d)
+        addDevToBucket(nf, d)
+      }
+      const fid = d.factura_id as string
+      if (fid) addDevToBucket(`FID:${fid}`, d)
     }
     entregasList = entregasList.map((e) => {
-      const devs = devByEntrega.get(e.id)
-      return devs ? { ...e, devoluciones: devs } : e
+      // Try multiple keys to find linked devoluciones
+      const keysToTry = [
+        e.id,
+        `FACTURA:${e.consecutivo}`,
+        e.consecutivo,
+      ]
+      // Try by linked factura
+      const fac = facturaByVenta.get(e.ventaId)
+      if (fac) {
+        keysToTry.push(`FID:${fac.id}`)
+        keysToTry.push(`FACTURA:${fac.noFactura}`)
+        keysToTry.push(fac.noFactura)
+      }
+      let devs: { consecutivo: string; estado: string; total: number }[] | undefined
+      let totalDevuelto = e.totalDevuelto || 0
+      let prodQtyMap: Map<string, number> | undefined
+      for (const k of keysToTry) {
+        if (!devs && devByEntrega.has(k)) {
+          devs = devByEntrega.get(k)
+          totalDevuelto = totalDevueltoByEntrega.get(k) || 0
+          prodQtyMap = devQtyByEntregaProducto.get(k)
+        }
+      }
+      const productos = e.productos.map((p) => {
+        if (prodQtyMap) {
+          const key = `${p.codigo || ""}|${p.nombre || ""}`
+          const qty = prodQtyMap.get(key)
+          if (qty) return { ...p, cantidadDevuelta: qty }
+        }
+        return p
+      })
+      return {
+        ...e,
+        productos,
+        totalDevuelto,
+        devoluciones: devs || e.devoluciones,
+      }
     })
 
     if (user?.rol === "Distribuidor") {
@@ -821,7 +890,7 @@ export default function EntregasPage() {
       const devPayload: Record<string, unknown> = {
         consecutivo,
         factura_id: factura?.id || "",
-        no_factura: factura?.no_factura || entregaParaDevolucion.consecutivo,
+        no_factura: entregaParaDevolucion.consecutivo,
         entrega_id: entregaParaDevolucion.id,
         cliente_id: entregaParaDevolucion.clienteId || "",
         cliente_nombre: entregaParaDevolucion.clienteNombre,
@@ -863,28 +932,53 @@ export default function EntregasPage() {
       // Actualizar la entrega: total_devuelto y cantidad_devuelta por producto
       const updatedProductos = entregaParaDevolucion.productos.map((p) => {
         const devuelto = productosDevolucion.find((d) => d.codigo === p.codigo && d.nombre === p.nombre)
-        return devuelto
-          ? { ...p, cantidad_devuelta: (p.cantidadDevuelta || 0) + devuelto.cantidadDevuelta }
-          : p
+        if (!devuelto) return p
+        const nuevaCantidadDevuelta = (p.cantidadDevuelta || 0) + devuelto.cantidadDevuelta
+        return { ...p, cantidadDevuelta: nuevaCantidadDevuelta, cantidad_devuelta: nuevaCantidadDevuelta }
       })
       const nuevoTotalDevuelto = (entregaParaDevolucion.totalDevuelto || 0) + totalDevolucion
-      await insforge.database.from("entregas").update({
+      const entregaUpdatePayload: Record<string, unknown> = {
         total_devuelto: nuevoTotalDevuelto,
         productos: updatedProductos,
         updated_at: nowISO(),
-      }).eq("id", entregaParaDevolucion.id)
+      }
+      const { error: errEntUpdate } = await insforge.database.from("entregas").update(entregaUpdatePayload).eq("id", entregaParaDevolucion.id)
+      if (errEntUpdate) {
+        // If total_devuelto column doesn't exist, retry without it
+        const { total_devuelto: _drop, ...payloadWithout } = entregaUpdatePayload
+        const { error: errEnt2 } = await insforge.database.from("entregas").update(payloadWithout).eq("id", entregaParaDevolucion.id)
+        if (errEnt2) console.error("Error updating entrega (fallback):", errEnt2)
+      }
 
       // Actualizar estado local
+      const entregaActualizada = {
+        totalDevuelto: nuevoTotalDevuelto,
+        productos: updatedProductos,
+        devoluciones: [...(entregaParaDevolucion.devoluciones || []), { consecutivo, estado: "Aprobada" as const, total: totalDevolucion }],
+      }
       setEntregas((prev) => prev.map((e) =>
-        e.id === entregaParaDevolucion.id
-          ? {
-              ...e,
-              totalDevuelto: nuevoTotalDevuelto,
-              productos: updatedProductos,
-              devoluciones: [...(e.devoluciones || []), { consecutivo, estado: "Aprobada", total: totalDevolucion }],
-            }
-          : e
+        e.id === entregaParaDevolucion.id ? { ...e, ...entregaActualizada } : e
       ))
+      setSelectedEntrega((prev) =>
+        prev?.id === entregaParaDevolucion.id ? { ...prev, ...entregaActualizada } : prev
+      )
+
+      // Actualizar la factura original asociada a la entrega
+      if (factura) {
+        const { data: facturaDevs } = await insforge.database
+          .from("devoluciones")
+          .select("total")
+          .eq("factura_id", factura.id)
+        const totalDevueltoFactura = (facturaDevs || []).reduce(
+          (s: number, d: any) => s + Number(d.total || 0), 0
+        )
+        await insforge.database.from("facturas").update({
+          devolucion_estado: "Aprobada",
+          vr_devolucion: totalDevueltoFactura,
+          total_devuelto: totalDevueltoFactura,
+          updated_at: nowISO(),
+        }).eq("id", factura.id)
+      }
 
       await notif.devolucionCreada(consecutivo, entregaParaDevolucion.clienteNombre)
       try {
@@ -1713,16 +1807,22 @@ export default function EntregasPage() {
                       {item.codigo && <p className="text-xs text-slate-400">{item.codigo}</p>}
                     </div>
                     <div className="col-span-2 text-center">
-                      <span className="text-sm font-semibold">{item.cantidadOriginal}</span>
+                      <span className="text-sm font-semibold">{item.maxDevolver}</span>
                     </div>
                     <div className="col-span-2 text-center">
                       <Input
-                        type="number"
-                        min={0}
-                        max={item.maxDevolver}
-                        value={item.cantidadDevuelta}
+                        type="text"
+                        inputMode="numeric"
+                        value={item.cantidadDevuelta || ""}
                         onChange={(e) => {
-                          const val = Math.min(item.maxDevolver, Math.max(0, parseInt(e.target.value) || 0))
+                          const raw = e.target.value
+                          if (raw === "") {
+                            setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, cantidadDevuelta: 0 } : p))
+                            return
+                          }
+                          const num = parseInt(raw, 10)
+                          if (isNaN(num)) return
+                          const val = Math.min(item.maxDevolver, Math.max(0, num))
                           setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, cantidadDevuelta: val } : p))
                         }}
                         className="h-8 text-center text-sm w-full"

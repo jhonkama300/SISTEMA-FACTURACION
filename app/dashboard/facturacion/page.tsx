@@ -215,6 +215,9 @@ export default function FacturacionPage() {
   const [facturaParaNC, setFacturaParaNC] = useState<Factura | null>(null)
   const [descargandoNC, setDescargandoNC] = useState(false)
 
+  // Devolucion data for detail dialog
+  const [detalleDevProductos, setDetalleDevProductos] = useState<{ nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[]>([])
+
   const loadFacturasData = useCallback(async () => {
     const insforge = getInsforge()
 
@@ -413,8 +416,35 @@ export default function FacturacionPage() {
       const insforge = getInsforge()
       const { data } = await insforge.database.from("configuracion").select().limit(1)
       if (data && data.length > 0) setCompanyData(data[0])
+      // Fetch devolucion data for this factura
+      const { data: devData } = await insforge.database
+        .from("devoluciones")
+        .select("productos")
+        .eq("factura_id", factura.id)
+      const merged: { nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[] = []
+      if (devData) {
+        for (const dev of devData as any[]) {
+          const prods = (dev.productos || []).filter((p: any) => (p.cantidadDevuelta || 0) > 0)
+          for (const p of prods) {
+            const existing = merged.find((m) => m.codigo === (p.codigo || "") && m.nombre === (p.nombre || ""))
+            if (existing) {
+              existing.cantidadDevuelta += Number(p.cantidadDevuelta || 0)
+              existing.subtotal += Number(p.subtotal || 0)
+            } else {
+              merged.push({
+                nombre: p.nombre || "",
+                codigo: p.codigo || "",
+                cantidadDevuelta: Number(p.cantidadDevuelta || 0),
+                subtotal: Number(p.subtotal || 0),
+              })
+            }
+          }
+        }
+      }
+      setDetalleDevProductos(merged)
     } catch (error) {
       console.error("Error loading company data:", error)
+      setDetalleDevProductos([])
     }
   }
 
@@ -942,27 +972,73 @@ export default function FacturacionPage() {
         }
       })
 
-      // Generate devolucion number
-      const consecutivo = await getNextConsecutivo("devoluciones", "consecutivo", "DEV-", 3)
+      // Check if a devolucion already exists for this factura
+      const { data: existingDevoluciones } = await insforge.database
+        .from("devoluciones")
+        .select("id,consecutivo,productos,total")
+        .eq("factura_id", facturaParaDevolucion.id)
+        .limit(1)
+      const existingDev = existingDevoluciones && existingDevoluciones.length > 0
+        ? (existingDevoluciones[0] as any)
+        : null
 
-      // Create devolucion record
-      await insforge.database.from("devoluciones").insert({
-        consecutivo,
-        factura_id: facturaParaDevolucion.id,
-        no_factura: facturaParaDevolucion.noFactura,
-        cliente_id: facturaParaDevolucion.clienteId || "",
-        cliente_nombre: facturaParaDevolucion.nombreCliente || "Cliente Mostrador",
-        vendedor: facturaParaDevolucion.vendedor || "",
-        productos: productosDevolucion,
-        total: totalDevolucion,
-        motivo: devolucionMotivoGeneral || "",
-        estado: "Aprobada",
-        creada_por: user ? `${user.nombre || user.email} (${user.rol})` : "Sistema",
-        fecha_creacion: nowISO(),
-        stock_restaurado: false,
-        fecha_aprobacion: nowISO(),
-        aprobada_por: user?.email || "Sistema",
-      })
+      let consecutivo: string
+      let nuevoTotalDevuelto = totalDevolucion
+
+      if (existingDev) {
+        // UPDATE existing devolucion
+        consecutivo = existingDev.consecutivo
+        const existingProductos: any[] = existingDev.productos || []
+        const mergedProductos = [...existingProductos]
+
+        for (const nuevo of productosDevolucion) {
+          const idx = mergedProductos.findIndex(
+            (ep: any) => ep.codigo === nuevo.codigo && ep.nombre === nuevo.nombre
+          )
+          if (idx >= 0) {
+            const ep = mergedProductos[idx]
+            const nuevaCant = (Number(ep.cantidadDevuelta) || 0) + nuevo.cantidadDevuelta
+            mergedProductos[idx] = {
+              ...ep,
+              cantidadDevuelta: nuevaCant,
+              subtotal: nuevaCant * (Number(ep.precioUnitario) || 0),
+            }
+          } else {
+            mergedProductos.push(nuevo)
+          }
+        }
+
+        nuevoTotalDevuelto = (Number(existingDev.total) || 0) + totalDevolucion
+
+        await insforge.database.from("devoluciones").update({
+          productos: mergedProductos,
+          total: nuevoTotalDevuelto,
+          motivo: devolucionMotivoGeneral || existingDev.motivo,
+          fecha_aprobacion: nowISO(),
+          updated_at: nowISO(),
+        }).eq("id", existingDev.id)
+      } else {
+        // CREATE new devolucion
+        consecutivo = await getNextConsecutivo("devoluciones", "consecutivo", "DEV-", 3)
+
+        await insforge.database.from("devoluciones").insert({
+          consecutivo,
+          factura_id: facturaParaDevolucion.id,
+          no_factura: facturaParaDevolucion.noFactura,
+          cliente_id: facturaParaDevolucion.clienteId || "",
+          cliente_nombre: facturaParaDevolucion.nombreCliente || "Cliente Mostrador",
+          vendedor: facturaParaDevolucion.vendedor || "",
+          productos: productosDevolucion,
+          total: totalDevolucion,
+          motivo: devolucionMotivoGeneral || "",
+          estado: "Aprobada",
+          creada_por: user ? `${user.nombre || user.email} (${user.rol})` : "Sistema",
+          fecha_creacion: nowISO(),
+          stock_restaurado: false,
+          fecha_aprobacion: nowISO(),
+          aprobada_por: user?.email || "Sistema",
+        })
+      }
 
       // Restore stock automatically
       for (const prod of productosDevolucion) {
@@ -978,7 +1054,18 @@ export default function FacturacionPage() {
           await insforge.database.from("productos").update({ stock: newStock, updated_at: nowISO() }).eq("id", p.id)
         }
       }
-      await insforge.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
+      if (!existingDev) {
+        await insforge.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
+      }
+
+      // Update factura's devolucion fields
+      await insforge.database.from("facturas").update({
+        devolucion_estado: "Aprobada",
+        devolucion_id: consecutivo,
+        vr_devolucion: nuevoTotalDevuelto,
+        total_devuelto: nuevoTotalDevuelto,
+        updated_at: nowISO(),
+      }).eq("id", facturaParaDevolucion.id)
 
       await notif.devolucionCreada(consecutivo, facturaParaDevolucion.nombreCliente || "Cliente Mostrador")
       try {
@@ -988,8 +1075,10 @@ export default function FacturacionPage() {
       }
 
       toast({
-        title: "Devolucion creada",
-        description: `La devolucion ${consecutivo} fue creada para la factura ${facturaParaDevolucion.noFactura}`,
+        title: existingDev ? "Devolucion actualizada" : "Devolucion creada",
+        description: existingDev
+          ? `${consecutivo} actualizada - ${facturaParaDevolucion.noFactura} (Total devuelto: $${nuevoTotalDevuelto.toLocaleString()})`
+          : `La devolucion ${consecutivo} fue creada para la factura ${facturaParaDevolucion.noFactura}`,
       })
 
       setDevolucionOpen(false)
@@ -1017,6 +1106,35 @@ export default function FacturacionPage() {
     if (!facturaParaNC) return
     try {
       setDescargandoNC(true)
+      const insforge = getInsforge()
+
+      // Fetch ALL devoluciones for this factura and merge them
+      let devProductos: any[] = []
+      let devTotal = facturaParaNC.vrDevolucion || 0
+      const { data: devData } = await insforge.database
+        .from("devoluciones")
+        .select("productos,total")
+        .eq("factura_id", facturaParaNC.id)
+      if (devData && devData.length > 0) {
+        devTotal = 0
+        const mergedProductos: any[] = []
+        for (const dev of devData as any[]) {
+          devTotal += Number(dev.total || 0)
+          const prods = (dev.productos || []).filter((p: any) => (p.cantidadDevuelta || 0) > 0)
+          for (const prod of prods) {
+            const existing = mergedProductos.find(
+              (ep: any) => ep.codigo === prod.codigo && ep.nombre === prod.nombre
+            )
+            if (existing) {
+              existing.cantidadDevuelta = (existing.cantidadDevuelta || 0) + (prod.cantidadDevuelta || 0)
+              existing.subtotal = (existing.subtotal || 0) + (prod.subtotal || 0)
+            } else {
+              mergedProductos.push({ ...prod })
+            }
+          }
+        }
+        devProductos = mergedProductos
+      }
 
       const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "letter" })
       const pw = pdf.internal.pageSize.getWidth()
@@ -1069,7 +1187,7 @@ export default function FacturacionPage() {
         ["Razon Social", facturaParaNC.razonSocial || "—"],
         ["Vendedor", facturaParaNC.vendedor],
         ["Fecha Nota Credito", facturaParaNC.fechaNotaCredito ? new Date(facturaParaNC.fechaNotaCredito).toLocaleDateString("es-CO") : "—"],
-        ["Total Devolucion", formatCurrency(facturaParaNC.vrDevolucion || facturaParaNC.total || 0)],
+        ["Total Devolucion", formatCurrency(devTotal)],
       ]
 
       devolucionData.forEach(([label, value]) => {
@@ -1111,12 +1229,12 @@ export default function FacturacionPage() {
       pdf.text("SUBTOTAL", pw - margin - 2, y + 4.5, { align: "right" })
       y += 6
 
-      // Table rows
-      const productos = facturaParaNC.productos || []
+      // Table rows - use devolucion productos (only returned items)
+      const productos = devProductos.length > 0 ? devProductos : (facturaParaNC.productos || [])
       let totalCalculado = 0
       for (let i = 0; i < productos.length; i++) {
         const p = productos[i] as any
-        const cant = p.cantidad || 0
+        const cant = p.cantidadDevuelta || p.cantidad || 0
         const precio = p.precioUnitario || p.precio || p.vrVenta || 0
         const sub = cant * precio
         totalCalculado += sub
@@ -1149,7 +1267,7 @@ export default function FacturacionPage() {
       pdf.setFontSize(10)
       pdf.setTextColor(...WHITE)
       pdf.text("TOTAL NOTA DE CREDITO:", margin + 4, y + 5.5)
-      pdf.text(formatCurrency(totalCalculado), pw - margin - 4, y + 5.5, { align: "right" })
+      pdf.text(formatCurrency(devTotal), pw - margin - 4, y + 5.5, { align: "right" })
       y += 14
 
       // Footer
@@ -1234,7 +1352,37 @@ export default function FacturacionPage() {
       const SUCCESS: [number, number, number] = hexToRgb(facturaDesign.accentColor, [16, 185, 129])
       const RED: [number, number, number] = [220, 38, 38]
 
-      const productos = factura.productos || []
+      let productos = factura.productos || []
+      let totalDevuelto = 0
+      const pdfInsforge = getInsforge()
+      if (factura.devolucionEstado === "Aprobada" && factura.id) {
+        try {
+          // Get fresh devolucion data from DB
+          const { data: devData } = await pdfInsforge.database
+            .from("devoluciones")
+            .select("productos,total")
+            .eq("factura_id", factura.id)
+          if (devData && devData.length > 0) {
+            const devQtyMap = new Map<string, number>()
+            for (const dev of devData as any[]) {
+              totalDevuelto += Number(dev.total || 0)
+              for (const p of (dev.productos || []) as any[]) {
+                const k = `${p.codigo || ""}|${p.nombre || ""}`
+                devQtyMap.set(k, (devQtyMap.get(k) || 0) + Number(p.cantidadDevuelta || 0))
+              }
+            }
+            if (totalDevuelto > 0) {
+              productos = productos.map((p: any) => {
+                const k = `${p.codigo || ""}|${p.nombre || ""}`
+                const qty = devQtyMap.get(k) || 0
+                return qty ? { ...p, cantidad: Math.max(0, (p.cantidad || 0) - qty), cantidadDevuelta: qty } : { ...p, cantidadDevuelta: 0 }
+              })
+            }
+          }
+        } catch (e) {
+          console.error("Error fetching dev data for PDF:", e)
+        }
+      }
 
       // ─── Footer para todas las páginas ───
       const ivaNotaText = factura.ivaAplicable && (factura.iva || 0) > 0
@@ -1638,7 +1786,15 @@ export default function FacturacionPage() {
         const nombreTextVisible = nombre.length > 34 ? `${nombre.slice(0, 34)}...` : nombre
         pdf.text(nombreTextVisible, COLS.nombre.x + 1, y + 5.4)
 
-        pdf.text(String(cantidad), COLS.cantidad.x + COLS.cantidad.w / 2, y + 5.4, { align: "center" })
+        const cantText = p.cantidadDevuelta ? `${cantidad}` : String(cantidad)
+        pdf.text(cantText, COLS.cantidad.x + COLS.cantidad.w / 2, y + 5.4, { align: "center" })
+        if (p.cantidadDevuelta) {
+          pdf.setFontSize(5)
+          pdf.setTextColor(220, 120, 0)
+          pdf.text(`dev:${p.cantidadDevuelta}`, COLS.cantidad.x + COLS.cantidad.w / 2, y + 7.2, { align: "center" })
+          pdf.setFontSize(6.5)
+          pdf.setTextColor(...DARK)
+        }
         pdf.text(formatCurrency(precio), COLS.precio.x + COLS.precio.w - 1, y + 5.4, { align: "right" })
 
         // Descuento %
@@ -1711,6 +1867,11 @@ export default function FacturacionPage() {
         drawTotalRow("SUBTOTAL:", subtotalBruto)
       }
 
+      // Nota Credito (justo debajo del subtotal)
+      if (totalDevuelto > 0) {
+        drawTotalRow("NOTA CRÉDITO DE:", totalDevuelto, true, [220, 120, 0], true)
+      }
+
       // Descuento total (incluye global + por producto)
       const descuentoTotal = factura.descuentoTotal || (factura.descuentoGlobal || 0)
       if (descuentoTotal > 0) {
@@ -1729,8 +1890,8 @@ export default function FacturacionPage() {
       pdf.line(totalsX, y, pageWidth - margin, y)
       y += 2.5
 
-      // Total final
-      const totalFinal = factura.vrFactura || factura.total || 0
+      // Total final (original - devuelto)
+      const totalFinal = Math.max(0, (factura.vrFactura || factura.total || 0) - totalDevuelto)
       const totalBoxH = 11
 
       pdf.setFillColor(...SUCCESS)
@@ -1828,14 +1989,22 @@ export default function FacturacionPage() {
     : editClientesIniciales
 
   const detailProds = (selectedFactura?.productos as any[]) || []
-  const detailTotalBruto = detailProds.reduce(
-    (s: number, p: any) => s + (p.cantidad || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0), 0
+  // Adjust quantities by subtracting returned amounts
+  const devProdMap = new Map(detalleDevProductos.map((d) => [`${d.codigo}|${d.nombre}`, d.cantidadDevuelta]))
+  const detailProdsAdjusted = detailProds.map((p: any) => {
+    const key = `${p.codigo || ""}|${p.nombre || ""}`
+    const devQty = devProdMap.get(key) || 0
+    return { ...p, cantidadDevuelta: devQty, cantidadRestante: Math.max(0, (p.cantidad || 0) - devQty) }
+  })
+  const detailTotalBruto = detailProdsAdjusted.reduce(
+    (s: number, p: any) => s + (p.cantidadRestante || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0), 0
   )
   const detailDescGlobal = selectedFactura?.descuentoGlobal || 0
   const detailSubtotal = detailTotalBruto || selectedFactura?.subtotal || 0
 
-  const detailRows = detailProds.map((producto: any, idx: number) => {
-    const cantidad = producto.cantidad || 0
+  const detailRows = detailProdsAdjusted.map((producto: any, idx: number) => {
+    const cantidad = producto.cantidadRestante || 0
+    const cantidadDevuelta = producto.cantidadDevuelta || 0
     const precio = producto.precioUnitario || producto.precio || producto.vrVenta || 0
     const bruto = cantidad * precio
     const storedItemTotal = producto.total || producto.subtotal || 0
@@ -1857,7 +2026,7 @@ export default function FacturacionPage() {
       idx,
       productName: producto.nombre || producto.descripcion || `Producto ${idx + 1}`,
       codigoVisibleFinal: producto.codigo || producto.referencia || producto.sku || "-",
-      cantidad, precio, totalLinea,
+      cantidad, cantidadDevuelta, precio, totalLinea,
       descPctStr: hasDiscount ? `${descPct.toFixed(1)}%` : "-",
       descValStr: hasDiscount ? `-${formatCurrency(descuentoValor)}` : "-",
     }
@@ -2126,13 +2295,13 @@ export default function FacturacionPage() {
                           {factura.devolucionEstado === "Aprobada" ? (
                             <div className="text-right">
                               <p className="text-sm text-slate-400 line-through">
-                                {formatCurrency((factura.vrFactura || 0) + (factura.totalDevuelto || 0))}
-                              </p>
-                              <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
                                 {formatCurrency(factura.vrFactura || factura.total || 0)}
                               </p>
-                              <p className="text-[10px] text-emerald-600 dark:text-emerald-500">
-                                - {formatCurrency(factura.totalDevuelto || 0)} NC
+                              <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
+                                {formatCurrency((factura.vrFactura || factura.total || 0) - (factura.totalDevuelto || 0))}
+                              </p>
+                              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                                NOTA CRÉDITO - {formatCurrency(factura.totalDevuelto || 0)}
                               </p>
                             </div>
                           ) : (
@@ -2361,6 +2530,7 @@ export default function FacturacionPage() {
                           <TableHead className="font-bold text-xs py-2 px-3">Código</TableHead>
                           <TableHead className="font-bold text-xs py-2 px-3">Descripción</TableHead>
                           <TableHead className="font-bold text-xs py-2 px-3 text-center">Cant.</TableHead>
+                          <TableHead className="font-bold text-xs py-2 px-3 text-center text-amber-600">Dev.</TableHead>
                           <TableHead className="font-bold text-xs py-2 px-3 text-right">P. Unit.</TableHead>
                           <TableHead className="font-bold text-xs py-2 px-3 text-center">Desc.%</TableHead>
                           <TableHead className="font-bold text-xs py-2 px-3 text-right">Valor Desc.</TableHead>
@@ -2374,6 +2544,7 @@ export default function FacturacionPage() {
                             <TableCell className="py-3 px-4 text-sm font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">{row.codigoVisibleFinal}</TableCell>
                             <TableCell className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-white max-w-[240px] truncate">{row.productName}</TableCell>
                             <TableCell className="py-3 px-4 text-sm text-center text-slate-700 dark:text-slate-300">{row.cantidad}</TableCell>
+                            <TableCell className="py-3 px-4 text-sm text-center text-amber-600 dark:text-amber-400 font-semibold">{row.cantidadDevuelta || "—"}</TableCell>
                             <TableCell className="py-3 px-4 text-sm text-right text-slate-700 dark:text-slate-300 whitespace-nowrap">{formatCurrency(row.precio)}</TableCell>
                             <TableCell className="py-3 px-4 text-sm text-center text-orange-600 font-semibold">{row.descPctStr}</TableCell>
                             <TableCell className="py-3 px-4 text-sm text-right text-red-600 font-semibold whitespace-nowrap">{row.descValStr}</TableCell>
@@ -2389,6 +2560,39 @@ export default function FacturacionPage() {
                     </Table>
                   </div>
                 </div>
+
+                {/* Productos Devueltos (Nota Credito) */}
+                {detalleDevProductos.length > 0 && (
+                  <div className="space-y-3">
+                    <h4 className="font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-2">
+                      <RotateCcw className="h-4 w-4" /> Productos Devueltos ({detalleDevProductos.length})
+                    </h4>
+                    <div className="overflow-x-auto rounded-lg border border-amber-200 dark:border-amber-800">
+                      <Table>
+                        <TableHeader>
+                          <TableRow className="bg-amber-50 dark:bg-amber-950/30">
+                            <TableHead className="font-bold text-xs py-2 px-3 text-amber-800 dark:text-amber-300">#</TableHead>
+                            <TableHead className="font-bold text-xs py-2 px-3 text-amber-800 dark:text-amber-300">Código</TableHead>
+                            <TableHead className="font-bold text-xs py-2 px-3 text-amber-800 dark:text-amber-300">Descripción</TableHead>
+                            <TableHead className="font-bold text-xs py-2 px-3 text-center text-amber-800 dark:text-amber-300">Devueltos</TableHead>
+                            <TableHead className="font-bold text-xs py-2 px-3 text-right text-amber-800 dark:text-amber-300">Subtotal</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {detalleDevProductos.map((prod, idx) => (
+                            <TableRow key={idx} className="hover:bg-amber-50/50 dark:hover:bg-amber-950/20">
+                              <TableCell className="py-2 px-3 text-sm text-center text-slate-600">{idx + 1}</TableCell>
+                              <TableCell className="py-2 px-3 text-sm font-mono text-slate-700 dark:text-slate-300">{prod.codigo || "—"}</TableCell>
+                              <TableCell className="py-2 px-3 text-sm font-medium text-slate-900 dark:text-white">{prod.nombre}</TableCell>
+                              <TableCell className="py-2 px-3 text-sm text-center font-semibold text-amber-700 dark:text-amber-400">{prod.cantidadDevuelta}</TableCell>
+                              <TableCell className="py-2 px-3 text-sm text-right font-bold text-amber-700 dark:text-amber-400">{formatCurrency(prod.subtotal)}</TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </div>
+                )}
 
                 <Separator />
 
@@ -2428,6 +2632,19 @@ export default function FacturacionPage() {
                     </div>
                   ) : null}
 
+                  {/* Nota Credito */}
+                  {selectedFactura.devolucionEstado === "Aprobada" && (
+                    <div className="flex justify-between items-center px-4 py-2 bg-amber-50 dark:bg-amber-950/30 border-t border-amber-200 dark:border-amber-800">
+                      <div className="flex items-center gap-2">
+                        <CreditCard className="h-4 w-4 text-amber-600" />
+                        <span className="font-semibold text-amber-700 dark:text-amber-400 text-sm tracking-wide">NOTA CRÉDITO</span>
+                      </div>
+                      <span className="font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                        - {formatCurrency(selectedFactura.totalDevuelto || 0)}
+                      </span>
+                    </div>
+                  )}
+
                   {/* Total Final */}
                   <div className="flex justify-between items-center px-4 py-4 bg-blue-600 dark:bg-blue-700">
                     <div className="flex items-center gap-2">
@@ -2435,7 +2652,7 @@ export default function FacturacionPage() {
                       <span className="font-bold text-white text-sm tracking-widest uppercase">Total Factura</span>
                     </div>
                     <span className="font-extrabold text-white text-xl tabular-nums">
-                      {formatCurrency(selectedFactura.vrFactura || selectedFactura.total || 0)}
+                      {formatCurrency((selectedFactura.vrFactura || selectedFactura.total || 0) - (selectedFactura.totalDevuelto || 0))}
                     </span>
                   </div>
                 </div>

@@ -143,11 +143,17 @@ interface Entrega {
   consecutivo?: string
   clienteNombre?: string
   distribuidorNombre?: string
+  distribuidorId?: string
   total?: number
+  totalDevuelto?: number
   estado?: string
   fechaEntrega?: string
   horaEntrega?: string
   fechaCreacion?: unknown
+  productos?: { nombre: string; codigo: string; cantidad: number; precioUnitario: number }[]
+  cantidadProductos?: number
+  devolucionesCount?: number
+  devoluciones?: { consecutivo: string; total: number; productos?: { nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[] }[]
 }
 
 interface DevolucionProductoReporte {
@@ -392,6 +398,10 @@ export default function ReportesPage() {
   const [filtroDevProducto, setFiltroDevProducto] = useState("")
   const [filtroDevEstado, setFiltroDevEstado] = useState("todos")
   const [filtroVentasVendedor, setFiltroVentasVendedor] = useState("todos")
+  const [filtroEstado, setFiltroEstado] = useState("todos")
+  const [filtroDistribuidor, setFiltroDistribuidor] = useState("todos")
+  const entregaTabInitRef = useRef(false)
+  const entregaLoadIdRef = useRef(0)
 
   const handleDateChange = (type: keyof DateRange, value: string) => {
     setDateRange((prev) => ({ ...prev, [type]: new Date(value + "T00:00:00") }))
@@ -783,40 +793,96 @@ export default function ReportesPage() {
 
   // ─── Entregas ─────────────────────────────────────────────────────────────
   useEffect(() => {
-    if (activeTab !== "entregas" || !user || !rangeActive) return
+    if (activeTab === "entregas" && !entregaTabInitRef.current) {
+      entregaTabInitRef.current = true
+      setRangeActive(false)
+      setActivePreset("")
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab])
+
+  useEffect(() => {
+    if (activeTab !== "entregas" || !user) return
+    const loadId = ++entregaLoadIdRef.current
+    const shouldUseDateFilter = rangeActive && entregaTabInitRef.current
     const load = async () => {
       setLoading(true)
       try {
         const rows = await fetchAllFrom<any>("entregas", "fecha_creacion")
-        const entregasData: Entrega[] = rows.map((row: any) => {
+
+        // Fetch all devoluciones to link with entregas
+        const devRows = await fetchAllFrom<any>("devoluciones", "fecha_creacion")
+        const devByEntregaId = new Map<string, { consecutivo: string; total: number; productos: { nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[] }[]>()
+        const devByFacturaId = new Map<string, { consecutivo: string; total: number }[]>()
+        for (const d of devRows) {
+          const devItem = {
+            consecutivo: d.consecutivo,
+            total: safeNumber(d.total),
+            productos: (d.productos || []).filter((p: any) => (p.cantidadDevuelta || 0) > 0).map((p: any) => ({
+              nombre: p.nombre || "",
+              codigo: p.codigo || "",
+              cantidadDevuelta: Number(p.cantidadDevuelta || 0),
+              subtotal: Number(p.subtotal || 0),
+            })),
+          }
+          const eid = d.entrega_id as string
+          if (eid) {
+            if (!devByEntregaId.has(eid)) devByEntregaId.set(eid, [])
+            devByEntregaId.get(eid)!.push(devItem)
+          }
+          const fid = d.factura_id as string
+          if (fid) {
+            if (!devByFacturaId.has(fid)) devByFacturaId.set(fid, [])
+            devByFacturaId.get(fid)!.push({ consecutivo: d.consecutivo, total: safeNumber(d.total) })
+          }
+        }
+
+        let entregasData: Entrega[] = rows.map((row: any) => {
           const fechaFuente = row.fecha_entrega || row.fecha_actualizacion || row.fecha || row.fecha_creacion
+          const prods = (row.productos || []) as any[]
+          const cantidadProductos = prods.reduce((s: number, p: any) => s + Number(p.cantidad || 0), 0)
+          const devs = devByEntregaId.get(row.id) || []
+          const totalDevuelto = devs.reduce((s: number, d: any) => s + d.total, 0)
           return {
             id: row.id, consecutivo: row.consecutivo, clienteNombre: row.cliente_nombre,
-            distribuidorNombre: row.distribuidor_nombre, total: safeNumber(row.total),
+            distribuidorNombre: row.distribuidor_nombre, distribuidorId: row.distribuidor_id,
+            total: safeNumber(row.total), totalDevuelto,
             estado: row.estado || "Pendiente",
             fechaEntrega: row.estado === "Entregada" ? formatDate(fechaFuente) : "",
             horaEntrega: row.estado === "Entregada" ? formatTime(fechaFuente) : "",
             fechaCreacion: row.fecha_creacion,
+            productos: prods,
+            cantidadProductos,
+            devolucionesCount: devs.length,
+            devoluciones: devs,
           }
         })
-        setEntregas(entregasData)
 
-        const porEstado: EntregasPorEstado = { Pendiente: 0, Entregada: 0, Cancelada: 0 }
-        entregasData.forEach((e) => {
-          const est = e.estado || "Pendiente"
-          if (est === "Pendiente") porEstado.Pendiente++
-          else if (est === "Entregada") porEstado.Entregada++
-          else if (est === "Cancelada") porEstado.Cancelada++
-        })
-        setEntregasPorEstado(porEstado)
+        // Filter by date range if active AND tab has been initialized
+        if (shouldUseDateFilter) {
+          entregasData = entregasData.filter((e) => isWithinRange(e.fechaCreacion, dateRange.start, dateRange.end))
+        }
+
+        // Only apply if this is still the latest load
+        if (loadId === entregaLoadIdRef.current) {
+          setEntregas(entregasData)
+          const porEstado: EntregasPorEstado = { Pendiente: 0, Entregada: 0, Cancelada: 0 }
+          entregasData.forEach((e) => {
+            const est = e.estado || "Pendiente"
+            if (est === "Pendiente") porEstado.Pendiente++
+            else if (est === "Entregada") porEstado.Entregada++
+            else if (est === "Cancelada") porEstado.Cancelada++
+          })
+          setEntregasPorEstado(porEstado)
+        }
       } catch (err) {
         console.error("[Reportes] Entregas error:", err)
       } finally {
-        setLoading(false)
+        if (loadId === entregaLoadIdRef.current) setLoading(false)
       }
     }
     load()
-  }, [activeTab, user, refreshKey, rangeActive])
+  }, [activeTab, user, refreshKey, rangeActive, dateRange])
 
   // ─── Devoluciones ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -924,14 +990,19 @@ export default function ReportesPage() {
       return [row]
     }
 
-    const buildFilters = (clienteValue: string, detailLabel: string, detailValue: string): FilterDef[] => [
-      { label: "Cliente:", value: clienteValue },
-      { label: "Usuario:", value: usuario },
-      { label: "Empresa:", value: empresa },
-      { label: "Dirección:", value: direccion },
-      { label: detailLabel, value: detailValue },
-      { label: "Periodo:", value: period },
-    ]
+    const buildFilters = (clienteValue: string, detailLabel: string, detailValue: string): FilterDef[] => {
+      const filters: FilterDef[] = [
+        { label: "Cliente:", value: clienteValue },
+        { label: "Usuario:", value: usuario },
+        { label: "Empresa:", value: empresa },
+        { label: "Dirección:", value: direccion },
+        { label: detailLabel, value: detailValue },
+      ]
+      if (rangeActive) {
+        filters.push({ label: "Periodo:", value: period })
+      }
+      return filters
+    }
 
     const exportHtmlLikeReport = async (opts: {
       title: string
@@ -969,15 +1040,17 @@ export default function ReportesPage() {
       doc.rect(x0, y0, w0, h0)
 
       // Header (periodo + titulo)
-      const periodH = 7
+      const periodH = rangeActive ? 7 : 0
       const titleH = 12
       doc.setLineWidth(0.4)
       doc.rect(cx, cy, cw, periodH + titleH)
-      doc.line(cx, cy + periodH, cx + cw, cy + periodH)
+      if (rangeActive) doc.line(cx, cy + periodH, cx + cw, cy + periodH)
 
-      doc.setFont("helvetica", "normal")
-      doc.setFontSize(10)
-      doc.text(period, cx + 2, cy + periodH - 2)
+      if (rangeActive) {
+        doc.setFont("helvetica", "normal")
+        doc.setFontSize(10)
+        doc.text(period, cx + 2, cy + periodH - 2)
+      }
 
       doc.setFont("helvetica", "bold")
       doc.setFontSize(16)
@@ -1140,7 +1213,7 @@ export default function ReportesPage() {
         doc.text(`Página ${i}`, cx + cw - 2, fy + footerH / 2 + 1, { align: "right", baseline: "middle" })
       }
 
-      doc.save(`${opts.fileBase}_${filePeriod}.pdf`)
+      doc.save(`${opts.fileBase}${rangeActive ? `_${filePeriod}` : ""}.pdf`)
     }
 
     // ── Templates por pestaña ─────────────────────────────────────────────
@@ -1476,26 +1549,34 @@ export default function ReportesPage() {
     }
 
     if (activeTab === "entregas") {
-      const total = entregas.reduce((s, e) => s + safeNumber(e.total), 0)
-      const pendientes = entregas.filter((e) => (e.estado || "Pendiente") === "Pendiente").length
-      const entregadas = entregas.filter((e) => e.estado === "Entregada").length
-      const canceladas = entregas.filter((e) => e.estado === "Cancelada").length
-      const rows = entregas.length
-        ? entregas.map((e) => [
+      const entregasFiltradas = entregas.filter(
+        (e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase())
+      )
+      const total = entregasFiltradas.reduce((s, e) => s + safeNumber(e.total), 0)
+      const pendientes = entregasFiltradas.filter((e) => (e.estado || "Pendiente").toLowerCase() === "pendiente").length
+      const entregadas = entregasFiltradas.filter((e) => (e.estado || "").toLowerCase() === "entregada").length
+      const canceladas = entregasFiltradas.filter((e) => (e.estado || "").toLowerCase() === "cancelada").length
+      const rows = entregasFiltradas.length
+        ? entregasFiltradas.map((e) => [
             e.consecutivo || e.id.slice(0, 8),
             e.clienteNombre || "-",
             e.distribuidorNombre || "-",
             e.estado || "Pendiente",
             e.fechaEntrega || toDMY(e.fechaCreacion),
             formatMoney(e.total || 0),
+            e.devolucionesCount ? `Dev: ${e.devolucionesCount} (${formatMoney(e.totalDevuelto || 0)})` : "—",
           ])
-        : emptyRow(6, "Sin entregas en el período")
+        : emptyRow(7, "Sin entregas en el período")
 
       await exportHtmlLikeReport({
         title: "Reporte de Entregas",
         fileBase: "reporte-entregas",
         orientation: "l",
-        filters: buildFilters("Todos los clientes", "Detalle:", "Órdenes de entrega"),
+        filters: buildFilters(
+          filtroEstado !== "todos" ? `Estado: ${filtroEstado}` : "Todos los estados",
+          "Distribuidor:",
+          filtroDistribuidor !== "todos" ? filtroDistribuidor! : "Todos"
+        ),
         columns: [
           { header: "Consecutivo", align: "left" },
           { header: "Cliente", align: "left" },
@@ -1503,16 +1584,17 @@ export default function ReportesPage() {
           { header: "Estado", align: "center" },
           { header: "Fecha", align: "center" },
           { header: "Total", align: "right" },
+          { header: "Devoluciones", align: "center" },
         ],
         rows,
         foot: [
           [
-            { content: "Totales", colSpan: 5, styles: { halign: "right", fontStyle: "bold" } },
+            { content: "Totales", colSpan: 6, styles: { halign: "right", fontStyle: "bold" } },
             { content: formatMoney(total), styles: { halign: "right", fontStyle: "bold" } },
           ],
         ],
         summary: [
-          { label: "Entregas", value: formatCount(entregas.length) },
+          { label: "Entregas", value: formatCount(entregasFiltradas.length) },
           { label: "Pendientes", value: formatCount(pendientes) },
           { label: "Entregadas", value: formatCount(entregadas) },
           { label: "Canceladas", value: formatCount(canceladas) },
@@ -2493,16 +2575,22 @@ export default function ReportesPage() {
     // ENTREGAS
     // ═══════════════════════════════════════════════════════════════════════
     if (activeTab === "entregas") {
-      const total       = entregasPorEstado.Pendiente + entregasPorEstado.Entregada + entregasPorEstado.Cancelada
-      const tasaExito   = total > 0 ? ((entregasPorEstado.Entregada / total) * 100).toFixed(1) : "0"
-      const montoTotal  = entregas.reduce((s, e) => s + safeNumber(e.total), 0)
-      const distribUnicos = new Set(entregas.map(e => e.distribuidorNombre).filter(Boolean)).size
+      const entregasFiltradas = entregas.filter(
+        (e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase())
+      )
+      const total       = entregasFiltradas.length
+      const montoTotal  = entregasFiltradas.reduce((s, e) => s + safeNumber(e.total), 0)
+      const distribUnicos = new Set(entregasFiltradas.map(e => e.distribuidorNombre).filter(Boolean)).size
+      const entregadas  = entregasFiltradas.filter((e) => e.estado === "Entregada").length
+      const pendientes  = entregasFiltradas.filter((e) => e.estado === "Pendiente").length
+      const canceladas  = entregasFiltradas.filter((e) => e.estado === "Cancelada").length
+      const tasaExito   = total > 0 ? ((entregadas / total) * 100).toFixed(1) : "0"
 
       y = drawKPIGrid([
         { label: "Total entregas",        value: total,                        color: BRAND  },
-        { label: "Entregadas ✓",          value: entregasPorEstado.Entregada,  color: BRAND  },
-        { label: "Pendientes",            value: entregasPorEstado.Pendiente,  color: AMBER  },
-        { label: "Canceladas",            value: entregasPorEstado.Cancelada,  color: RED    },
+        { label: "Entregadas ✓",          value: entregadas,                   color: BRAND  },
+        { label: "Pendientes",            value: pendientes,                   color: AMBER  },
+        { label: "Canceladas",            value: canceladas,                   color: RED    },
         { label: "Tasa de éxito",         value: `${tasaExito}%`,              color: parseFloat(tasaExito) >= 80 ? BRAND : AMBER },
         { label: "Distribuidores activos",value: distribUnicos,                color: PURPLE },
       ], y)
@@ -2512,9 +2600,9 @@ export default function ReportesPage() {
         startY: y,
         head: [["Estado", "Cantidad", "% del Total", "Monto Asociado"]],
         body: [
-          ["✓ Entregada", entregasPorEstado.Entregada, total > 0 ? `${((entregasPorEstado.Entregada / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregas.filter(e => e.estado === "Entregada").reduce((s,e) => s + safeNumber(e.total), 0))],
-          ["⏳ Pendiente", entregasPorEstado.Pendiente, total > 0 ? `${((entregasPorEstado.Pendiente / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregas.filter(e => e.estado === "Pendiente").reduce((s,e) => s + safeNumber(e.total), 0))],
-          ["✗ Cancelada",  entregasPorEstado.Cancelada, total > 0 ? `${((entregasPorEstado.Cancelada / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregas.filter(e => e.estado === "Cancelada").reduce((s,e) => s + safeNumber(e.total), 0))],
+          ["✓ Entregada", entregadas, total > 0 ? `${((entregadas / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregasFiltradas.filter(e => e.estado === "Entregada").reduce((s,e) => s + safeNumber(e.total), 0))],
+          ["⏳ Pendiente", pendientes, total > 0 ? `${((pendientes / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregasFiltradas.filter(e => e.estado === "Pendiente").reduce((s,e) => s + safeNumber(e.total), 0))],
+          ["✗ Cancelada",  canceladas, total > 0 ? `${((canceladas / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregasFiltradas.filter(e => e.estado === "Cancelada").reduce((s,e) => s + safeNumber(e.total), 0))],
         ],
         styles: { fontSize: 10, cellPadding: 4 },
         headStyles: { fillColor: BRAND, textColor: [255,255,255], fontStyle: "bold" },
@@ -2530,20 +2618,52 @@ export default function ReportesPage() {
       y = drawSectionTitle("Detalle de Entregas", y, BRAND)
       at({
         startY: y,
-        head: [["Consec.", "Cliente", "Distribuidor", "Total", "Estado", "Fecha Entrega", "Hora"]],
-        body: entregas.map(e => [
+        head: [["Consec.", "Cliente", "Distribuidor", "Prod.", "Dev.", "Total", "V. Devuelto", "Estado", "Fecha"]],
+        body: entregasFiltradas.map(e => [
           e.consecutivo || "-", e.clienteNombre || "-", e.distribuidorNombre || "-",
-          formatCurrency(e.total || 0), e.estado || "-",
+          String(e.cantidadProductos ?? "-"), e.devolucionesCount ? String(e.devolucionesCount) : "—",
+          formatCurrency(e.total || 0),
+          e.totalDevuelto ? formatCurrency(e.totalDevuelto) : "—",
+          e.estado || "-",
           e.estado === "Entregada" ? e.fechaEntrega || "-" : "-",
-          e.estado === "Entregada" ? e.horaEntrega  || "-" : "-",
         ]),
         styles: { fontSize: 7.5, cellPadding: 2.5 },
         headStyles: { fillColor: BRAND_DARK, textColor: [255,255,255], fontStyle: "bold" },
         alternateRowStyles: { fillColor: BG_GREEN },
-        columnStyles: { 3: { halign: "right", fontStyle: "bold" }, 4: { halign: "center" }, 5: { halign: "center" }, 6: { halign: "center" } },
-        foot: [["", "", "TOTAL", formatCurrency(montoTotal), "", "", ""]],
+        columnStyles: { 5: { halign: "right", fontStyle: "bold" }, 6: { halign: "right" }, 7: { halign: "center" }, 8: { halign: "center" } },
+        foot: [["", "", "", "", "TOTAL", formatCurrency(montoTotal), "", "", ""]],
         footStyles: { fillColor: BRAND_DARK, textColor: [255,255,255], fontStyle: "bold" },
       })
+
+      // Devoluciones por entrega
+      const devRows: string[][] = []
+      for (const e of entregasFiltradas) {
+        if (e.devoluciones && e.devoluciones.length > 0) {
+          for (const d of e.devoluciones) {
+            devRows.push([
+              e.consecutivo || "-", d.consecutivo,
+              d.productos?.map((p) => `${p.nombre} x${p.cantidadDevuelta}`).join(", ") || "—",
+              formatCurrency(d.total),
+            ])
+          }
+        }
+      }
+      if (devRows.length > 0) {
+        if (needsNewPage(y, 30)) y = addPage(title)
+        y = drawSectionTitle("Devoluciones por Entrega", y, AMBER)
+        at({
+          startY: y,
+          head: [["Entrega", "Devolución", "Productos Devueltos", "Total"]],
+          body: devRows,
+          styles: { fontSize: 7, cellPadding: 2 },
+          headStyles: { fillColor: AMBER, textColor: [255,255,255], fontStyle: "bold" },
+          alternateRowStyles: { fillColor: BG_GREEN },
+          columnStyles: { 2: { fontStyle: "italic" }, 3: { halign: "right", fontStyle: "bold" } },
+          foot: [["", "", "TOTAL DEVUELTO", formatCurrency(entregasFiltradas.reduce((s, e) => s + safeNumber(e.totalDevuelto), 0))]],
+          footStyles: { fillColor: AMBER_DARK, textColor: [255,255,255], fontStyle: "bold" },
+          tableWidth: 180,
+        })
+      }
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -2634,6 +2754,7 @@ export default function ReportesPage() {
     entregasPorEstado, entregas,
     comparativaVentas, comparativaAnterior,
     devolucionesFiltradas, filtroDevVendedor, filtroDevCliente, filtroVentasVendedor,
+    filtroEstado, filtroDistribuidor,
   ])
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -2681,8 +2802,16 @@ export default function ReportesPage() {
       inventarioLista.forEach((p) => rows.push([p.codigo || "", p.nombre || "", p.categoria || "", safeNumber(p.stock), safeNumber(p.stockMinimo || 5), safeNumber(p.precioVenta)]))
     }
     if (activeTab === "entregas") {
-      rows.push(["Consecutivo", "Cliente", "Distribuidor", "Total", "Estado", "Fecha Entrega", "Hora Entrega"])
-      entregas.forEach((e) => rows.push([e.consecutivo || "", e.clienteNombre || "", e.distribuidorNombre || "", safeNumber(e.total), e.estado || "", e.estado === "Entregada" ? e.fechaEntrega || "" : "", e.estado === "Entregada" ? e.horaEntrega || "" : ""]))
+      const entregasFiltradas = entregas.filter(
+        (e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase())
+      )
+      rows.push(["Consecutivo", "Cliente", "Distribuidor", "Productos", "Dev.", "Total", "V. Devuelto", "Estado", "Fecha Entrega"])
+      entregasFiltradas.forEach((e) => rows.push([
+        e.consecutivo || "", e.clienteNombre || "", e.distribuidorNombre || "",
+        e.cantidadProductos ?? 0, e.devolucionesCount ?? 0, safeNumber(e.total),
+        safeNumber(e.totalDevuelto), e.estado || "",
+        e.estado === "Entregada" ? (e.fechaEntrega || "") : ""
+      ]))
     }
     if (activeTab === "comparativa") {
       rows.push(["Período", "Ventas"])
@@ -2714,7 +2843,7 @@ export default function ReportesPage() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, ventasFiltradas, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas])
+  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, ventasFiltradas, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas, filtroEstado, filtroDistribuidor])
 
   const handleExport = async (format: "csv" | "pdf") => {
     try {
@@ -2814,19 +2943,21 @@ export default function ReportesPage() {
                 value={rangeActive ? dateRange.end.toISOString().split("T")[0] : ""}
                 placeholder="--/--/----"
                 onChange={(e) => handleDateChange("end", e.target.value)} />
-            </div>
-            <div className="flex items-end gap-1 pb-px">
-              {(["today","week","month","3months","6months","year","all"] as const).map((key) => (
-                <Button key={key} variant={activePreset === key ? "default" : "outline"} size="sm" className="h-9 text-xs" onClick={() => applyPreset(key)}>
-                  {{today:"Hoy",week:"Semana",month:"Mes","3months":"3M","6months":"6M",year:"Año",all:"Todo"}[key]}
-                </Button>
-              ))}
               {rangeActive && (
-                <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => { setRangeActive(false); setActivePreset("") }}>
+                <Button variant="ghost" size="sm" className="h-9 w-9 p-0 mb-px" onClick={() => { setRangeActive(false); setActivePreset("") }} title="Limpiar filtro de fechas">
                   <X className="h-4 w-4" />
                 </Button>
               )}
             </div>
+            {activeTab !== "entregas" && (
+              <div className="flex items-end gap-1 pb-px">
+                {(["today","week","month","3months","6months","year","all"] as const).map((key) => (
+                  <Button key={key} variant={activePreset === key ? "default" : "outline"} size="sm" className="h-9 text-xs" onClick={() => applyPreset(key)}>
+                    {{today:"Hoy",week:"Semana",month:"Mes","3months":"3M","6months":"6M",year:"Año",all:"Todo"}[key]}
+                  </Button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Tab-specific filters */}
@@ -2854,6 +2985,42 @@ export default function ReportesPage() {
                     <X className="h-4 w-4" />
                   </Button>
                 )}
+              </div>
+            )
+          })()}
+
+          {activeTab === "entregas" && (() => {
+            const distribuidoresUnicos = Array.from(
+              new Map(entregas.filter(e => e.distribuidorNombre).map(e => [(e.distribuidorNombre || "").toLowerCase(), e.distribuidorNombre!])).values()
+            ).sort()
+            return (
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Estado</Label>
+                  <select
+                    value={filtroEstado}
+                    onChange={(e) => setFiltroEstado(e.target.value)}
+                    className="h-9 text-xs border rounded px-2 bg-background"
+                  >
+                    <option value="todos">Todos</option>
+                    <option value="Pendiente">Pendientes</option>
+                    <option value="Entregada">Entregadas</option>
+                    <option value="Cancelada">Canceladas</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Distribuidor</Label>
+                  <select
+                    value={filtroDistribuidor}
+                    onChange={(e) => setFiltroDistribuidor(e.target.value)}
+                    className="h-9 text-xs border rounded px-2 bg-background"
+                  >
+                    <option value="todos">Todos</option>
+                    {distribuidoresUnicos.map((n) => (
+                      <option key={n.toLowerCase()} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )
           })()}
@@ -3515,59 +3682,70 @@ export default function ReportesPage() {
               <KPICard title="Entregadas"  value={entregasPorEstado.Entregada}  icon={Truck} valueClass="text-green-600" />
               <KPICard title="Canceladas"  value={entregasPorEstado.Cancelada}  icon={Truck} valueClass="text-red-600" />
             </div>
-            {entregas.length > 0 ? (
-              <>
-                <Card>
-                  <CardHeader><CardTitle className="text-base">Distribución por Estado</CardTitle></CardHeader>
-                  <CardContent>
-                    <ResponsiveContainer width="100%" height={250}>
-                      <PieChart>
-                        <Pie data={[{ name:"Pendiente",value:entregasPorEstado.Pendiente },{ name:"Entregada",value:entregasPorEstado.Entregada },{ name:"Cancelada",value:entregasPorEstado.Cancelada }].filter(d=>d.value>0)} cx="50%" cy="50%" outerRadius={90} dataKey="value" label={({ name, value }) => `${name}: ${value}`} labelLine={false}>
-                          <Cell fill="#f59e0b" /><Cell fill="#10b981" /><Cell fill="#ef4444" />
-                        </Pie>
-                        <Tooltip /><Legend />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader><CardTitle className="text-base">Detalle de Entregas</CardTitle></CardHeader>
-                  <CardContent>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Consecutivo</TableHead><TableHead>Cliente</TableHead>
-                          <TableHead className="hidden sm:table-cell">Distribuidor</TableHead>
-                          <TableHead className="text-right">Total</TableHead><TableHead>Estado</TableHead>
-                          <TableHead className="hidden md:table-cell">Fecha Entrega</TableHead>
-                          <TableHead className="hidden lg:table-cell">Hora</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {entregas.slice(tp("entregas") * PAGE_SIZE, (tp("entregas") + 1) * PAGE_SIZE).map((entrega) => (
+            <Card>
+              <CardHeader><CardTitle className="text-base">Detalle de Entregas</CardTitle></CardHeader>
+              <CardContent>
+                <div className="overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Consecutivo</TableHead>
+                        <TableHead>Cliente</TableHead>
+                        <TableHead className="hidden sm:table-cell">Distribuidor</TableHead>
+                        <TableHead className="text-center">Productos</TableHead>
+                        <TableHead className="text-center">Dev.</TableHead>
+                        <TableHead className="text-right">Total</TableHead>
+                        <TableHead className="text-right hidden md:table-cell">V. Devuelto</TableHead>
+                        <TableHead>Estado</TableHead>
+                        <TableHead className="hidden md:table-cell">Fecha</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {entregas.length > 0 ? (
+                        entregas
+                          .filter((e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase()))
+                          .slice(tp("entregas") * PAGE_SIZE, (tp("entregas") + 1) * PAGE_SIZE)
+                          .map((entrega) => (
                           <TableRow key={entrega.id}>
                             <TableCell className="font-mono text-xs">{entrega.consecutivo || "-"}</TableCell>
-                            <TableCell>{entrega.clienteNombre || "-"}</TableCell>
-                            <TableCell className="hidden sm:table-cell text-muted-foreground">{entrega.distribuidorNombre || "-"}</TableCell>
-                            <TableCell className="text-right">{formatCurrency(entrega.total || 0)}</TableCell>
+                            <TableCell className="text-xs">{entrega.clienteNombre || "-"}</TableCell>
+                            <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">{entrega.distribuidorNombre || "-"}</TableCell>
+                            <TableCell className="text-center text-xs">{entrega.cantidadProductos ?? "-"}</TableCell>
+                            <TableCell className="text-center">
+                              {entrega.devolucionesCount ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-400">
+                                  <RotateCcw className="h-2.5 w-2.5" />
+                                  {entrega.devolucionesCount}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right text-xs font-semibold">{formatCurrency(entrega.total || 0)}</TableCell>
+                            <TableCell className="text-right text-xs text-amber-600 hidden md:table-cell">
+                              {entrega.totalDevuelto ? formatCurrency(entrega.totalDevuelto) : "—"}
+                            </TableCell>
                             <TableCell>
-                              <Badge variant={entrega.estado === "Entregada" ? "default" : entrega.estado === "Cancelada" ? "destructive" : "secondary"}>
+                              <Badge variant={entrega.estado === "Entregada" ? "default" : entrega.estado === "Cancelada" ? "destructive" : "secondary"} className="text-[10px]">
                                 {entrega.estado}
                               </Badge>
                             </TableCell>
-                            <TableCell className="hidden md:table-cell text-muted-foreground text-sm">{entrega.estado === "Entregada" ? entrega.fechaEntrega || "-" : "-"}</TableCell>
-                            <TableCell className="hidden lg:table-cell text-muted-foreground text-sm">{entrega.estado === "Entregada" ? entrega.horaEntrega || "-" : "-"}</TableCell>
+                            <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{entrega.fechaEntrega || "-"}</TableCell>
                           </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                    <Paginate dataKey="entregas" total={entregas.length} />
-                  </CardContent>
-                </Card>
-              </>
-            ) : (
-              <EmptyState message="No hay entregas registradas." />
-            )}
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={9} className="text-center py-8 text-muted-foreground text-sm">
+                            No hay entregas para los filtros seleccionados.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+                <Paginate dataKey="entregas" total={entregas.filter((e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase())).length} />
+              </CardContent>
+            </Card>
           </TabsContent>
 
           {/* ── Comparativa ───────────────────────────────────────────────── */}
