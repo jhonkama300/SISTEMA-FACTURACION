@@ -1542,153 +1542,95 @@ export default function FacturacionPage() {
       y = separatorY + 2
 
       // ═══════════════════════════════════════════════════════
-      // CAJAS DE INFORMACIÓN (con espacio separado)
+      // SECCIÓN COMPACTA: CLIENTE + FACTURA (2 columnas)
       // ═══════════════════════════════════════════════════════
 
-      y += 1
+      const headerH2 = 6.5
+      const boxPad2 = 3
+      const fieldH2 = 4.5
 
-      const boxW = (contentWidth / 2) - 2
-      const metaBoxX = margin + boxW + 4
-      const headerH = 7
-      const boxPad = 3.5
-      const fieldLineH = 3.6
+      // Columna izquierda: datos del cliente
+      const colLeft: [string, string][] = [["CLIENTE", factura.nombreCliente || "—"]]
+      if (factura.telefono) colLeft.push(["TELÉFONO", factura.telefono])
+      if (factura.razonSocial) colLeft.push(["RAZÓN SOCIAL", factura.razonSocial])
+      if (factura.poblacion) colLeft.push(["POBLACIÓN", factura.poblacion])
+      if (factura.direccion) colLeft.push(["DIRECCIÓN", factura.direccion])
 
-      const addField = (label: string, value: string, x: number, yPos: number, maxWidth: number): number => {
-        pdf.setFont("helvetica", "bold")
-        pdf.setFontSize(5.8)
-        pdf.setTextColor(...PRIMARY)
-        pdf.text(label, x, yPos)
-        pdf.setFont("helvetica", "normal")
-        pdf.setFontSize(8)
-        pdf.setTextColor(...DARK)
-        const displayValue = value || "—"
-        const lines = pdf.splitTextToSize(displayValue, maxWidth) as string[]
-        lines.forEach((line, i) => {
-          pdf.text(line, x, yPos + 3.8 + i * fieldLineH)
-        })
-        return yPos + 3.8 + lines.length * fieldLineH + 1.5
-      }
-
-      // ── Calcular altura dinámica ──────────────────────────────
-
-      // Layout 2 columnas para el bloque cliente
-      const col1Fields: [string, string][] = [["CLIENTE", factura.nombreCliente || "—"]]
-      if (factura.telefono) col1Fields.push(["TELÉFONO", factura.telefono])
-
-      const col2Fields: [string, string][] = []
-      if (factura.razonSocial) col2Fields.push(["RAZÓN SOCIAL", factura.razonSocial])
-      if (factura.poblacion) col2Fields.push(["POBLACIÓN", factura.poblacion])
-
-      // Dirección va en fila completa debajo de las columnas (evita truncado)
-      const fullWidthFields: [string, string][] = []
-      if (factura.direccion) fullWidthFields.push(["DIRECCIÓN", factura.direccion])
-
-      const metaFields: [string, string][] = []
+      // Columna derecha: datos de la factura
+      const colRight: [string, string][] = []
       const fechaFormateada = factura.fecha
         ? new Date(factura.fecha).toLocaleDateString("es-CO", { day: "2-digit", month: "long", year: "numeric" })
         : "—"
-      metaFields.push(["FECHA", fechaFormateada])
-      metaFields.push(["VENDEDOR", factura.vendedor || "—"])
-      if (factura.metodoPago) metaFields.push(["MÉTODO DE PAGO", factura.metodoPago])
-      if ((factura as any).condicionPago) metaFields.push(["CONDICIÓN DE PAGO", (factura as any).condicionPago])
+      colRight.push(["FECHA", fechaFormateada])
+      colRight.push(["VENDEDOR", factura.vendedor || "—"])
+      if (factura.metodoPago) colRight.push(["MÉTODO PAGO", factura.metodoPago])
+      if ((factura as any).condicionPago) colRight.push(["CONDIC. PAGO", (factura as any).condicionPago])
 
-      // Anchos disponibles por columna (restando padding lateral y gap entre columnas)
-      const col1W = (boxW / 2) - boxPad - 2
-      const col2W = (boxW / 2) - boxPad - 2
-      const fullFieldW = boxW - 2 * boxPad
+      const maxRows = Math.max(colLeft.length, colRight.length)
+      const contentH = maxRows * fieldH2 + 1
+      const unifiedH = headerH2 + boxPad2 + contentH + boxPad2
+      const midX = margin + contentWidth / 2
 
-      // Pre-calcular altura de cada columna contando líneas reales (para que valores
-      // largos como nombres o direcciones no se corten ni rompan la caja).
-      const fieldHeight = (val: string, w: number) => {
-        const lines = pdf.splitTextToSize(val || "—", w) as string[]
-        return 3.8 + lines.length * fieldLineH + 1.5
-      }
-      const col1H = col1Fields.reduce((acc, [, v]) => acc + fieldHeight(v, col1W), 0)
-      const col2H = col2Fields.reduce((acc, [, v]) => acc + fieldHeight(v, col2W), 0)
-      const fullH = fullWidthFields.reduce((acc, [, v]) => acc + fieldHeight(v, fullFieldW), 0)
-      const clientRowsH = Math.max(col1H, col2H)
-      const boxH = headerH + boxPad + clientRowsH + fullH + 4
-
-      const mCol1Fields = metaFields.slice(0, Math.ceil(metaFields.length / 2))
-      const mCol2Fields = metaFields.slice(Math.ceil(metaFields.length / 2))
-      const mCol1H = mCol1Fields.reduce((acc, [, v]) => acc + fieldHeight(v, col1W), 0)
-      const mCol2H = mCol2Fields.reduce((acc, [, v]) => acc + fieldHeight(v, col2W), 0)
-      const metaRowsH = Math.max(mCol1H, mCol2H)
-      const metaBoxH = headerH + boxPad + metaRowsH + 4
-      const finalBoxH = Math.max(boxH, metaBoxH)
-
-      // ── Caja CLIENTE ─────────────────────────────────────────
+      // Fondo caja unificada
       pdf.setFillColor(248, 250, 252)
-      pdf.roundedRect(margin, y, boxW, finalBoxH, 3, 3, "F")
+      pdf.roundedRect(margin, y, contentWidth, unifiedH, 3, 3, "F")
       pdf.setDrawColor(...LIGHT)
       pdf.setLineWidth(0.4)
-      pdf.roundedRect(margin, y, boxW, finalBoxH, 3, 3, "S")
+      pdf.roundedRect(margin, y, contentWidth, unifiedH, 3, 3, "S")
 
-      // Header con esquinas superiores redondeadas (fill rect encima para aplanar abajo)
+      // Header full-width con ambos títulos
       pdf.setFillColor(...PRIMARY)
-      pdf.roundedRect(margin, y, boxW, headerH, 3, 3, "F")
-      pdf.rect(margin, y + headerH / 2, boxW, headerH / 2, "F")
+      pdf.roundedRect(margin, y, contentWidth, headerH2, 3, 3, "F")
+      pdf.rect(margin, y + headerH2 / 2, contentWidth, headerH2 / 2, "F")
 
       pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(7.5)
+      pdf.setFontSize(7)
       pdf.setTextColor(...WHITE)
-      pdf.text("INFORMACIÓN DEL CLIENTE", margin + boxPad, y + 4.8)
+      pdf.text("INFORMACIÓN DEL CLIENTE", margin + boxPad2 + 0.5, y + 4.2)
+      pdf.text("DATOS DE FACTURA", midX + boxPad2 + 0.5, y + 4.2)
 
-      // Columna 1
-      const col1X = margin + boxPad
-      let c1Y = y + headerH + boxPad + 3
-      for (const [label, value] of col1Fields) {
-        c1Y = addField(label, value, col1X, c1Y, col1W)
-      }
-
-      // Columna 2
-      if (col2Fields.length > 0) {
-        const col2X = margin + boxW / 2 + 1
-        let c2Y = y + headerH + boxPad + 3
-        for (const [label, value] of col2Fields) {
-          c2Y = addField(label, value, col2X, c2Y, col2W)
-        }
-      }
-
-      // Dirección: fila completa bajo las columnas (usa todo el ancho de la caja)
-      if (fullWidthFields.length > 0) {
-        let fwY = y + headerH + boxPad + 3 + clientRowsH
-        for (const [label, value] of fullWidthFields) {
-          fwY = addField(label, value, col1X, fwY, fullFieldW)
-        }
-      }
-
-      // ── Caja DATOS FACTURA ───────────────────────────────────
-      pdf.setFillColor(248, 250, 252)
-      pdf.roundedRect(metaBoxX, y, boxW, finalBoxH, 3, 3, "F")
+      // Línea vertical divisoria entre secciones
       pdf.setDrawColor(...LIGHT)
-      pdf.roundedRect(metaBoxX, y, boxW, finalBoxH, 3, 3, "S")
+      pdf.setLineWidth(0.3)
+      pdf.line(midX, y + headerH2, midX, y + unifiedH)
 
-      pdf.setFillColor(...PRIMARY)
-      pdf.roundedRect(metaBoxX, y, boxW, headerH, 3, 3, "F")
-      pdf.rect(metaBoxX, y + headerH / 2, boxW, headerH / 2, "F")
+      // Render filas: "LABEL: valor" en la misma línea
+      const cw = contentWidth / 2 - boxPad2 - 2
+      let ry = y + headerH2 + boxPad2 + 1
+      for (let i = 0; i < maxRows; i++) {
+        for (const side of ["left", "right"] as const) {
+          const data = side === "left" ? colLeft : colRight
+          if (i >= data.length) continue
+          const x = side === "left" ? margin + boxPad2 : midX + boxPad2
+          const [label, value] = data[i]
 
-      pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(7.5)
-      pdf.setTextColor(...WHITE)
-      pdf.text("DATOS DE FACTURA", metaBoxX + boxPad, y + 4.8)
+          pdf.setFont("helvetica", "bold")
+          pdf.setFontSize(6.5)
+          pdf.setTextColor(...PRIMARY)
+          const labelStr = `${label}: `
+          pdf.text(labelStr, x, ry)
+          const labelW = pdf.getTextWidth(labelStr)
 
-      // Dividir en 2 columnas si hay 4+ campos
-      const mCol1 = metaFields.slice(0, Math.ceil(metaFields.length / 2))
-      const mCol2 = metaFields.slice(Math.ceil(metaFields.length / 2))
-      const m1X = metaBoxX + boxPad
-      const m2X = metaBoxX + boxW / 2 + 1
-      let mY = y + headerH + boxPad + 3
-      let m2Y = y + headerH + boxPad + 3
-
-      for (const [label, value] of mCol1) {
-        mY = addField(label, value, m1X, mY, col1W)
+          pdf.setFont("helvetica", "normal")
+          pdf.setFontSize(8)
+          pdf.setTextColor(...DARK)
+          const remainingW = cw - labelW
+          const valStr = value || "—"
+          if (remainingW > 10) {
+            const lines = pdf.splitTextToSize(valStr, remainingW) as string[]
+            pdf.text(lines[0], x + labelW, ry)
+            for (let li = 1; li < lines.length; li++) {
+              pdf.text(lines[li], x, ry + li * 3.6)
+            }
+          } else {
+            const lines = pdf.splitTextToSize(valStr, cw) as string[]
+            lines.forEach((line, li) => pdf.text(line, x, ry + 3.8 + li * 3.6))
+          }
+        }
+        ry += fieldH2
       }
-      for (const [label, value] of mCol2) {
-        m2Y = addField(label, value, m2X, m2Y, col2W)
-      }
 
-      y += finalBoxH + 6
+      y += unifiedH + 4
 
       // ═══════════════════════════════════════════════════════
       // TABLA DE PRODUCTOS (multi-página, 28 filas por página)
