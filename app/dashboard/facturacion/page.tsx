@@ -1856,13 +1856,8 @@ export default function FacturacionPage() {
         y += lineH
       }
 
-      // Subtotal bruto: calcular directo de productos (evita inconsistencia de datos guardados)
-      const grossFromProducts = productos.reduce((s: number, p: any) => {
-        return s + (p.cantidad || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0)
-      }, 0)
-      const subtotalBruto = grossFromProducts > 0
-        ? grossFromProducts
-        : (factura.subtotal || 0) + (factura.descuentoTotal || 0)
+      // Subtotal: usar valor original de BD (no el de productos ajustados por devolucion)
+      const subtotalBruto = (factura.subtotal || 0) + (factura.descuentoTotal || 0)
       if (subtotalBruto > 0) {
         drawTotalRow("SUBTOTAL:", subtotalBruto)
       }
@@ -1890,8 +1885,8 @@ export default function FacturacionPage() {
       pdf.line(totalsX, y, pageWidth - margin, y)
       y += 2.5
 
-      // Total final (original - devuelto)
-      const totalFinal = Math.max(0, (factura.vrFactura || factura.total || 0) - totalDevuelto)
+      // Total final
+      const totalFinal = Math.max(0, factura.total || 0)
       const totalBoxH = 11
 
       pdf.setFillColor(...SUCCESS)
@@ -2000,7 +1995,7 @@ export default function FacturacionPage() {
     (s: number, p: any) => s + (p.cantidadRestante || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0), 0
   )
   const detailDescGlobal = selectedFactura?.descuentoGlobal || 0
-  const detailSubtotal = detailTotalBruto || selectedFactura?.subtotal || 0
+  const detailSubtotal = selectedFactura?.subtotal || detailTotalBruto || 0
 
   const detailRows = detailProdsAdjusted.map((producto: any, idx: number) => {
     const cantidad = producto.cantidadRestante || 0
@@ -2295,10 +2290,10 @@ export default function FacturacionPage() {
                           {factura.devolucionEstado === "Aprobada" ? (
                             <div className="text-right">
                               <p className="text-sm text-slate-400 line-through">
-                                {formatCurrency(factura.vrFactura || factura.total || 0)}
+                                {formatCurrency(factura.subtotal || 0)}
                               </p>
                               <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
-                                {formatCurrency((factura.vrFactura || factura.total || 0) - (factura.totalDevuelto || 0))}
+                                {formatCurrency(factura.total || 0)}
                               </p>
                               <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
                                 NOTA CRÉDITO - {formatCurrency(factura.totalDevuelto || 0)}
@@ -2652,7 +2647,7 @@ export default function FacturacionPage() {
                       <span className="font-bold text-white text-sm tracking-widest uppercase">Total Factura</span>
                     </div>
                     <span className="font-extrabold text-white text-xl tabular-nums">
-                      {formatCurrency((selectedFactura.vrFactura || selectedFactura.total || 0) - (selectedFactura.totalDevuelto || 0))}
+                      {formatCurrency(selectedFactura.total || 0)}
                     </span>
                   </div>
                 </div>
