@@ -400,6 +400,7 @@ export default function ReportesPage() {
   const [filtroVentasVendedor, setFiltroVentasVendedor] = useState("todos")
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [filtroDistribuidor, setFiltroDistribuidor] = useState("todos")
+  const [entregaExpandId, setEntregaExpandId] = useState<string | null>(null)
   const entregaTabInitRef = useRef(false)
   const entregaLoadIdRef = useRef(0)
 
@@ -1553,54 +1554,262 @@ export default function ReportesPage() {
         (e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase())
       )
       const total = entregasFiltradas.reduce((s, e) => s + safeNumber(e.total), 0)
+      const montoNeto = entregasFiltradas.reduce((s, e) => s + safeNumber(e.total) - safeNumber(e.totalDevuelto), 0)
       const pendientes = entregasFiltradas.filter((e) => (e.estado || "Pendiente").toLowerCase() === "pendiente").length
       const entregadas = entregasFiltradas.filter((e) => (e.estado || "").toLowerCase() === "entregada").length
       const canceladas = entregasFiltradas.filter((e) => (e.estado || "").toLowerCase() === "cancelada").length
-      const rows = entregasFiltradas.length
-        ? entregasFiltradas.map((e) => [
-            e.consecutivo || e.id.slice(0, 8),
-            e.clienteNombre || "-",
-            e.distribuidorNombre || "-",
-            e.estado || "Pendiente",
-            e.fechaEntrega || toDMY(e.fechaCreacion),
-            formatMoney(e.total || 0),
-            e.devolucionesCount ? `Dev: ${e.devolucionesCount} (${formatMoney(e.totalDevuelto || 0)})` : "—",
-          ])
-        : emptyRow(7, "Sin entregas en el período")
 
-      await exportHtmlLikeReport({
-        title: "Reporte de Entregas",
-        fileBase: "reporte-entregas",
-        orientation: "l",
-        filters: buildFilters(
-          filtroEstado !== "todos" ? `Estado: ${filtroEstado}` : "Todos los estados",
-          "Distribuidor:",
-          filtroDistribuidor !== "todos" ? filtroDistribuidor! : "Todos"
-        ),
-        columns: [
-          { header: "Consecutivo", align: "left" },
-          { header: "Cliente", align: "left" },
-          { header: "Distribuidor", align: "left" },
-          { header: "Estado", align: "center" },
-          { header: "Fecha", align: "center" },
-          { header: "Total", align: "right" },
-          { header: "Devoluciones", align: "center" },
-        ],
-        rows,
-        foot: [
-          [
-            { content: "Totales", colSpan: 6, styles: { halign: "right", fontStyle: "bold" } },
-            { content: formatMoney(total), styles: { halign: "right", fontStyle: "bold" } },
-          ],
-        ],
-        summary: [
-          { label: "Entregas", value: formatCount(entregasFiltradas.length) },
-          { label: "Pendientes", value: formatCount(pendientes) },
-          { label: "Entregadas", value: formatCount(entregadas) },
-          { label: "Canceladas", value: formatCount(canceladas) },
-          { label: "Total", value: formatMoney(total) },
-        ],
+      const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter" })
+      const pw2 = pdf.internal.pageSize.getWidth()
+      const ph2 = pdf.internal.pageSize.getHeight()
+      const outer = 8, pad = 5
+      const x0 = outer, y0 = outer
+      const w0 = pw2 - outer * 2, h0 = ph2 - outer * 2
+      const cx = x0 + pad, cy = y0 + pad
+      const cw = w0 - pad * 2
+
+      // Pages tracking
+      let pageCount = 1
+      const addPage = () => { pdf.addPage(); pageCount++; y = cy + 2 }
+
+      // ── Draw page frame + footer ────────────────────────────────────────────
+      const drawFrame = () => {
+        const pp = pdf.getNumberOfPages()
+        for (let i = 1; i <= pp; i++) {
+          pdf.setPage(i)
+          pdf.setDrawColor(0, 0, 0)
+          pdf.setLineWidth(0.8)
+          pdf.rect(x0, y0, w0, h0)
+          const fy2 = y0 + h0 - pad
+          pdf.setLineWidth(0.4)
+          pdf.rect(cx, fy2, cw, 9)
+          pdf.setFont("helvetica", "normal")
+          pdf.setFontSize(9)
+          pdf.setTextColor(0, 0, 0)
+          pdf.text(new Date().toLocaleString("es-CO").replace(",", ""), cx + 2, fy2 + 6)
+          pdf.text(`Página ${i}`, cx + cw - 2, fy2 + 6, { align: "right" })
+        }
+      }
+
+      // ── Header ──────────────────────────────────────────────────────────────
+      const periodStr = rangeActive ? `${formatDMY(dateRange.start)} - ${formatDMY(dateRange.end)}` : ""
+      const periodH2 = periodStr ? 7 : 0, titleH2 = 12
+      pdf.setDrawColor(0, 0, 0)
+      pdf.setLineWidth(0.4)
+      pdf.rect(cx, cy, cw, periodH2 + titleH2)
+      if (periodStr) {
+        pdf.line(cx, cy + periodH2, cx + cw, cy + periodH2)
+        pdf.setFont("helvetica", "normal")
+        pdf.setFontSize(10)
+        pdf.setTextColor(0, 0, 0)
+        pdf.text(periodStr, cx + 2, cy + periodH2 - 2)
+      }
+      pdf.setFont("helvetica", "bold")
+      pdf.setFontSize(16)
+      pdf.setTextColor(0, 0, 0)
+      pdf.text("REPORTE DE ENTREGAS", cx + cw / 2, cy + periodH2 + titleH2 / 2 + 1, { align: "center", baseline: "middle" })
+
+      let y = cy + periodH2 + titleH2 + 4
+
+      // ── Filters ─────────────────────────────────────────────────────────────
+      pdf.setFont("helvetica", "bold")
+      pdf.setFontSize(8)
+      pdf.setTextColor(0, 0, 0)
+      const filterLines: string[] = []
+      filterLines.push(`Estado: ${filtroEstado !== "todos" ? filtroEstado : "Todos"}`)
+      filterLines.push(`Distribuidor: ${filtroDistribuidor !== "todos" ? filtroDistribuidor! : "Todos"}`)
+      filterLines.push(`Registros: ${entregasFiltradas.length}`)
+      filterLines.forEach((line) => { pdf.text(line, cx + 2, y); y += 4 })
+      y += 2
+
+      // ── Table header first ──────────────────────────────────────────────────
+      const colHeaders = ["Consec.", "Cliente", "Distribuidor", "Estado", "Total", "V. Devuelto", "Neto", "Unid.", "Dev."]
+
+      // ── Each entrega row + detail, one by one ──────────────────────────────
+      let rowTotal = 0
+      let rowCantProd = 0
+      let rowDevCount = 0
+      const HEADER_H = 7
+      const ROW_H = 6
+      // Column widths: Consec 8%, Cliente 20%, Distribuidor 20%, Estado 8%, Total 14%, V.Dev 11%, Neto 11%, Unid 4%, Dev 4%
+      const colWidths = [cw * 0.08, cw * 0.20, cw * 0.20, cw * 0.08, cw * 0.14, cw * 0.11, cw * 0.11, cw * 0.04, cw * 0.04]
+      const colAligns: ("left" | "center" | "right")[] = ["left", "left", "left", "left", "right", "right", "right", "center", "center"]
+
+      // Helper: draw a single cell
+      const drawCell = (x: number, w: number, text: string, align: "left" | "center" | "right", fontSize: number, bold: boolean, color: number[]) => {
+        pdf.setFont("helvetica", bold ? "bold" : "normal")
+        pdf.setFontSize(fontSize)
+        pdf.setTextColor(color[0], color[1], color[2])
+        const pad = 0.8
+        if (align === "right") {
+          pdf.text(text, x + w - pad, y + ROW_H / 2 + 1.5, { align: "right" })
+        } else if (align === "center") {
+          pdf.text(text, x + w / 2, y + ROW_H / 2 + 1.5, { align: "center" })
+        } else {
+          pdf.text(text, x + pad, y + ROW_H / 2 + 1.5)
+        }
+      }
+
+      // Truncate to fit width at given font size
+      const truncate = (text: string, maxWidth: number, fontSize: number): string => {
+        const charW = fontSize * 0.24 // approximate
+        const maxChars = Math.floor(maxWidth / charW)
+        if (maxChars < 1) return ""
+        return text.length > maxChars ? text.substring(0, maxChars - 1) + "…" : text
+      }
+
+      // Draw table header
+      const drawHeader = () => {
+        pdf.setFillColor(0, 0, 0)
+        pdf.rect(cx, y, cw, HEADER_H, "F")
+        pdf.setTextColor(255, 255, 255)
+        pdf.setFont("helvetica", "bold")
+        pdf.setFontSize(7)
+        let hx = cx
+        colHeaders.forEach((h, i) => {
+          pdf.text(h, hx + (colAligns[i] === "right" ? colWidths[i] - 1 : colAligns[i] === "center" ? colWidths[i] / 2 : 1), y + HEADER_H / 2 + 1, { align: colAligns[i] })
+          hx += colWidths[i]
+        })
+        y += HEADER_H
+      }
+
+      drawHeader()
+
+      for (const e of entregasFiltradas) {
+        if (y + ROW_H + 30 > y0 + h0 - pad) { addPage(); drawHeader() }
+
+        rowTotal += e.total || 0
+        rowCantProd += e.cantidadProductos || 0
+        rowDevCount += e.devolucionesCount || 0
+
+        const vals = [
+          truncate(e.consecutivo || "-", colWidths[0], 6),
+          truncate(e.clienteNombre || "-", colWidths[1], 6),
+          truncate(e.distribuidorNombre || "-", colWidths[2], 6),
+          truncate(e.estado || "-", colWidths[3], 6),
+          formatMoney(e.total || 0),
+          e.totalDevuelto ? formatMoney(e.totalDevuelto) : "—",
+          formatMoney((e.total || 0) - (e.totalDevuelto || 0)),
+          String(e.cantidadProductos ?? 0),
+          String(e.devolucionesCount ?? 0),
+        ]
+        // Truncate monetary values to fit 11-14% columns
+        vals[4] = truncate(vals[4], colWidths[4], 6)
+        vals[5] = truncate(vals[5], colWidths[5], 6)
+        vals[6] = truncate(vals[6], colWidths[6], 6)
+
+        pdf.setDrawColor(0, 0, 0)
+        pdf.setLineWidth(0.1)
+        pdf.rect(cx, y, cw, ROW_H)
+        let vx = cx
+        vals.forEach((v, i) => {
+          drawCell(vx, colWidths[i], String(v), colAligns[i], 6, false, [0, 0, 0])
+          vx += colWidths[i]
+        })
+        y += ROW_H
+
+        // Build dev qty map
+        const devQtyMap = new Map<string, number>()
+        if (e.devoluciones) {
+          for (const d of e.devoluciones) {
+            for (const p of (d.productos || [])) {
+              const k = `${p.codigo}|${p.nombre}`
+              devQtyMap.set(k, (devQtyMap.get(k) || 0) + p.cantidadDevuelta)
+            }
+          }
+        }
+
+        // Products detail
+        if (e.productos && e.productos.length > 0) {
+          if (y + 20 > y0 + h0 - pad) { addPage(); drawHeader() }
+          y += 5
+          pdf.setFont("helvetica", "bold")
+          pdf.setFontSize(7)
+          pdf.setTextColor(0, 0, 0)
+          pdf.text("Productos", cx + 2, y)
+          y += 4
+          for (const p of e.productos) {
+            const k = `${p.codigo || ""}|${p.nombre || ""}`
+            const devQty = devQtyMap.get(k) || 0
+            const restante = (p.cantidad || 0) - devQty
+            const parts = [
+              { text: truncate(p.nombre || "", colWidths[0] + colWidths[1], 5.5), w: colWidths[0] + colWidths[1], align: "left" as const },
+              { text: `O:${p.cantidad}`, w: colWidths[2] + colWidths[3], align: "left" as const },
+              { text: devQty ? `D:${devQty}` : "—", w: colWidths[4], align: "center" as const },
+              { text: String(restante), w: colWidths[5], align: "center" as const },
+              { text: truncate(formatMoney(restante * (p.precioUnitario || 0)), colWidths[6], 5.5), w: colWidths[6], align: "right" as const },
+            ]
+            let xx = cx
+            pdf.setFont("helvetica", "normal")
+            pdf.setFontSize(5.5)
+            pdf.setTextColor(0, 0, 0)
+            parts.forEach((part) => {
+              pdf.text(part.text, xx + (part.align === "right" ? part.w - 0.5 : 0.5), y, { align: part.align })
+              xx += part.w
+            })
+            y += 3
+          }
+        }
+
+        // Devoluciones detail
+        if (e.devoluciones && e.devoluciones.length > 0) {
+          if (y + 15 > y0 + h0 - pad) { addPage(); drawHeader() }
+          y += 2
+          pdf.setFont("helvetica", "bold")
+          pdf.setFontSize(7)
+          pdf.setTextColor(0, 0, 0)
+          pdf.text("Devoluciones", cx + 2, y)
+          y += 4
+          for (const d of e.devoluciones) {
+            const dName = truncate(d.productos?.map((p) => `${p.nombre} x${p.cantidadDevuelta}`).join(", ") || "—", colWidths[1] + colWidths[2] + colWidths[3], 5.5)
+            const devParts = [
+              { text: d.consecutivo, w: colWidths[0], align: "left" as const },
+              { text: dName, w: colWidths[1] + colWidths[2] + colWidths[3], align: "left" as const },
+              { text: truncate(formatMoney(d.total), colWidths[4] + colWidths[5] + colWidths[6], 5.5), w: colWidths[4] + colWidths[5] + colWidths[6], align: "right" as const },
+            ]
+            let xx = cx
+            pdf.setFont("helvetica", "normal")
+            pdf.setFontSize(5.5)
+            pdf.setTextColor(0, 0, 0)
+            devParts.forEach((part) => {
+              pdf.text(part.text, xx + (part.align === "right" ? part.w - 0.5 : 0.5), y, { align: part.align })
+              xx += part.w
+            })
+            y += 3
+          }
+        }
+
+        // Neto final line
+        if (e.totalDevuelto) {
+          y += 2
+          pdf.setFont("helvetica", "bold")
+          pdf.setFontSize(6.5)
+          pdf.setTextColor(0, 0, 0)
+          pdf.text(`Neto final: ${formatMoney((e.total || 0) - (e.totalDevuelto || 0))}`, cx + cw - 2, y, { align: "right" })
+          y += 5
+        }
+
+        y += 3
+      }
+
+      // Totals row
+      if (y + ROW_H > y0 + h0 - pad) addPage()
+      pdf.setFillColor(0, 0, 0)
+      pdf.rect(cx, y, cw, ROW_H, "F")
+      const totalVals = [
+        "TOTALES", "", "", "",
+        truncate(formatMoney(rowTotal), colWidths[4], 7),
+        "", truncate(formatMoney(montoNeto), colWidths[6], 7),
+        String(rowCantProd), String(rowDevCount),
+      ]
+      let tx = cx
+      totalVals.forEach((v, i) => {
+        drawCell(tx, colWidths[i], String(v), colAligns[i], 7, true, [255, 255, 255])
+        tx += colWidths[i]
       })
+
+      drawFrame()
+      pdf.save(`reporte-entregas.pdf`)
       return
     }
 
@@ -3683,20 +3892,25 @@ export default function ReportesPage() {
               <KPICard title="Canceladas"  value={entregasPorEstado.Cancelada}  icon={Truck} valueClass="text-red-600" />
             </div>
             <Card>
-              <CardHeader><CardTitle className="text-base">Detalle de Entregas</CardTitle></CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between gap-2">
+                <CardTitle className="text-base">Detalle de Entregas</CardTitle>
+                <span className="text-xs text-muted-foreground">Click en una fila para expandir</span>
+              </CardHeader>
               <CardContent>
-                <div className="overflow-x-auto">
+                <div className="overflow-auto max-h-[600px] rounded-lg border">
                   <Table>
-                    <TableHeader>
+                    <TableHeader className="sticky top-0 z-10 bg-card">
                       <TableRow>
+                        <TableHead className="w-8"></TableHead>
                         <TableHead>Consecutivo</TableHead>
                         <TableHead>Cliente</TableHead>
                         <TableHead className="hidden sm:table-cell">Distribuidor</TableHead>
-                        <TableHead className="text-center">Productos</TableHead>
-                        <TableHead className="text-center">Dev.</TableHead>
+                        <TableHead>Estado</TableHead>
                         <TableHead className="text-right">Total</TableHead>
                         <TableHead className="text-right hidden md:table-cell">V. Devuelto</TableHead>
-                        <TableHead>Estado</TableHead>
+                        <TableHead className="text-right hidden lg:table-cell bg-emerald-50/50">Neto</TableHead>
+                        <TableHead className="text-center">Unid.</TableHead>
+                        <TableHead className="text-center">Dev.</TableHead>
                         <TableHead className="hidden md:table-cell">Fecha</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -3705,37 +3919,91 @@ export default function ReportesPage() {
                         entregas
                           .filter((e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase()))
                           .slice(tp("entregas") * PAGE_SIZE, (tp("entregas") + 1) * PAGE_SIZE)
-                          .map((entrega) => (
-                          <TableRow key={entrega.id}>
-                            <TableCell className="font-mono text-xs">{entrega.consecutivo || "-"}</TableCell>
-                            <TableCell className="text-xs">{entrega.clienteNombre || "-"}</TableCell>
-                            <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">{entrega.distribuidorNombre || "-"}</TableCell>
-                            <TableCell className="text-center text-xs">{entrega.cantidadProductos ?? "-"}</TableCell>
-                            <TableCell className="text-center">
-                              {entrega.devolucionesCount ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-400">
-                                  <RotateCcw className="h-2.5 w-2.5" />
-                                  {entrega.devolucionesCount}
-                                </span>
-                              ) : (
-                                <span className="text-[10px] text-muted-foreground">—</span>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-right text-xs font-semibold">{formatCurrency(entrega.total || 0)}</TableCell>
-                            <TableCell className="text-right text-xs text-amber-600 hidden md:table-cell">
-                              {entrega.totalDevuelto ? formatCurrency(entrega.totalDevuelto) : "—"}
-                            </TableCell>
-                            <TableCell>
-                              <Badge variant={entrega.estado === "Entregada" ? "default" : entrega.estado === "Cancelada" ? "destructive" : "secondary"} className="text-[10px]">
-                                {entrega.estado}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{entrega.fechaEntrega || "-"}</TableCell>
-                          </TableRow>
-                        ))
+                          .flatMap((entrega) => {
+                            const isExpanded = entregaExpandId === entrega.id
+                            const items: React.ReactNode[] = []
+                            items.push(
+                              <TableRow key={entrega.id} className="cursor-pointer hover:bg-muted/50 border-b" onClick={() => setEntregaExpandId(isExpanded ? null : entrega.id)}>
+                                <TableCell className="text-xs text-muted-foreground">{isExpanded ? "▼" : "▶"}</TableCell>
+                                <TableCell className="font-mono text-xs font-semibold">{entrega.consecutivo || "-"}</TableCell>
+                                <TableCell className="text-xs">{entrega.clienteNombre || "-"}</TableCell>
+                                <TableCell className="hidden sm:table-cell text-xs text-muted-foreground">{entrega.distribuidorNombre || "-"}</TableCell>
+                                <TableCell>
+                                  <Badge variant={entrega.estado === "Entregada" ? "default" : entrega.estado === "Cancelada" ? "destructive" : "secondary"} className="text-[10px]">
+                                    {entrega.estado}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-semibold">{formatCurrency(entrega.total || 0)}</TableCell>
+                                <TableCell className="text-right text-xs text-amber-600 hidden md:table-cell">
+                                  {entrega.totalDevuelto ? formatCurrency(entrega.totalDevuelto) : "—"}
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-bold text-emerald-700 bg-emerald-50/50 hidden lg:table-cell">
+                                  {formatCurrency((entrega.total || 0) - (entrega.totalDevuelto || 0))}
+                                </TableCell>
+                                <TableCell className="text-center text-xs">{entrega.cantidadProductos ?? "-"}</TableCell>
+                                <TableCell className="text-center">
+                                  {entrega.devolucionesCount ? (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-400">
+                                      <RotateCcw className="h-2.5 w-2.5" />
+                                      {entrega.devolucionesCount}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] text-muted-foreground">—</span>
+                                  )}
+                                </TableCell>
+                                <TableCell className="hidden md:table-cell text-xs text-muted-foreground">{entrega.fechaEntrega || "-"}</TableCell>
+                              </TableRow>
+                            )
+                            if (isExpanded) {
+                              items.push(
+                                <TableRow key={`${entrega.id}-detail`} className="border-0">
+                                  <TableCell colSpan={11} className="p-0 border-b">
+                                    <div className="bg-slate-50 dark:bg-slate-900/30 px-6 py-3 space-y-3">
+                                      {entrega.productos && entrega.productos.length > 0 && (
+                                        <div>
+                                          <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wide mb-1">Productos</p>
+                                          {entrega.productos.map((p, pi) => {
+                                            const k = `${p.codigo || ""}|${p.nombre || ""}`
+                                            const devQty = entrega.devoluciones?.reduce((s, d) => s + (d.productos?.filter(dp => dp.codigo === p.codigo && dp.nombre === p.nombre).reduce((ss, dp) => ss + dp.cantidadDevuelta, 0) || 0), 0) || 0
+                                            const restante = (p.cantidad || 0) - devQty
+                                            return (
+                                              <div key={pi} className="flex items-center gap-4 text-xs py-1 border-b border-slate-200 dark:border-slate-700 last:border-0">
+                                                <span className="flex-1 font-medium">{p.nombre}</span>
+                                                <span className="w-12 text-center text-muted-foreground">Orig: {p.cantidad}</span>
+                                                <span className="w-16 text-center text-amber-600 font-semibold">{devQty > 0 ? `Dev: ${devQty}` : "—"}</span>
+                                                <span className="w-12 text-center font-bold">{restante}</span>
+                                                <span className="w-20 text-right font-semibold">{formatCurrency(restante * (p.precioUnitario || 0))}</span>
+                                              </div>
+                                            )
+                                          })}
+                                        </div>
+                                      )}
+                                      {entrega.devoluciones && entrega.devoluciones.length > 0 && (
+                                        <div>
+                                          <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 uppercase tracking-wide mb-1">Devoluciones</p>
+                                          {entrega.devoluciones.map((d, di) => (
+                                            <div key={di} className="flex items-center gap-4 text-xs py-1 border-b border-amber-200 dark:border-amber-800 last:border-0">
+                                              <span className="w-24 font-mono text-amber-700 font-semibold">{d.consecutivo}</span>
+                                              <span className="flex-1 text-muted-foreground">{d.productos?.map((p) => `${p.nombre} x${p.cantidadDevuelta}`).join(", ") || "—"}</span>
+                                              <span className="w-20 text-right font-bold text-amber-700">{formatCurrency(d.total)}</span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                      <div className="flex justify-end items-center gap-4 pt-1">
+                                        <span className="text-xs font-semibold">Neto final:</span>
+                                        <span className="text-sm font-bold text-emerald-600">{formatCurrency((entrega.total || 0) - (entrega.totalDevuelto || 0))}</span>
+                                      </div>
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            }
+                            return items
+                          })
                       ) : (
                         <TableRow>
-                          <TableCell colSpan={9} className="text-center py-8 text-muted-foreground text-sm">
+                          <TableCell colSpan={11} className="text-center py-8 text-muted-foreground text-sm">
                             No hay entregas para los filtros seleccionados.
                           </TableCell>
                         </TableRow>
