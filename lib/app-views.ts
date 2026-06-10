@@ -1,5 +1,14 @@
 export type AppViewKey = string
 
+export type CrudAction = "create" | "read" | "update" | "delete"
+
+export const CRUD_ACTIONS: { key: CrudAction; label: string }[] = [
+  { key: "create", label: "Crear" },
+  { key: "read", label: "Consultar" },
+  { key: "update", label: "Modificar" },
+  { key: "delete", label: "Eliminar" },
+]
+
 export const APP_VIEWS = [
   { key: "/dashboard", label: "Inicio" },
   { key: "/dashboard/ventas", label: "Ventas" },
@@ -18,7 +27,6 @@ export const APP_VIEWS = [
 ] as const satisfies ReadonlyArray<{ key: string; label: string }>
 
 export const DEFAULT_ROLE_VIEW_ACCESS: Record<string, string[]> = {
-  // Safety: keep admin with full access regardless of DB config.
   Administrador: APP_VIEWS.map((v) => v.key),
   Vendedor: ["/dashboard", "/dashboard/ventas", "/dashboard/clientes"],
   Distribuidor: ["/dashboard", "/dashboard/entregas", "/dashboard/clientes"],
@@ -29,7 +37,43 @@ export function normalizeViewKey(pathname: string): string {
   const exact = APP_VIEWS.some((v) => v.key === pathname)
   if (exact) return pathname
 
-  // Fallback: treat any dashboard sub-route as dashboard.
   if (pathname.startsWith("/dashboard")) return "/dashboard"
   return pathname
+}
+
+export function hasCrudPermission(allowedViews: string[], viewKey: string, action: CrudAction): boolean {
+  if (!allowedViews.includes(viewKey)) return false
+  if (action === "read") return true
+  return allowedViews.includes(`${viewKey}:${action}`)
+}
+
+export function getAllowedViewsForRead(allowedViews: string[]): string[] {
+  return allowedViews.filter((v) => !v.includes(":") && !v.startsWith("http"))
+}
+
+export function getCrudViewSuffix(viewKey: string, action: CrudAction): string {
+  if (action === "read") return viewKey
+  return `${viewKey}:${action}`
+}
+
+export function filterCrudSuffixes(allowedViews: string[]): string[] {
+  return allowedViews.filter((v) => !v.includes(":") && !v.startsWith("http"))
+}
+
+export function buildAllowedViews(viewKey: string, flags: Record<CrudAction, boolean>): string[] {
+  const result: string[] = []
+  if (flags.read) result.push(viewKey)
+  if (flags.read && flags.create) result.push(`${viewKey}:create`)
+  if (flags.read && flags.update) result.push(`${viewKey}:update`)
+  if (flags.read && flags.delete) result.push(`${viewKey}:delete`)
+  return result
+}
+
+export function getCrudFlags(allowedViews: string[], viewKey: string): Record<CrudAction, boolean> {
+  return {
+    create: hasCrudPermission(allowedViews, viewKey, "create"),
+    read: hasCrudPermission(allowedViews, viewKey, "read"),
+    update: hasCrudPermission(allowedViews, viewKey, "update"),
+    delete: hasCrudPermission(allowedViews, viewKey, "delete"),
+  }
 }

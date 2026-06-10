@@ -16,11 +16,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
-import { Loader2, Plus, Trash2, ShieldCheck } from "lucide-react"
+import { Loader2, Plus, Trash2, ShieldCheck, Eye, PenSquare, PlusCircle, XCircle } from "lucide-react"
 import { getInsforge } from "@/lib/insforge"
-import { APP_VIEWS, DEFAULT_ROLE_VIEW_ACCESS } from "@/lib/app-views"
+import {
+  APP_VIEWS,
+  CRUD_ACTIONS,
+  getCrudFlags,
+  buildAllowedViews,
+  type CrudAction,
+  filterCrudSuffixes,
+} from "@/lib/app-views"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 
@@ -31,14 +37,47 @@ type RoleRow = {
   allowed_views: string[]
 }
 
+type CrudDraft = Record<string, Record<CrudAction, boolean>>
+
 const SYSTEM_ROLES = new Set(["Administrador", "Vendedor", "Distribuidor"])
+
+function allCrudTrue(): Record<CrudAction, boolean> {
+  return { create: true, read: true, update: true, delete: true }
+}
+
+function allCrudFalse(): Record<CrudAction, boolean> {
+  return { create: false, read: false, update: false, delete: false }
+}
+
+function buildCrudDraft(views: string[]): CrudDraft {
+  const draft: CrudDraft = {}
+  for (const view of APP_VIEWS) {
+    draft[view.key] = getCrudFlags(views, view.key)
+  }
+  return draft
+}
+
+function draftToAllowedViews(draft: CrudDraft): string[] {
+  const result: string[] = []
+  for (const [viewKey, flags] of Object.entries(draft)) {
+    result.push(...buildAllowedViews(viewKey, flags))
+  }
+  return result
+}
+
+const CRUD_ICONS: Record<CrudAction, React.ReactNode> = {
+  read: <Eye className="h-3.5 w-3.5" />,
+  create: <PlusCircle className="h-3.5 w-3.5" />,
+  update: <PenSquare className="h-3.5 w-3.5" />,
+  delete: <XCircle className="h-3.5 w-3.5" />,
+}
 
 export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: () => void }) {
   const { toast } = useToast()
   const insforge = getInsforge()
 
   const [selectedRoleId, setSelectedRoleId] = useState<string>("")
-  const [draftViews, setDraftViews] = useState<Set<string>>(new Set())
+  const [draftCrud, setDraftCrud] = useState<CrudDraft>({})
   const [selectedRoleName, setSelectedRoleName] = useState("")
   const [selectedRoleDescription, setSelectedRoleDescription] = useState("")
   const [saving, setSaving] = useState(false)
@@ -83,12 +122,12 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
   // Keep selected role details and draft in sync when selection changes or roles update.
   useEffect(() => {
     if (!selectedRole) {
-      setDraftViews(new Set())
+      setDraftCrud({})
       setSelectedRoleName("")
       setSelectedRoleDescription("")
       return
     }
-    setDraftViews(new Set(selectedRole.allowed_views || []))
+    setDraftCrud(buildCrudDraft(selectedRole.allowed_views || []))
     setSelectedRoleName(selectedRole.name)
     setSelectedRoleDescription(selectedRole.description || "")
   }, [selectedRole])
@@ -100,11 +139,58 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
     setSelectedRoleId("")
   }, [visibleRoles, selectedRoleId, selectedRole])
 
-  const toggleView = (key: string) => {
-    setDraftViews((prev) => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
+  const toggleCrud = (viewKey: string, action: CrudAction) => {
+    setDraftCrud((prev) => {
+      const current = prev[viewKey] || allCrudFalse()
+      const nextFlags = { ...current }
+
+      if (action === "read") {
+        // Toggle read: if unchecking read, clear all sub-actions.
+        const newRead = !current.read
+        if (!newRead) {
+          return { ...prev, [viewKey]: { create: false, read: false, update: false, delete: false } }
+        }
+        nextFlags.read = true
+      } else if (action === "create") {
+        // Toggle create: if enabling, ensure read is on.
+        nextFlags.create = !current.create
+        if (nextFlags.create) nextFlags.read = true
+      } else if (action === "update") {
+        nextFlags.update = !current.update
+        if (nextFlags.update) nextFlags.read = true
+      } else if (action === "delete") {
+        nextFlags.delete = !current.delete
+        if (nextFlags.delete) nextFlags.read = true
+      }
+
+      return { ...prev, [viewKey]: nextFlags }
+    })
+  }
+
+  const toggleModule = (viewKey: string) => {
+    setDraftCrud((prev) => {
+      const current = prev[viewKey]
+      const allOn = current && current.create && current.read && current.update && current.delete
+      return { ...prev, [viewKey]: allOn ? allCrudFalse() : allCrudTrue() }
+    })
+  }
+
+  const selectAllCrud = () => {
+    setDraftCrud((prev) => {
+      const next: CrudDraft = {}
+      for (const view of APP_VIEWS) {
+        next[view.key] = allCrudTrue()
+      }
+      return next
+    })
+  }
+
+  const deselectAllCrud = () => {
+    setDraftCrud((prev) => {
+      const next: CrudDraft = {}
+      for (const view of APP_VIEWS) {
+        next[view.key] = allCrudFalse()
+      }
       return next
     })
   }
@@ -127,7 +213,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
       const { error } = await insforge.database.from("roles").insert({
         name,
         description,
-        allowed_views: ["/dashboard"],
+        allowed_views: ["/dashboard", "/dashboard:create", "/dashboard:update", "/dashboard:delete"],
       })
       if (error) throw error
 
@@ -176,7 +262,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
 
     try {
       setSaving(true)
-      const nextViews = Array.from(draftViews)
+      const nextViews = draftToAllowedViews(draftCrud)
       const updates: Record<string, unknown> = {
         allowed_views: nextViews,
         description: trimmedDescription,
@@ -230,7 +316,6 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
     try {
       setDeleteBusy(true)
 
-      // Prevent deleting roles in use.
       const { data: inUse } = await insforge.database
         .from("usuarios")
         .select("id")
@@ -266,6 +351,10 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
     }
   }
 
+  const enabledViewsCount = useMemo(() => {
+    return Object.values(draftCrud).filter((f) => f.read).length
+  }, [draftCrud])
+
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
       <Card>
@@ -274,7 +363,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
             <ShieldCheck className="h-5 w-5 text-primary" />
             Roles
           </CardTitle>
-          <CardDescription>Gestiona roles y permisos de acceso a vistas.</CardDescription>
+          <CardDescription>Gestiona roles y permisos de acceso.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
@@ -361,7 +450,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center justify-between gap-2">
-            <span>Permisos por Vista</span>
+            <span>Permisos CRUD por Módulo</span>
             <div className="flex items-center gap-2">
               <Button onClick={() => setShowSaveConfirm(true)} disabled={!selectedRole || saving || loading}>
                 {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
@@ -371,35 +460,82 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
           </CardTitle>
           <CardDescription>
             {selectedRole
-              ? `Define las vistas habilitadas para el rol ${selectedRole.name}.`
-              : "Selecciona un rol para editar permisos."}
+              ? `Define los permisos de ${selectedRole.name} para crear, consultar, modificar y eliminar en cada módulo.`
+              : "Selecciona un rol de la izquierda para editar sus permisos."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           {selectedRole ? (
             <>
-              <div className="grid gap-3 md:grid-cols-2">
+              {selectedRole.name !== "Administrador" && (
+                <div className="flex items-center gap-2 pb-1">
+                  <Button variant="outline" size="sm" onClick={selectAllCrud} className="text-xs h-7 gap-1">
+                    <PlusCircle className="h-3.5 w-3.5" />
+                    Seleccionar todo
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={deselectAllCrud} className="text-xs h-7 gap-1">
+                    <XCircle className="h-3.5 w-3.5" />
+                    Desseleccionar todo
+                  </Button>
+                </div>
+              )}
+              <div className="grid gap-3">
                 {APP_VIEWS.map((view) => {
-                  const checked = draftViews.has(view.key)
-                  const disabled = selectedRole.name === "Administrador"
+                  const isAdmin = selectedRole.name === "Administrador"
+                  const flags = draftCrud[view.key] || allCrudFalse()
+
                   return (
-                    <label
+                    <div
                       key={view.key}
-                      className={
-                        "flex items-center gap-3 rounded-lg border px-3 py-2 " +
-                        (disabled ? "opacity-70" : "hover:bg-muted")
-                      }
+                      className={"rounded-lg border px-3 py-2.5 " + (isAdmin ? "opacity-70" : "")}
                     >
-                      <Checkbox
-                        checked={checked}
-                        onCheckedChange={() => toggleView(view.key)}
-                        disabled={disabled}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-foreground truncate">{view.label}</p>
-                        <p className="text-xs text-muted-foreground truncate">{view.key}</p>
+                      <div className="flex items-center justify-between mb-2">
+                        <div className="flex items-center gap-2">
+                          <Checkbox
+                            checked={flags.read}
+                            onCheckedChange={() => !isAdmin && toggleModule(view.key)}
+                            disabled={isAdmin}
+                            className="data-[state=checked]:bg-primary"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-foreground truncate">{view.label}</p>
+                            <p className="text-xs text-muted-foreground truncate">{view.key}</p>
+                          </div>
+                        </div>
+                        {flags.read && (
+                          <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                            {["create", "update", "delete"].filter((a) => flags[a as CrudAction]).length + 1}/4
+                          </span>
+                        )}
                       </div>
-                    </label>
+                      {flags.read && (
+                        <div className="flex flex-wrap gap-1.5 pl-7">
+                          {CRUD_ACTIONS.filter((a) => a.key !== "read").map((action) => {
+                            const checked = flags[action.key]
+                            return (
+                              <label
+                                key={action.key}
+                                className={
+                                  "flex items-center gap-1.5 rounded-md border px-2 py-1 cursor-pointer transition-colors text-xs " +
+                                  (checked
+                                    ? "bg-primary/10 border-primary/30 text-primary"
+                                    : "hover:bg-muted border-border text-muted-foreground")
+                                }
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  onCheckedChange={() => toggleCrud(view.key, action.key)}
+                                  disabled={isAdmin}
+                                  className="data-[state=checked]:bg-primary"
+                                />
+                                {CRUD_ICONS[action.key]}
+                                {action.label}
+                              </label>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
                   )
                 })}
               </div>
@@ -412,7 +548,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
 
           <div className="flex items-center justify-between gap-3 pt-2">
             <div className="text-xs text-muted-foreground">
-              {selectedRole ? `Vistas habilitadas: ${draftViews.size}` : ""}
+              {selectedRole ? `Módulos habilitados: ${enabledViewsCount} de ${APP_VIEWS.length}` : ""}
             </div>
             <Button
               variant="destructive"

@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react"
 import { getInsforge } from "@/lib/insforge"
 import { useRealtime } from "@/contexts/realtime-provider"
-import { DEFAULT_ROLE_VIEW_ACCESS, normalizeViewKey } from "@/lib/app-views"
+import { DEFAULT_ROLE_VIEW_ACCESS, normalizeViewKey, hasCrudPermission, type CrudAction, filterCrudSuffixes } from "@/lib/app-views"
 
 export type UserRole = string
 
@@ -32,6 +32,7 @@ interface AuthContextType {
   permissionsLoading: boolean
   allowedViews: string[]
   canAccessView: (viewKey: string) => boolean
+  can: (viewKey: string, action: CrudAction) => boolean
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -66,14 +67,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { subscribe, unsubscribe, isConnected } = useRealtime()
 
   const [allowedViews, setAllowedViews] = useState<string[]>([])
+  const [rawAllowedViews, setRawAllowedViews] = useState<string[]>([])
   const [permissionsLoading, setPermissionsLoading] = useState(false)
 
   const loadRoleViews = useCallback(async (role: string) => {
     const normalizedRole = String(role || "").trim()
 
-    // Safety: admin always has full access.
     if (normalizedRole === "Administrador") {
       setAllowedViews(DEFAULT_ROLE_VIEW_ACCESS.Administrador)
+      setRawAllowedViews(DEFAULT_ROLE_VIEW_ACCESS.Administrador)
       setPermissionsLoading(false)
       return
     }
@@ -90,7 +92,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!error && data && data.length > 0) {
         const raw = (data[0] as any)?.allowed_views
         const views = Array.isArray(raw) ? raw.map((v) => String(v)) : []
-        setAllowedViews(views)
+        setRawAllowedViews(views)
+        setAllowedViews(filterCrudSuffixes(views))
         return
       }
     } catch {
@@ -99,7 +102,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPermissionsLoading(false)
     }
 
-    setAllowedViews(DEFAULT_ROLE_VIEW_ACCESS[normalizedRole] || ["/dashboard"])
+    const fallback = DEFAULT_ROLE_VIEW_ACCESS[normalizedRole] || ["/dashboard"]
+    setRawAllowedViews(fallback)
+    setAllowedViews(fallback)
   }, [])
 
   const persistUser = useCallback((u: Usuario | null) => {
@@ -364,14 +369,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const canAccessView = useCallback((viewKey: string) => {
     const v = normalizeViewKey(viewKey)
 
-    // Not authenticated users never access protected views.
     if (!user) return false
 
-    // Safety: admin always has full access.
     if (String(user.rol).trim() === "Administrador") return true
 
     return allowedViews.includes(v)
   }, [user, allowedViews])
+
+  const can = useCallback((viewKey: string, action: CrudAction) => {
+    const v = normalizeViewKey(viewKey)
+
+    if (!user) return false
+
+    if (String(user.rol).trim() === "Administrador") return true
+
+    return hasCrudPermission(rawAllowedViews, v, action)
+  }, [user, rawAllowedViews])
 
   // Keep role permissions in sync when roles table changes.
   useEffect(() => {
@@ -475,7 +488,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user?.id, user?.rol, isConnected, subscribe, unsubscribe, persistUser, loadRoleViews])
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, updateUser, isAuthenticated: !!user, permissionsLoading, allowedViews, canAccessView }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, updateUser, isAuthenticated: !!user, permissionsLoading, allowedViews, canAccessView, can }}>
       {children}
     </AuthContext.Provider>
   )
