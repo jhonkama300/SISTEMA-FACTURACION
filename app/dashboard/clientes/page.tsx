@@ -90,7 +90,7 @@ interface Vendedor {
 }
 
 export default function ClientesPage() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const { toast } = useToast()
   
   const [clientes, setClientes] = useState<Cliente[]>([])
@@ -123,7 +123,6 @@ export default function ClientesPage() {
   // Check roles
   const isAdmin = user?.rol === "Administrador"
   const isVendedor = user?.rol === "Vendedor"
-  const canRegisterClients = isAdmin || isVendedor
 
   // Realtime data loading
   const loadClientesData = useCallback(async () => {
@@ -219,7 +218,7 @@ export default function ClientesPage() {
   const handleAddCliente = (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!canRegisterClients) {
+    if (!can("/dashboard/clientes", "create")) {
       toast({
         title: "Acceso denegado",
         description: "No tiene permisos para registrar clientes",
@@ -306,6 +305,15 @@ export default function ClientesPage() {
   const handleEditCliente = (e: React.FormEvent) => {
     e.preventDefault()
 
+    if (!can("/dashboard/clientes", "update")) {
+      toast({
+        title: "Acceso denegado",
+        description: "No tiene permisos para modificar clientes",
+        variant: "destructive"
+      })
+      return
+    }
+
     if (!selectedCliente || !cliNombre) {
       toast({
         title: "Error",
@@ -378,10 +386,10 @@ export default function ClientesPage() {
   const handleDeleteCliente = useCallback(async () => {
     if (!selectedCliente) return
     
-    if (!isAdmin) {
+    if (!can("/dashboard/clientes", "delete")) {
       toast({
         title: "Acceso denegado",
-        description: "Solo los administradores pueden eliminar clientes",
+        description: "No tiene permisos para eliminar clientes",
         variant: "destructive"
       })
       return
@@ -486,7 +494,7 @@ export default function ClientesPage() {
               </CardTitle>
               <CardDescription>{filteredClientes.length} clientes encontrados</CardDescription>
             </div>
-            {canRegisterClients && (
+            {can("/dashboard/clientes", "create") && (
               <Button onClick={() => {
                 resetClienteForm()
                 setAddClienteOpen(true)
@@ -549,11 +557,13 @@ export default function ClientesPage() {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => openEditDialog(cliente)}>
-                            <Edit className="mr-2 h-4 w-4" />
-                            Editar
-                          </DropdownMenuItem>
-                          {isAdmin && (
+                          {can("/dashboard/clientes", "update") && (
+                            <DropdownMenuItem onClick={() => openEditDialog(cliente)}>
+                              <Edit className="mr-2 h-4 w-4" />
+                              Editar
+                            </DropdownMenuItem>
+                          )}
+                          {can("/dashboard/clientes", "delete") && (
                             <DropdownMenuItem 
                               onClick={() => openDeleteDialog(cliente)}
                               className="text-destructive"
@@ -643,11 +653,13 @@ export default function ClientesPage() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => openEditDialog(cliente)}>
-                              <Edit className="mr-2 h-4 w-4" />
-                              Editar
-                            </DropdownMenuItem>
-                            {isAdmin && (
+                            {can("/dashboard/clientes", "update") && (
+                              <DropdownMenuItem onClick={() => openEditDialog(cliente)}>
+                                <Edit className="mr-2 h-4 w-4" />
+                                Editar
+                              </DropdownMenuItem>
+                            )}
+                            {can("/dashboard/clientes", "delete") && (
                               <DropdownMenuItem 
                                 onClick={() => openDeleteDialog(cliente)}
                                 className="text-destructive"
