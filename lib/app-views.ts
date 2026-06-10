@@ -9,22 +9,28 @@ export const CRUD_ACTIONS: { key: CrudAction; label: string }[] = [
   { key: "delete", label: "Eliminar" },
 ]
 
-export const APP_VIEWS = [
+export type AppView = {
+  key: string
+  label: string
+  hasCrud?: boolean
+}
+
+export const APP_VIEWS: AppView[] = [
   { key: "/dashboard", label: "Inicio" },
-  { key: "/dashboard/ventas", label: "Ventas" },
-  { key: "/dashboard/facturacion", label: "Facturas" },
+  { key: "/dashboard/ventas", label: "Ventas", hasCrud: true },
+  { key: "/dashboard/facturacion", label: "Facturas", hasCrud: true },
   { key: "/dashboard/cargue", label: "Cargue" },
-  { key: "/dashboard/devoluciones", label: "Devoluciones" },
-  { key: "/dashboard/entregas", label: "Entregas" },
-  { key: "/dashboard/compras", label: "Compras" },
-  { key: "/dashboard/gastos", label: "Gastos / Deudas" },
-  { key: "/dashboard/inventario", label: "Inventario" },
-  { key: "/dashboard/clientes", label: "Clientes" },
-  { key: "/dashboard/proveedores-categorias", label: "Proveedores" },
+  { key: "/dashboard/devoluciones", label: "Devoluciones", hasCrud: true },
+  { key: "/dashboard/entregas", label: "Entregas", hasCrud: true },
+  { key: "/dashboard/compras", label: "Compras", hasCrud: true },
+  { key: "/dashboard/gastos", label: "Gastos / Deudas", hasCrud: true },
+  { key: "/dashboard/inventario", label: "Inventario", hasCrud: true },
+  { key: "/dashboard/clientes", label: "Clientes", hasCrud: true },
+  { key: "/dashboard/proveedores-categorias", label: "Proveedores", hasCrud: true },
   { key: "/dashboard/reportes", label: "Reportes" },
-  { key: "/dashboard/usuarios", label: "Usuarios" },
+  { key: "/dashboard/usuarios", label: "Usuarios", hasCrud: true },
   { key: "/dashboard/configuracion", label: "Configuraciones" },
-] as const satisfies ReadonlyArray<{ key: string; label: string }>
+]
 
 export const DEFAULT_ROLE_VIEW_ACCESS: Record<string, string[]> = {
   Administrador: APP_VIEWS.map((v) => v.key),

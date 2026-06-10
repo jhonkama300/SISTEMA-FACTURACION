@@ -120,7 +120,7 @@ const getColorClass = (color: string) => {
 }
 
 export default function ProveedoresCategoriasPage() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const { toast } = useToast()
   
   const [categorias, setCategorias] = useState<Categoria[]>([])
@@ -186,9 +186,6 @@ export default function ProveedoresCategoriasPage() {
   // Gasto detail modal state
   const [gastoDetalleModalOpen, setGastoDetalleModalOpen] = useState(false)
   const [selectedGastoDetalle, setSelectedGastoDetalle] = useState<any>(null)
-
-  // Check roles
-  const isAdmin = user?.rol === "Administrador"
 
   // Realtime data loading
   const loadProvCatData = useCallback(async () => {
@@ -258,6 +255,11 @@ export default function ProveedoresCategoriasPage() {
   const handleAddCategoria = (e: React.FormEvent) => {
     e.preventDefault()
 
+    if (!can("/dashboard/proveedores-categorias", "create")) {
+      toast({ title: "Acceso denegado", description: "No tiene permisos para crear categorías", variant: "destructive" })
+      return
+    }
+
     if (!catNombre) {
       toast({
         title: "Error",
@@ -300,6 +302,11 @@ export default function ProveedoresCategoriasPage() {
 
   const handleEditCategoria = (e: React.FormEvent) => {
     e.preventDefault()
+
+    if (!can("/dashboard/proveedores-categorias", "update")) {
+      toast({ title: "Acceso denegado", description: "No tiene permisos para editar categorías", variant: "destructive" })
+      return
+    }
 
     if (!selectedCategoria || !catNombre) {
       toast({
@@ -348,6 +355,11 @@ export default function ProveedoresCategoriasPage() {
 
   const handleDeleteCategoria = useCallback(async () => {
     if (!selectedCategoria) return
+
+    if (!can("/dashboard/proveedores-categorias", "delete")) {
+      toast({ title: "Acceso denegado", description: "No tiene permisos para eliminar categorías", variant: "destructive" })
+      return
+    }
 
     try {
       const insforge = getInsforge()
@@ -401,10 +413,10 @@ export default function ProveedoresCategoriasPage() {
   const handleAddProveedor = (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!isAdmin) {
+    if (!can("/dashboard/proveedores-categorias", "create")) {
       toast({
         title: "Acceso denegado",
-        description: "Solo los administradores pueden registrar proveedores",
+        description: "No tiene permisos para registrar proveedores",
         variant: "destructive"
       })
       return
@@ -540,10 +552,10 @@ export default function ProveedoresCategoriasPage() {
   }, [selectedProveedor, toast])
 
   const openEditProveedor = useCallback((proveedor: Proveedor) => {
-    if (!isAdmin) {
+    if (!can("/dashboard/proveedores-categorias", "update")) {
       toast({
         title: "Acceso denegado",
-        description: "Solo los administradores pueden editar proveedores",
+        description: "No tiene permisos para editar proveedores",
         variant: "destructive"
       })
       return
@@ -561,13 +573,13 @@ export default function ProveedoresCategoriasPage() {
     setProvCategoriaId(proveedor.categoria_id)
     setProvEstado(proveedor.estado)
     setEditProveedorOpen(true)
-  }, [isAdmin, toast])
+  }, [can, toast])
 
   const openDeleteProveedor = useCallback((proveedor: Proveedor) => {
-    if (!isAdmin) {
+    if (!can("/dashboard/proveedores-categorias", "delete")) {
       toast({
         title: "Acceso denegado",
-        description: "Solo los administradores pueden eliminar proveedores",
+        description: "No tiene permisos para eliminar proveedores",
         variant: "destructive"
       })
       return
@@ -575,7 +587,7 @@ export default function ProveedoresCategoriasPage() {
     
     setSelectedProveedor(proveedor)
     setDeleteProveedorOpen(true)
-  }, [isAdmin, toast])
+  }, [can, toast])
 
   const getCategoriaName = (id: string) => {
     return categorias.find(c => c.id === id)?.nombre || "Sin categoría"
@@ -848,7 +860,7 @@ export default function ProveedoresCategoriasPage() {
                       onChange={(e) => setSearchTerm(e.target.value)}
                     />
                   </div>
-                  {isAdmin && (
+                  {can("/dashboard/proveedores-categorias", "create") && (
                     <Button onClick={() => setAddProveedorOpen(true)}>
                       <Plus className="mr-2 h-4 w-4" />
                       Nuevo
@@ -882,17 +894,21 @@ export default function ProveedoresCategoriasPage() {
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => openEditProveedor(proveedor)}>
-                                  <Edit className="mr-2 h-4 w-4" />
-                                  Editar
-                                </DropdownMenuItem>
-                                <DropdownMenuItem 
-                                  className="text-red-600"
-                                  onClick={() => openDeleteProveedor(proveedor)}
-                                >
-                                  <Trash2 className="mr-2 h-4 w-4" />
-                                  Eliminar
-                                </DropdownMenuItem>
+                                {can("/dashboard/proveedores-categorias", "update") && (
+                                  <DropdownMenuItem onClick={() => openEditProveedor(proveedor)}>
+                                    <Edit className="mr-2 h-4 w-4" />
+                                    Editar
+                                  </DropdownMenuItem>
+                                )}
+                                {can("/dashboard/proveedores-categorias", "delete") && (
+                                  <DropdownMenuItem 
+                                    className="text-red-600"
+                                    onClick={() => openDeleteProveedor(proveedor)}
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    Eliminar
+                                  </DropdownMenuItem>
+                                )}
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </div>
@@ -1020,17 +1036,21 @@ export default function ProveedoresCategoriasPage() {
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuItem onClick={() => openEditProveedor(proveedor)}>
-                                  <Edit className="mr-2 h-4 w-4" />
-                                  Editar
-                                </DropdownMenuItem>
-                                <DropdownMenuItem 
-                                  className="text-red-600"
-                                  onClick={() => openDeleteProveedor(proveedor)}
-                                >
-                                  <Trash2 className="mr-2 h-4 w-4" />
-                                  Eliminar
-                                </DropdownMenuItem>
+                                {can("/dashboard/proveedores-categorias", "update") && (
+                                  <DropdownMenuItem onClick={() => openEditProveedor(proveedor)}>
+                                    <Edit className="mr-2 h-4 w-4" />
+                                    Editar
+                                  </DropdownMenuItem>
+                                )}
+                                {can("/dashboard/proveedores-categorias", "delete") && (
+                                  <DropdownMenuItem 
+                                    className="text-red-600"
+                                    onClick={() => openDeleteProveedor(proveedor)}
+                                  >
+                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    Eliminar
+                                  </DropdownMenuItem>
+                                )}
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </TableCell>

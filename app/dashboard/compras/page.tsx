@@ -95,7 +95,7 @@ interface Compra {
 }
 
 export default function ComprasPage() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const { toast } = useToast()
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState("")
@@ -784,7 +784,7 @@ export default function ComprasPage() {
                                   <span className="hidden sm:inline">Ver</span>
                                 </Button>
                             
-                            {compra.estado === "Pendiente" && user?.rol === "Administrador" && (
+                            {compra.estado === "Pendiente" && can("/dashboard/compras", "update") && (
                               <>
                                 <Button
                                   size="sm"

@@ -184,9 +184,8 @@ function generateEan13(): string {
 }
 
 export default function InventarioPage() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const { toast } = useToast()
-  const isAdmin = user?.rol === "Administrador"
 
   const [productos, setProductos] = useState<Producto[]>([])
   const [categorias, setCategorias] = useState<Categoria[]>([])
@@ -1188,17 +1187,17 @@ export default function InventarioPage() {
                                     <Eye className="mr-2 h-4 w-4" />
                                     Ver Detalle
                                   </DropdownMenuItem>
-                                  {isAdmin && (
-                                    <>
-                                      <DropdownMenuItem onClick={() => openEditDialog(producto)}>
-                                        <Edit className="mr-2 h-4 w-4" />
-                                        Editar
-                                      </DropdownMenuItem>
-                                      <DropdownMenuItem onClick={() => openDeleteDialog(producto)} className="text-destructive">
-                                        <Trash2 className="mr-2 h-4 w-4" />
-                                        Eliminar
-                                      </DropdownMenuItem>
-                                    </>
+                                  {can("/dashboard/inventario", "update") && (
+                                    <DropdownMenuItem onClick={() => openEditDialog(producto)}>
+                                      <Edit className="mr-2 h-4 w-4" />
+                                      Editar
+                                    </DropdownMenuItem>
+                                  )}
+                                  {can("/dashboard/inventario", "delete") && (
+                                    <DropdownMenuItem onClick={() => openDeleteDialog(producto)} className="text-destructive">
+                                      <Trash2 className="mr-2 h-4 w-4" />
+                                      Eliminar
+                                    </DropdownMenuItem>
                                   )}
                                 </DropdownMenuContent>
                               </DropdownMenu>

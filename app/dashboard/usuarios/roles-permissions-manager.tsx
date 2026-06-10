@@ -60,7 +60,12 @@ function buildCrudDraft(views: string[]): CrudDraft {
 function draftToAllowedViews(draft: CrudDraft): string[] {
   const result: string[] = []
   for (const [viewKey, flags] of Object.entries(draft)) {
-    result.push(...buildAllowedViews(viewKey, flags))
+    const view = APP_VIEWS.find((v) => v.key === viewKey)
+    if (view?.hasCrud) {
+      result.push(...buildAllowedViews(viewKey, flags))
+    } else if (flags.read) {
+      result.push(viewKey)
+    }
   }
   return result
 }
@@ -140,19 +145,20 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
   }, [visibleRoles, selectedRoleId, selectedRole])
 
   const toggleCrud = (viewKey: string, action: CrudAction) => {
+    const view = APP_VIEWS.find((v) => v.key === viewKey)
+    if (!view?.hasCrud && action !== "read") return
+
     setDraftCrud((prev) => {
       const current = prev[viewKey] || allCrudFalse()
       const nextFlags = { ...current }
 
       if (action === "read") {
-        // Toggle read: if unchecking read, clear all sub-actions.
         const newRead = !current.read
         if (!newRead) {
           return { ...prev, [viewKey]: { create: false, read: false, update: false, delete: false } }
         }
         nextFlags.read = true
       } else if (action === "create") {
-        // Toggle create: if enabling, ensure read is on.
         nextFlags.create = !current.create
         if (nextFlags.create) nextFlags.read = true
       } else if (action === "update") {
@@ -168,10 +174,14 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
   }
 
   const toggleModule = (viewKey: string) => {
+    const view = APP_VIEWS.find((v) => v.key === viewKey)
     setDraftCrud((prev) => {
       const current = prev[viewKey]
-      const allOn = current && current.create && current.read && current.update && current.delete
-      return { ...prev, [viewKey]: allOn ? allCrudFalse() : allCrudTrue() }
+      if (view?.hasCrud) {
+        const allOn = current && current.create && current.read && current.update && current.delete
+        return { ...prev, [viewKey]: allOn ? allCrudFalse() : allCrudTrue() }
+      }
+      return { ...prev, [viewKey]: { ...allCrudFalse(), read: !current?.read } }
     })
   }
 
@@ -489,7 +499,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
                       key={view.key}
                       className={"rounded-lg border px-3 py-2.5 " + (isAdmin ? "opacity-70" : "")}
                     >
-                      <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center justify-between mb-1">
                         <div className="flex items-center gap-2">
                           <Checkbox
                             checked={flags.read}
@@ -502,13 +512,13 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
                             <p className="text-xs text-muted-foreground truncate">{view.key}</p>
                           </div>
                         </div>
-                        {flags.read && (
+                        {view.hasCrud && flags.read && (
                           <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
                             {["create", "update", "delete"].filter((a) => flags[a as CrudAction]).length + 1}/4
                           </span>
                         )}
                       </div>
-                      {flags.read && (
+                      {view.hasCrud && flags.read && (
                         <div className="flex flex-wrap gap-1.5 pl-7">
                           {CRUD_ACTIONS.filter((a) => a.key !== "read").map((action) => {
                             const checked = flags[action.key]
