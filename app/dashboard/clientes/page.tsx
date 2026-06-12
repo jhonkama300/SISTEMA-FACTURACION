@@ -517,7 +517,7 @@ export default function ClientesPage() {
                 className="pl-10"
               />
             </div>
-            {isAdmin && (
+            {can("/dashboard/clientes", "read") && (
               <Select value={filterVendedor} onValueChange={setFilterVendedor}>
                 <SelectTrigger className="w-full md:w-[200px]">
                   <SelectValue placeholder="Filtrar vendedor" />
@@ -821,7 +821,7 @@ export default function ClientesPage() {
                 />
               </div>
             </div>
-            {isAdmin && (
+            {can("/dashboard/clientes", "create") && (
               <div className="space-y-2">
                 <Label htmlFor="cli-vendedor">Vendedor Asignado</Label>
                 <Select value={cliVendedor} onValueChange={setCliVendedor}>
@@ -922,7 +922,7 @@ export default function ClientesPage() {
                 />
               </div>
             </div>
-            {isAdmin && (
+            {can("/dashboard/clientes", "update") && (
               <div className="space-y-2">
                 <Label htmlFor="edit-cli-vendedor">Vendedor Asignado</Label>
                 <Select value={cliVendedor} onValueChange={setCliVendedor}>

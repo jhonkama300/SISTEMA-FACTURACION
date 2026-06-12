@@ -589,7 +589,7 @@ function DistribuidorEntregaCard({
 }
 
 export default function EntregasPage() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const { toast } = useToast()
   const [entregas, setEntregas] = useState<Entrega[]>([])
   const [distribuidores, setDistribuidores] = useState<any[]>([])
@@ -762,11 +762,11 @@ export default function EntregasPage() {
 
     if (user?.rol === "Distribuidor") {
       entregasList = entregasList.filter((e) => e.distribuidorId === user.id)
-    } else if (user?.rol !== "Administrador") {
+    } else if (!can("/dashboard/entregas", "read")) {
       entregasList = []
     }
     return entregasList
-  }, [user?.id, user?.rol])
+  }, [user?.id, user?.rol, can])
 
   const { data: entregasRealtime, loading: entregasLoading } = useRealtimeData(
     loadEntregasData,
@@ -776,7 +776,7 @@ export default function EntregasPage() {
 
   // Load distributors
   useEffect(() => {
-    if (user?.rol !== "Administrador" || !user?.id) return
+    if (!user?.id) return
     const loadDistribuidores = async () => {
       try {
         const insforge = getInsforge()
@@ -787,7 +787,7 @@ export default function EntregasPage() {
       }
     }
     loadDistribuidores()
-  }, [user?.id, user?.rol])
+  }, [user?.id])
 
   // Sync realtime data to local state
   useEffect(() => {
@@ -1160,8 +1160,8 @@ export default function EntregasPage() {
                     </button>
                   )
                 })}
-                {/* Filtro Distribuidor - solo admin */}
-                {user?.rol === "Administrador" && (
+                {/* Filtro Distribuidor */}
+                {can("/dashboard/entregas", "read") && (
                   <select
                     value={filtroDistribuidor}
                     onChange={(e) => setFiltroDistribuidor(e.target.value)}
@@ -1512,8 +1512,8 @@ export default function EntregasPage() {
                   </div>
                 )}
 
-                {/* Novedades - disponible para distribuidores en cualquier estado, admins solo en Pendiente */}
-                {(user?.rol === "Distribuidor" || (user?.rol === "Administrador" && selectedEntrega.estado === "Pendiente")) && (
+                {/* Novedades - disponible para distribuidores en cualquier estado, usuarios con update solo en Pendiente */}
+                {(user?.rol === "Distribuidor" || (can("/dashboard/entregas", "update") && selectedEntrega.estado === "Pendiente")) && (
                   <div className="space-y-2">
                     <h3 className="text-sm font-semibold text-foreground">Agregar Novedades</h3>
                     <Textarea
@@ -1538,8 +1538,7 @@ export default function EntregasPage() {
                 <div className="pt-4 border-t border-border space-y-2">
                   {selectedEntrega.estado === "Pendiente" && (
                     <>
-                      {/* Solo admin ve asignar distribuidor */}
-                      {user?.rol === "Administrador" && (
+                      {can("/dashboard/entregas", "update") && (
                         <Button
                           className="w-full bg-primary hover:bg-primary/90 text-primary-foreground"
                           onClick={() => {
