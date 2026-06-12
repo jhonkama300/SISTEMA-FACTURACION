@@ -829,18 +829,26 @@ export default function VentasPage() {
 
       // Update inventory if needed
       if (!noAfectaInventario) {
-        for (const item of items) {
-          const { data: prodData } = await insforge.database.from("productos").select().eq("id", String(item.producto.id)).limit(1)
-          if (prodData && prodData.length > 0) {
-            const prod = prodData[0] as any
-            const newStock = Math.max(0, (prod.stock || 0) - item.cantidad)
-            await insforge.database.from("productos").update({ stock: newStock }).eq("id", String(item.producto.id))
-            const minimo = prod.stock_minimo ?? prod.stockMinimo ?? 10
-            if (newStock <= minimo) {
-              void notif.stockBajo(prod.nombre || item.producto.nombre, newStock)
-            }
+        // UPDATE atómico: stock = stock - cantidad WHERE stock >= cantidad
+        // La función BD retorna {success, stock_nuevo, stock_minimo, nombre} o
+        // {success: false, error: "stock_insuficiente", stock_actual, nombre}
+        await Promise.all(items.map(async (item) => {
+          const { data, error } = await insforge.database
+            .rpc("decrementar_stock", {
+              p_id: item.producto.id,
+              p_cantidad: item.cantidad,
+            })
+          if (error) throw error
+          if (!data) return
+          const result = Array.isArray(data) ? data[0] : data
+          const r = result as { success: boolean; stock_nuevo?: number; stock_minimo?: number; nombre?: string; error?: string; stock_actual?: number }
+          if (!r.success) {
+            throw new Error(`Stock insuficiente para ${r.nombre || "producto"}: disponible ${r.stock_actual ?? 0}, requerido ${item.cantidad}`)
           }
-        }
+          if (r.stock_nuevo !== undefined && Number(r.stock_nuevo) <= Number(r.stock_minimo ?? 10)) {
+            void notif.stockBajo(r.nombre!, Number(r.stock_nuevo))
+          }
+        }))
       }
 
       // Create entrega if distribuidor assigned
@@ -858,11 +866,16 @@ export default function VentasPage() {
           }
         })
 
-        const { data: allEntregas } = await insforge.database.from("entregas").select()
-        const existingNumbers = (allEntregas as any[] || [])
-          .map(d => { const m = (d.consecutivo || "").match(/ENT-(\d+)/); return m ? parseInt(m[1]) : 0 })
-          .sort((a, b) => b - a)
-        const consecutivo = `ENT-${String((existingNumbers[0] || 0) + 1).padStart(3, '0')}`
+        const { data: lastEntrega } = await insforge.database
+          .from("entregas")
+          .select("consecutivo")
+          .ilike("consecutivo", "ENT-%")
+          .order("consecutivo", { ascending: false })
+          .limit(1)
+        const lastNum = (lastEntrega as any[] | null)?.[0]?.consecutivo
+          ? parseInt((lastEntrega[0] as any).consecutivo.replace(/^ENT-/, ""), 10)
+          : 0
+        const consecutivo = `ENT-${String((lastNum || 0) + 1).padStart(3, '0')}`
 
         const { error: entregaError } = await insforge.database.from("entregas").insert({
           consecutivo,
