@@ -1569,7 +1569,7 @@ export default function EntregasPage() {
                       </Button>
                     </>
                   )}
-                  {selectedEntrega.estado === "Entregada" && user?.rol === "Distribuidor" && (
+                  {selectedEntrega.estado === "Entregada" && can("/dashboard/entregas", "read") && (
                     <Button
                       variant="outline"
                       className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
