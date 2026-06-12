@@ -66,6 +66,7 @@ interface Devolucion {
   noFactura: string
   entregaId?: string
   entregaConsecutivo?: string
+  distribuidor?: string
   clienteId: string
   clienteNombre: string
   vendedor: string
@@ -121,6 +122,8 @@ export default function DevolucionesPage() {
   const [devoluciones, setDevoluciones] = useState<Devolucion[]>([])
   const [searchText, setSearchText] = useState("")
   const [filterEstado, setFilterEstado] = useState("all")
+  const [filterDistribuidor, setFilterDistribuidor] = useState("todos")
+  const [filterVendedor, setFilterVendedor] = useState("todos")
 
   // Detail dialog
   const [detailOpen, setDetailOpen] = useState(false)
@@ -139,13 +142,15 @@ export default function DevolucionesPage() {
       facturaMap.set(f.id as string, f.no_factura as string)
     }
 
-    // Fetch entregas to show entrega consecutivo alongside factura ref
+    // Fetch entregas to show distribuidor and consecutivo
     const { data: entregasData } = await insforge.database
       .from("entregas")
-      .select("id,consecutivo")
+      .select("id,consecutivo,distribuidor_nombre")
     const entregaMap = new Map<string, string>()
+    const entregasDistribuidor = new Map<string, string>()
     for (const e of (entregasData || []) as any[]) {
       entregaMap.set(e.id as string, e.consecutivo as string)
+      entregasDistribuidor.set(e.id as string, (e.distribuidor_nombre as string) || "")
     }
 
     const mapped = (data || []).map((row: any) => ({
@@ -155,6 +160,7 @@ export default function DevolucionesPage() {
       noFactura: facturaMap.get(row.factura_id as string) || row.no_factura || "",
       entregaId: row.entrega_id || undefined,
       entregaConsecutivo: row.entrega_id ? (entregaMap.get(row.entrega_id as string) || undefined) : undefined,
+      distribuidor: row.entrega_id ? (entregasDistribuidor.get(row.entrega_id as string) || undefined) : undefined,
       clienteId: row.cliente_id || "",
       clienteNombre: row.cliente_nombre || "",
       vendedor: row.vendedor || "",
@@ -224,7 +230,9 @@ export default function DevolucionesPage() {
       d.noFactura.toLowerCase().includes(searchText.toLowerCase()) ||
       d.clienteNombre.toLowerCase().includes(searchText.toLowerCase())
     const matchEstado = filterEstado === "all" || d.estado === filterEstado
-    return matchSearch && matchEstado
+    const matchDistribuidor = filterDistribuidor === "todos" || (d.distribuidor || "") === filterDistribuidor
+    const matchVendedor = filterVendedor === "todos" || (d.vendedor || "") === filterVendedor
+    return matchSearch && matchEstado && matchDistribuidor && matchVendedor
   })
 
   const totalValor = devoluciones.filter((d) => d.estado !== "Rechazada").reduce((s, d) => s + d.total, 0)
@@ -302,6 +310,30 @@ export default function DevolucionesPage() {
               </Button>
             ))}
           </div>
+          <div className="w-44">
+            <select
+              value={filterVendedor}
+              onChange={(e) => setFilterVendedor(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm"
+            >
+              <option value="todos">Todos los vendedores</option>
+              {Array.from(new Set(devoluciones.map((d) => d.vendedor).filter(Boolean))).sort().map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
+          <div className="w-44">
+            <select
+              value={filterDistribuidor}
+              onChange={(e) => setFilterDistribuidor(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm"
+            >
+              <option value="todos">Todos los distribuidores</option>
+              {Array.from(new Set(devoluciones.map((d) => d.distribuidor).filter(Boolean))).sort().map((d) => (
+                <option key={d} value={d}>{d}</option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/* Table */}
@@ -336,6 +368,7 @@ export default function DevolucionesPage() {
                       <TableHead className="font-bold text-slate-900 dark:text-white">Cliente</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white hidden md:table-cell">Fecha y Hora</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white hidden lg:table-cell">Solicitado por</TableHead>
+                      <TableHead className="font-bold text-slate-900 dark:text-white hidden xl:table-cell">Distribuidor</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-right">Total</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-center">Estado</TableHead>
                       <TableHead className="font-bold text-slate-900 dark:text-white text-center">Stock</TableHead>
@@ -376,6 +409,10 @@ export default function DevolucionesPage() {
 
                           <TableCell className="text-slate-600 dark:text-slate-400 hidden lg:table-cell">
                             <span className="text-sm">{dev.creadaPor || "-"}</span>
+                          </TableCell>
+
+                          <TableCell className="text-slate-600 dark:text-slate-400 hidden xl:table-cell">
+                            <span className="text-sm">{dev.distribuidor || "-"}</span>
                           </TableCell>
 
                           <TableCell className="font-bold text-right text-slate-900 dark:text-white">

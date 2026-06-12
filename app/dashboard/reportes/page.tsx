@@ -173,6 +173,7 @@ interface DevolucionReporte {
   noFactura: string
   clienteNombre: string
   vendedor: string
+  distribuidor?: string
   productos: DevolucionProductoReporte[]
   total: number
   motivo: string
@@ -395,10 +396,12 @@ export default function ReportesPage() {
   const [comparativaAnterior, setComparativaAnterior] = useState(0)
 
   const [devolucionesData, setDevolucionesData] = useState<DevolucionReporte[]>([])
+  const [devViewMode, setDevViewMode] = useState<"devoluciones" | "productos">("devoluciones")
   const [filtroDevVendedor, setFiltroDevVendedor] = useState("todos")
   const [filtroDevCliente, setFiltroDevCliente] = useState("")
   const [filtroDevProducto, setFiltroDevProducto] = useState("")
   const [filtroDevEstado, setFiltroDevEstado] = useState("todos")
+  const [filtroDevDistribuidor, setFiltroDevDistribuidor] = useState("todos")
   const [filtroVentasVendedor, setFiltroVentasVendedor] = useState("todos")
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [filtroDistribuidor, setFiltroDistribuidor] = useState("todos")
@@ -441,14 +444,15 @@ export default function ReportesPage() {
       const matchVendedor = filtroDevVendedor === "todos" || d.vendedor === filtroDevVendedor
       const matchCliente = !filtroDevCliente || d.clienteNombre.toLowerCase().includes(filtroDevCliente.toLowerCase())
       const matchEstado = filtroDevEstado === "todos" || d.estado === filtroDevEstado
+      const matchDistribuidor = filtroDevDistribuidor === "todos" || (d.distribuidor || "") === filtroDevDistribuidor
       const matchProducto = !filtroDevProducto || d.productos.some(
         (p) =>
           p.nombre.toLowerCase().includes(filtroDevProducto.toLowerCase()) ||
           p.codigo.toLowerCase().includes(filtroDevProducto.toLowerCase())
       )
-      return matchVendedor && matchCliente && matchEstado && matchProducto
+      return matchVendedor && matchCliente && matchEstado && matchDistribuidor && matchProducto
     })
-  }, [devolucionesData, filtroDevVendedor, filtroDevCliente, filtroDevEstado, filtroDevProducto])
+  }, [devolucionesData, filtroDevVendedor, filtroDevCliente, filtroDevEstado, filtroDevDistribuidor, filtroDevProducto])
 
   const ventasFiltradas = useMemo(
     () => filtroVentasVendedor === "todos"
@@ -895,6 +899,14 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const rows = await fetchAllFrom<any>("devoluciones", "fecha_creacion")
+
+        // Fetch entregas to get distribuidor
+        const entregasRows = await fetchAllFrom<any>("entregas", "fecha_creacion")
+        const entregaDistribuidor = new Map<string, string>()
+        for (const e of entregasRows) {
+          if (e.distribuidor_nombre) entregaDistribuidor.set(e.id, e.distribuidor_nombre)
+        }
+
         const mapped: DevolucionReporte[] = rows
           .map((row: any) => ({
             id: row.id,
@@ -902,6 +914,7 @@ export default function ReportesPage() {
             noFactura: row.no_factura || "",
             clienteNombre: row.cliente_nombre || "",
             vendedor: row.vendedor || "",
+            distribuidor: row.entrega_id ? (entregaDistribuidor.get(row.entrega_id as string) || undefined) : undefined,
             productos: (row.productos as DevolucionProductoReporte[]) || [],
             total: safeNumber(row.total),
             motivo: row.motivo || "",
@@ -1836,6 +1849,47 @@ export default function ReportesPage() {
     }
 
     if (activeTab === "devoluciones") {
+      if (devViewMode === "productos") {
+        // Reporte de Productos Devueltos (agregado)
+        const allProductos = devolucionesFiltradas.flatMap((d) => d.productos)
+        const agrupado: Record<string, { nombre: string; codigo: string; totalDevuelto: number; totalMonto: number; veces: number }> = {}
+        devolucionesFiltradas.forEach((dev) =>
+          dev.productos.forEach((prod) => {
+            const key = prod.productoId || prod.codigo || prod.nombre
+            if (!agrupado[key]) agrupado[key] = { nombre: prod.nombre, codigo: prod.codigo, totalDevuelto: 0, totalMonto: 0, veces: 0 }
+            agrupado[key].totalDevuelto += prod.cantidadDevuelta
+            agrupado[key].totalMonto += prod.subtotal
+            agrupado[key].veces++
+          })
+        )
+        const top = Object.values(agrupado).sort((a, b) => b.totalDevuelto - a.totalDevuelto)
+        await exportHtmlLikeReport({
+          title: "Reporte de Productos Devueltos",
+          fileBase: "reporte-productos-devueltos",
+          orientation: "l",
+          columns: [
+            { header: "#", align: "center" },
+            { header: "Código", align: "left" },
+            { header: "Producto", align: "left" },
+            { header: "Veces Devuelto", align: "center" },
+            { header: "Total Unidades", align: "right" },
+            { header: "Monto Total", align: "right" },
+          ],
+          rows: top.length
+            ? top.map((p, i) => [String(i + 1), p.codigo || "-", p.nombre, String(p.veces), formatCount(p.totalDevuelto), formatMoney(p.totalMonto)])
+            : emptyRow(6, "Sin productos devueltos"),
+          foot: [
+            [{ content: "Totales", colSpan: 4, styles: { halign: "right", fontStyle: "bold" } }, { content: formatCount(top.reduce((s, p) => s + p.totalDevuelto, 0)), styles: { halign: "right", fontStyle: "bold" } }, { content: formatMoney(top.reduce((s, p) => s + p.totalMonto, 0)), styles: { halign: "right", fontStyle: "bold" } }],
+          ],
+          summary: [
+            { label: "Productos distintos", value: formatCount(top.length) },
+            { label: "Total unidades devueltas", value: formatCount(top.reduce((s, p) => s + p.totalDevuelto, 0)) },
+            { label: "Monto total", value: formatMoney(top.reduce((s, p) => s + p.totalMonto, 0)) },
+          ],
+        })
+        return
+      }
+
       const total = devolucionesFiltradas.reduce((s, d) => s + safeNumber(d.total), 0)
       const aprobadas = devolucionesFiltradas.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
       const pendientes = devolucionesFiltradas.filter((d) => d.estado === "Pendiente").length
@@ -3242,6 +3296,18 @@ export default function ReportesPage() {
             return (
               <div className="flex flex-wrap items-end gap-2">
                 <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Vista</Label>
+                  <Select value={devViewMode} onValueChange={(v) => setDevViewMode(v as "devoluciones" | "productos")}>
+                    <SelectTrigger className="h-9 w-36">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="devoluciones">Devoluciones</SelectItem>
+                      <SelectItem value="productos">Productos Devueltos</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
                   <Label className="text-xs text-muted-foreground">Vendedor</Label>
                   <Select value={filtroDevVendedor} onValueChange={setFiltroDevVendedor}>
                     <SelectTrigger className="h-9 w-36">
@@ -3278,8 +3344,22 @@ export default function ReportesPage() {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Distribuidor</Label>
+                  <Select value={filtroDevDistribuidor} onValueChange={setFiltroDevDistribuidor}>
+                    <SelectTrigger className="h-9 w-36">
+                      <SelectValue placeholder="Todos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos</SelectItem>
+                      {Array.from(new Set(devolucionesData.map((d) => d.distribuidor).filter(Boolean))).sort().map((d) => (
+                        <SelectItem key={d} value={d}>{d}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 {hasFilter && (
-                  <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => { setFiltroDevVendedor("todos"); setFiltroDevCliente(""); setFiltroDevProducto(""); setFiltroDevEstado("todos") }}>
+                  <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => { setFiltroDevVendedor("todos"); setFiltroDevCliente(""); setFiltroDevProducto(""); setFiltroDevEstado("todos"); setFiltroDevDistribuidor("todos") }}>
                     <X className="h-4 w-4" />
                   </Button>
                 )}
@@ -4083,7 +4163,7 @@ export default function ReportesPage() {
 
           {/* ── Devoluciones ──────────────────────────────────────────────── */}
           <TabsContent value="devoluciones" className="space-y-4 pt-4">
-            {(() => {
+            {devViewMode === "devoluciones" ? (() => {
               const totalMonto = devolucionesFiltradas.reduce((s, d) => s + safeNumber(d.total), 0)
               const aprobadas = devolucionesFiltradas.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
               const pendientes = devolucionesFiltradas.filter((d) => d.estado === "Pendiente").length
@@ -4188,49 +4268,256 @@ export default function ReportesPage() {
                   </Card>
 
                   {devolucionesFiltradas.some((d) => d.productos.length > 0) && (
-                    <Card>
-                      <CardHeader className="pb-3">
-                        <CardTitle className="text-base">Productos Devueltos</CardTitle>
-                      </CardHeader>
-                      <CardContent className="p-0">
-                        <div className="overflow-x-auto">
-                          <Table>
-                            <TableHeader>
-                              <TableRow className="bg-muted/40">
-                                <TableHead className="font-semibold">Devolución</TableHead>
-                                <TableHead className="font-semibold">Código</TableHead>
-                                <TableHead className="font-semibold">Producto</TableHead>
-                                <TableHead className="font-semibold text-right">Cant. Original</TableHead>
-                                <TableHead className="font-semibold text-right">Cant. Devuelta</TableHead>
-                                <TableHead className="font-semibold text-right">Precio Unit.</TableHead>
-                                <TableHead className="font-semibold text-right">Subtotal</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {(() => {
-                                const allProductos = devolucionesFiltradas.flatMap((dev) =>
-                                  dev.productos.map((prod, idx) => ({ dev, prod, idx }))
-                                )
-                                const p = tp("dev-productos")
-                                const slice = allProductos.slice(p * PAGE_SIZE, (p + 1) * PAGE_SIZE)
-                                return slice.map(({ dev, prod, idx }) => (
-                                  <TableRow key={`${dev.id}-${idx}`} className="hover:bg-muted/30">
-                                    <TableCell className="font-mono text-xs text-primary">{dev.consecutivo}</TableCell>
-                                    <TableCell className="text-sm font-medium">{prod.codigo || "-"}</TableCell>
-                                    <TableCell>{prod.nombre || "-"}</TableCell>
-                                    <TableCell className="text-right text-muted-foreground">{prod.cantidadOriginal}</TableCell>
-                                    <TableCell className="text-right font-semibold text-red-600">{prod.cantidadDevuelta}</TableCell>
-                                    <TableCell className="text-right">{formatCurrency(prod.precioUnitario)}</TableCell>
-                                    <TableCell className="text-right font-semibold">{formatCurrency(prod.subtotal)}</TableCell>
+                    <>
+                      {/* ── Resumen consolidado de productos devueltos ── */}
+                      {(() => {
+                        const agrupado: Record<string, { nombre: string; codigo: string; totalDevuelto: number; totalMonto: number; veces: number }> = {}
+                        devolucionesFiltradas.forEach((dev) =>
+                          dev.productos.forEach((prod) => {
+                            const key = prod.productoId || prod.codigo || prod.nombre
+                            if (!agrupado[key]) agrupado[key] = { nombre: prod.nombre, codigo: prod.codigo, totalDevuelto: 0, totalMonto: 0, veces: 0 }
+                            agrupado[key].totalDevuelto += prod.cantidadDevuelta
+                            agrupado[key].totalMonto += prod.subtotal
+                            agrupado[key].veces++
+                          })
+                        )
+                        const top = Object.values(agrupado).sort((a, b) => b.totalDevuelto - a.totalDevuelto)
+                        return (
+                          <div className="grid gap-4 lg:grid-cols-2">
+                            <Card>
+                              <CardHeader className="pb-3">
+                                <CardTitle className="text-base flex items-center gap-2">
+                                  <Package className="h-4 w-4 text-muted-foreground" />
+                                  Productos más devueltos
+                                </CardTitle>
+                              </CardHeader>
+                              <CardContent>
+                                {top.length > 0 ? (
+                                  <div className="space-y-3">
+                                    {top.slice(0, 10).map((p, i) => {
+                                      const maxQty = top[0].totalDevuelto
+                                      const pct = maxQty > 0 ? (p.totalDevuelto / maxQty) * 100 : 0
+                                      return (
+                                        <div key={p.codigo || p.nombre} className="space-y-1">
+                                          <div className="flex items-center justify-between text-sm">
+                                            <span className="font-medium truncate flex-1">
+                                              {i + 1}. {p.nombre}
+                                            </span>
+                                            <span className="font-semibold text-red-600 ml-2">{p.totalDevuelto} uds</span>
+                                          </div>
+                                          <div className="h-2 bg-muted rounded-full overflow-hidden">
+                                            <div className="h-full rounded-full bg-red-500" style={{ width: `${pct}%` }} />
+                                          </div>
+                                          <div className="flex justify-between text-xs text-muted-foreground">
+                                            <span>{p.veces} devolución(es)</span>
+                                            <span>{formatCurrency(p.totalMonto)}</span>
+                                          </div>
+                                        </div>
+                                      )
+                                    })}
+                                  </div>
+                                ) : (
+                                  <EmptyState message="Sin datos" />
+                                )}
+                              </CardContent>
+                            </Card>
+
+                            <Card>
+                              <CardHeader className="pb-3">
+                                <CardTitle className="text-base flex items-center gap-2">
+                                  <BarChart3 className="h-4 w-4 text-muted-foreground" />
+                                  Totales por producto
+                                </CardTitle>
+                              </CardHeader>
+                              <CardContent className="p-0">
+                                <div className="overflow-x-auto">
+                                  <Table>
+                                    <TableHeader>
+                                      <TableRow className="bg-muted/40">
+                                        <TableHead className="font-semibold">Producto</TableHead>
+                                        <TableHead className="font-semibold text-right">Veces</TableHead>
+                                        <TableHead className="font-semibold text-right">Total Devuelto</TableHead>
+                                        <TableHead className="font-semibold text-right">Monto</TableHead>
+                                      </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                      {top.slice(0, 15).map((p, i) => (
+                                        <TableRow key={p.codigo || p.nombre} className="hover:bg-muted/30">
+                                          <TableCell className="font-medium truncate max-w-[200px]">{p.nombre}</TableCell>
+                                          <TableCell className="text-right">{p.veces}</TableCell>
+                                          <TableCell className="text-right font-semibold text-red-600">{p.totalDevuelto}</TableCell>
+                                          <TableCell className="text-right font-semibold">{formatCurrency(p.totalMonto)}</TableCell>
+                                        </TableRow>
+                                      ))}
+                                    </TableBody>
+                                  </Table>
+                                </div>
+                              </CardContent>
+                            </Card>
+                          </div>
+                        )
+                      })()}
+
+                      {/* ── Detalle de productos devueltos por devolución ── */}
+                      <Card>
+                        <CardHeader className="pb-3">
+                          <CardTitle className="text-base">Detalle de Productos Devueltos</CardTitle>
+                        </CardHeader>
+                        <CardContent className="p-0">
+                          <div className="overflow-x-auto">
+                            <Table>
+                              <TableHeader>
+                                <TableRow className="bg-muted/40">
+                                  <TableHead className="font-semibold">Devolución</TableHead>
+                                  <TableHead className="font-semibold">Código</TableHead>
+                                  <TableHead className="font-semibold">Producto</TableHead>
+                                  <TableHead className="font-semibold text-right">Cant. Original</TableHead>
+                                  <TableHead className="font-semibold text-right">Cant. Devuelta</TableHead>
+                                  <TableHead className="font-semibold text-right">Precio Unit.</TableHead>
+                                  <TableHead className="font-semibold text-right">Subtotal</TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {(() => {
+                                  const allProductos = devolucionesFiltradas.flatMap((dev) =>
+                                    dev.productos.map((prod, idx) => ({ dev, prod, idx }))
+                                  )
+                                  const p = tp("dev-productos")
+                                  const slice = allProductos.slice(p * PAGE_SIZE, (p + 1) * PAGE_SIZE)
+                                  return slice.map(({ dev, prod, idx }) => (
+                                    <TableRow key={`${dev.id}-${idx}`} className="hover:bg-muted/30">
+                                      <TableCell className="font-mono text-xs text-primary">{dev.consecutivo}</TableCell>
+                                      <TableCell className="text-sm font-medium">{prod.codigo || "-"}</TableCell>
+                                      <TableCell>{prod.nombre || "-"}</TableCell>
+                                      <TableCell className="text-right text-muted-foreground">{prod.cantidadOriginal}</TableCell>
+                                      <TableCell className="text-right font-semibold text-red-600">{prod.cantidadDevuelta}</TableCell>
+                                      <TableCell className="text-right">{formatCurrency(prod.precioUnitario)}</TableCell>
+                                      <TableCell className="text-right font-semibold">{formatCurrency(prod.subtotal)}</TableCell>
+                                    </TableRow>
+                                  ))
+                                })()}
+                              </TableBody>
+                            </Table>
+                            <Paginate dataKey="dev-productos" total={devolucionesFiltradas.reduce((s, d) => s + d.productos.length, 0)} />
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </>
+                  )}
+                </>
+              )
+            })() : (() => {
+              // Vista "Productos Devueltos" — resumen consolidado + detalle
+              const allProductos = devolucionesFiltradas.flatMap((d) => d.productos)
+              const agrupado: Record<string, { nombre: string; codigo: string; totalDevuelto: number; totalMonto: number; veces: number }> = {}
+              devolucionesFiltradas.forEach((dev) =>
+                dev.productos.forEach((prod) => {
+                  const key = prod.productoId || prod.codigo || prod.nombre
+                  if (!agrupado[key]) agrupado[key] = { nombre: prod.nombre, codigo: prod.codigo, totalDevuelto: 0, totalMonto: 0, veces: 0 }
+                  agrupado[key].totalDevuelto += prod.cantidadDevuelta
+                  agrupado[key].totalMonto += prod.subtotal
+                  agrupado[key].veces++
+                })
+              )
+              const top = Object.values(agrupado).sort((a, b) => b.totalDevuelto - a.totalDevuelto)
+              return (
+                <>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Package className="h-5 w-5 text-muted-foreground" />
+                      <span className="font-semibold text-lg">Productos Devueltos</span>
+                      <Badge variant="outline">{allProductos.length} ítems</Badge>
+                    </div>
+                    <Button variant="outline" size="sm" className="bg-transparent" onClick={async () => {
+                      const { default: jsPDF } = await import("jspdf")
+                      const { default: autoTable } = await import("jspdf-autotable")
+                      const doc = new jsPDF("l", "mm", "a4")
+                      const pw = doc.internal.pageSize.getWidth()
+                      doc.setFontSize(14)
+                      doc.text("Reporte de Productos Devueltos", pw / 2, 15, { align: "center" })
+                      doc.setFontSize(8)
+                      doc.text(`Generado: ${new Date().toLocaleDateString("es-CO")}`, pw / 2, 21, { align: "center" })
+                      doc.setFontSize(9)
+                      doc.text(`Productos: ${top.length} | Ítems devueltos: ${allProductos.length}`, pw / 2, 26, { align: "center" })
+                      const body = top.map((p, i) => [String(i + 1), p.codigo || "-", p.nombre, String(p.veces), String(p.totalDevuelto), `$${p.totalMonto.toLocaleString("es-CO")}`])
+                      autoTable(doc, {
+                        startY: 30, head: [["#", "Código", "Producto", "Veces", "Total Devuelto", "Total $"]],
+                        body, styles: { fontSize: 8 }, headStyles: { fillColor: [59, 130, 246] },
+                      })
+                      doc.save("reporte-productos-devueltos.pdf")
+                    }}>
+                      <Download className="h-4 w-4 mr-1" />
+                      PDF
+                    </Button>
+                  </div>
+                  {top.length > 0 ? (
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <Card>
+                        <CardHeader className="pb-3">
+                          <CardTitle className="text-base flex items-center gap-2">
+                            <BarChart3 className="h-4 w-4 text-muted-foreground" />
+                            Productos más devueltos
+                          </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="space-y-3">
+                            {top.slice(0, 10).map((p, i) => {
+                              const maxQty = top[0].totalDevuelto
+                              const pct = maxQty > 0 ? (p.totalDevuelto / maxQty) * 100 : 0
+                              return (
+                                <div key={p.codigo || p.nombre} className="space-y-1">
+                                  <div className="flex items-center justify-between text-sm">
+                                    <span className="font-medium truncate flex-1">{i + 1}. {p.nombre}</span>
+                                    <span className="font-semibold text-red-600 ml-2">{p.totalDevuelto} uds</span>
+                                  </div>
+                                  <div className="h-2 bg-muted rounded-full overflow-hidden">
+                                    <div className="h-full rounded-full bg-red-500" style={{ width: `${pct}%` }} />
+                                  </div>
+                                  <div className="flex justify-between text-xs text-muted-foreground">
+                                    <span>{p.veces} devolución(es)</span>
+                                    <span>{formatCurrency(p.totalMonto)}</span>
+                                  </div>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </CardContent>
+                      </Card>
+                      <Card>
+                        <CardHeader className="pb-3">
+                          <CardTitle className="text-base flex items-center gap-2">
+                            <BarChart3 className="h-4 w-4 text-muted-foreground" />
+                            Totales por producto
+                          </CardTitle>
+                        </CardHeader>
+                        <CardContent className="p-0">
+                          <div className="overflow-x-auto max-h-[400px] overflow-y-auto">
+                            <Table>
+                              <TableHeader>
+                                <TableRow className="bg-muted/40">
+                                  <TableHead className="font-semibold">Producto</TableHead>
+                                  <TableHead className="font-semibold text-right">Veces</TableHead>
+                                  <TableHead className="font-semibold text-right">Total Devuelto</TableHead>
+                                  <TableHead className="font-semibold text-right">Monto</TableHead>
+                                </TableRow>
+                              </TableHeader>
+                              <TableBody>
+                                {top.map((p, i) => (
+                                  <TableRow key={p.codigo || p.nombre} className="hover:bg-muted/30">
+                                    <TableCell className="font-medium truncate max-w-[200px]">{p.nombre}</TableCell>
+                                    <TableCell className="text-right">{p.veces}</TableCell>
+                                    <TableCell className="text-right font-semibold text-red-600">{p.totalDevuelto}</TableCell>
+                                    <TableCell className="text-right font-semibold">{formatCurrency(p.totalMonto)}</TableCell>
                                   </TableRow>
-                                ))
-                              })()}
-                            </TableBody>
-                          </Table>
-                          <Paginate dataKey="dev-productos" total={devolucionesFiltradas.reduce((s, d) => s + d.productos.length, 0)} />
-                        </div>
-                      </CardContent>
-                    </Card>
+                                ))}
+                              </TableBody>
+                            </Table>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </div>
+                  ) : (
+                    <EmptyState message="No hay productos devueltos en el período seleccionado." />
                   )}
                 </>
               )
