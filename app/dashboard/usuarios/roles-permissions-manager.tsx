@@ -514,13 +514,13 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
                         </div>
                         {view.hasCrud && flags.read && (
                           <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
-                            {["create", "update", "delete"].filter((a) => flags[a as CrudAction]).length + 1}/4
+                            {["create", "read", "update", "delete"].filter((a) => flags[a as CrudAction]).length}/4
                           </span>
                         )}
                       </div>
-                      {view.hasCrud && flags.read && (
+                      {view.hasCrud && (
                         <div className="flex flex-wrap gap-1.5 pl-7">
-                          {CRUD_ACTIONS.filter((a) => a.key !== "read").map((action) => {
+                          {CRUD_ACTIONS.map((action) => {
                             const checked = flags[action.key]
                             return (
                               <label
