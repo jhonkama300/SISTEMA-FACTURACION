@@ -91,9 +91,8 @@ interface Entrega {
   motivoCancelacion?: string
   devoluciones?: { consecutivo: string; estado: string; total: number }[]
   noFactura?: string
+  vendedor?: string
 }
-
-const ESTADOS = ["todos", "Pendiente", "Entregada", "Cancelada", "Devuelta"] as const
 
 const formatHora12h = (hora?: string) => {
   if (!hora) return ""
@@ -294,6 +293,17 @@ function EntregaRow({
         )}
       </div>
 
+      {/* Vendedor */}
+      <div className="w-36 flex-shrink-0 px-4 py-3.5 hidden lg:block">
+        {entrega.vendedor ? (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-sky-100 dark:bg-sky-950/50 text-sky-700 dark:text-sky-400 border border-sky-200 dark:border-sky-800">
+            <span className="truncate max-w-[100px]">{entrega.vendedor}</span>
+          </span>
+        ) : (
+          <span className="text-xs text-muted-foreground">—</span>
+        )}
+      </div>
+
       {/* Fecha */}
       <div className="w-32 flex-shrink-0 px-4 py-3.5 hidden sm:block">
         <p className="text-xs text-muted-foreground flex items-center gap-1.5">
@@ -377,11 +387,13 @@ function DistribuidorEntregaCard({
         ? "border-amber-200 dark:border-amber-800 bg-card shadow-sm hover:shadow-md"
         : entrega.estado === "Entregada"
         ? "border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/20 opacity-80"
+        : entrega.estado === "Devuelta"
+        ? "border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/20 opacity-80"
         : "border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20 opacity-70"
     }`}>
       {/* Barra de estado superior */}
       <div className={`h-1.5 w-full ${
-        isPendiente ? "bg-amber-400" : entrega.estado === "Entregada" ? "bg-emerald-500" : "bg-red-500"
+        isPendiente ? "bg-amber-400" : entrega.estado === "Entregada" ? "bg-emerald-500" : entrega.estado === "Devuelta" ? "bg-purple-500" : "bg-red-500"
       }`} />
 
       <div className="p-4 space-y-3">
@@ -439,6 +451,16 @@ function DistribuidorEntregaCard({
               {entrega.clienteTelefono}
             </a>
           </div>
+          {entrega.vendedor && (
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-lg bg-sky-100 dark:bg-sky-950/50 flex-shrink-0">
+                <User className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+              </div>
+              <span className="text-xs font-medium text-sky-700 dark:text-sky-400">
+                Vendedor: {entrega.vendedor}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Productos resumen */}
@@ -485,6 +507,18 @@ function DistribuidorEntregaCard({
           <div className="bg-red-50 dark:bg-red-950/20 rounded-lg px-3 py-2 border border-red-200 dark:border-red-800">
             <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 uppercase tracking-wide mb-0.5">Motivo cancelacion</p>
             <p className="text-xs text-red-800 dark:text-red-300">{entrega.motivoCancelacion}</p>
+          </div>
+        )}
+
+        {/* Devolucion total */}
+        {entrega.estado === "Devuelta" && (
+          <div className="bg-purple-50 dark:bg-purple-950/20 rounded-lg px-3 py-2 border border-purple-200 dark:border-purple-800">
+            <p className="text-[10px] font-semibold text-purple-600 dark:text-purple-400 uppercase tracking-wide flex items-center gap-1 mb-0.5">
+              <RotateCcw className="h-3 w-3" /> Devuelta por nota de credito
+            </p>
+            <p className="text-xs text-purple-800 dark:text-purple-300">
+              Todos los productos fueron devueltos (${(entrega.totalDevuelto || 0).toLocaleString()}).
+            </p>
           </div>
         )}
 
@@ -595,7 +629,11 @@ export default function EntregasPage() {
   const [distribuidores, setDistribuidores] = useState<any[]>([])
   const [busqueda, setBusqueda] = useState("")
   const [filtroEstado, setFiltroEstado] = useState("todos")
-  const [filtroDistribuidor, setFiltroDistribuidor] = useState("")
+  const [filtroDistribuidor, setFiltroDistribuidor] = useState("todos")
+  const [filtroVendedor, setFiltroVendedor] = useState("todos")
+  const [vendedores, setVendedores] = useState<string[]>([])
+  const [fechaInicio, setFechaInicio] = useState("")
+  const [fechaFin, setFechaFin] = useState("")
   const [loading, setLoading] = useState(true)
   const [selectedEntrega, setSelectedEntrega] = useState<Entrega | null>(null)
   const [showDetailModal, setShowDetailModal] = useState(false)
@@ -623,6 +661,19 @@ export default function EntregasPage() {
   const [devolucionMotivoGeneral, setDevolucionMotivoGeneral] = useState("")
   const [creandoDevolucion, setCreandoDevolucion] = useState(false)
 
+  const getFechaValue = (entrega: Entrega): Date | null => {
+    const source = entrega.estado === "Entregada" ? entrega.fechaEntrega : entrega.fechaCreacion
+    if (!source) return null
+    if (source instanceof Date) return source
+    if (typeof source === "string") {
+      const d = new Date(source)
+      return isNaN(d.getTime()) ? null : d
+    }
+    if (source?.toDate) return source.toDate()
+    if (source?.seconds) return new Date(source.seconds * 1000)
+    return null
+  }
+
   const filteredEntregas = entregas.filter((entrega) => {
     const matchesBusqueda =
       entrega.clienteNombre.toLowerCase().includes(busqueda.toLowerCase()) ||
@@ -631,8 +682,26 @@ export default function EntregasPage() {
       entrega.consecutivo.toLowerCase().includes(busqueda.toLowerCase()) ||
       entrega.id.toLowerCase().includes(busqueda.toLowerCase())
     const matchesEstado = filtroEstado === "todos" || entrega.estado === filtroEstado
-    const matchesDistribuidor = filtroDistribuidor === "" || entrega.distribuidorId === filtroDistribuidor
-    return matchesBusqueda && matchesEstado && matchesDistribuidor
+    const matchesDistribuidor = filtroDistribuidor === "todos" || entrega.distribuidorId === filtroDistribuidor
+    const matchesVendedor = filtroVendedor === "todos" || (entrega.vendedor || "").toLowerCase() === filtroVendedor.toLowerCase()
+    let matchesFecha = true
+    if (fechaInicio || fechaFin) {
+      const f = getFechaValue(entrega)
+      if (f) {
+        // Colombia UTC-5: ajustar fechas al huso horario local
+        if (fechaInicio) {
+          const startCol = new Date(`${fechaInicio}T05:00:00.000Z`)
+          if (f < startCol) matchesFecha = false
+        }
+        if (fechaFin && matchesFecha) {
+          const endCol = new Date(`${fechaFin}T05:00:00.000Z`)
+          endCol.setDate(endCol.getDate() + 1)
+          endCol.setMilliseconds(-1)
+          if (f > endCol) matchesFecha = false
+        }
+      }
+    }
+    return matchesBusqueda && matchesEstado && matchesDistribuidor && matchesVendedor && matchesFecha
   })
 
   // Load entregas with realtime sync
@@ -678,14 +747,14 @@ export default function EntregasPage() {
     // Build factura lookup by venta_id for cross-referencing
     const { data: facturasAll } = await insforge.database
       .from("facturas")
-      .select("id,no_factura,venta_id")
-    const facturaByVenta = new Map<string, { id: string; noFactura: string }>()
-    const facturaById = new Map<string, { id: string; noFactura: string; ventaId: string }>()
+      .select("id,no_factura,venta_id,vendedor")
+    const facturaByVenta = new Map<string, { id: string; noFactura: string; vendedor?: string }>()
+    const facturaById = new Map<string, { id: string; noFactura: string; ventaId: string; vendedor?: string }>()
     for (const f of (facturasAll || []) as any[]) {
       if (f.venta_id) {
-        facturaByVenta.set(f.venta_id as string, { id: f.id, noFactura: f.no_factura })
+        facturaByVenta.set(f.venta_id as string, { id: f.id, noFactura: f.no_factura, vendedor: f.vendedor as string })
       }
-      facturaById.set(f.id as string, { id: f.id, noFactura: f.no_factura, ventaId: f.venta_id })
+      facturaById.set(f.id as string, { id: f.id, noFactura: f.no_factura, ventaId: f.venta_id, vendedor: f.vendedor as string })
     }
 
     const { data: devolucionesData } = await insforge.database
@@ -752,11 +821,19 @@ export default function EntregasPage() {
         }
         return p
       })
+      const vendedor = fac?.vendedor
+      // Auto-corregir: si estaba "Cancelada" pero tiene devolución total, mostrarla como "Devuelta"
+      let estadoFinal = e.estado
+      if (estadoFinal === "Cancelada" && totalDevuelto >= e.total) {
+        estadoFinal = "Devuelta"
+      }
       return {
         ...e,
+        estado: estadoFinal,
         productos,
         totalDevuelto,
         devoluciones: devs || e.devoluciones,
+        vendedor,
       }
     })
 
@@ -791,7 +868,13 @@ export default function EntregasPage() {
 
   // Sync realtime data to local state
   useEffect(() => {
-    if (entregasRealtime) setEntregas(entregasRealtime)
+    if (entregasRealtime) {
+      setEntregas(entregasRealtime)
+      const vendedoresUnicos = Array.from(
+        new Set(entregasRealtime.map((e) => e.vendedor).filter(Boolean) as string[])
+      ).sort()
+      setVendedores(vendedoresUnicos)
+    }
   }, [entregasRealtime])
 
   useEffect(() => {
@@ -939,10 +1022,14 @@ export default function EntregasPage() {
         return { ...p, cantidadDevuelta: nuevaCantidadDevuelta, cantidad_devuelta: nuevaCantidadDevuelta }
       })
       const nuevoTotalDevuelto = (entregaParaDevolucion.totalDevuelto || 0) + totalDevolucion
+      const esDevolucionTotal = nuevoTotalDevuelto >= entregaParaDevolucion.total
       const entregaUpdatePayload: Record<string, unknown> = {
         total_devuelto: nuevoTotalDevuelto,
         productos: updatedProductos,
         updated_at: nowISO(),
+      }
+      if (esDevolucionTotal) {
+        entregaUpdatePayload.estado = "Devuelta"
       }
       const { error: errEntUpdate } = await insforge.database.from("entregas").update(entregaUpdatePayload).eq("id", entregaParaDevolucion.id)
       if (errEntUpdate) {
@@ -953,9 +1040,10 @@ export default function EntregasPage() {
       }
 
       // Actualizar estado local
-      const entregaActualizada = {
+      const entregaActualizada: Partial<Entrega> = {
         totalDevuelto: nuevoTotalDevuelto,
         productos: updatedProductos,
+        ...(esDevolucionTotal ? { estado: "Devuelta" as const } : {}),
         devoluciones: [...(entregaParaDevolucion.devoluciones || []), { consecutivo, estado: "Aprobada" as const, total: totalDevolucion }],
       }
       setEntregas((prev) => prev.map((e) =>
@@ -1084,9 +1172,6 @@ export default function EntregasPage() {
     }
   }
 
-  const countByEstado = (estado: string) =>
-    estado === "todos" ? entregas.length : entregas.filter((e) => e.estado === estado).length
-
   return (
     <ProtectedRoute>
       <div className="flex-1 flex flex-col min-h-0 bg-background">
@@ -1117,13 +1202,45 @@ export default function EntregasPage() {
         </div>
 
         <div className="flex-1 overflow-auto">
-          <div className="px-6 py-6 max-w-screen-2xl mx-auto space-y-5">
+          <div className="px-6 py-6 max-w-full mx-auto space-y-5">
 
             {/* Stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <StatCard label="Total Entregas" value={entregas.length} icon={Truck} color="slate" />
-              <StatCard label="Pendientes" value={entregas.filter((e) => e.estado === "Pendiente").length} icon={Zap} color="amber" />
-              <StatCard label="Completadas" value={entregas.filter((e) => e.estado === "Entregada").length} icon={CheckCircle2} color="emerald" />
+            <div className="flex flex-wrap gap-3">
+              <div className="flex items-center gap-3 rounded-xl border border-border bg-card px-4 py-2.5 shadow-sm">
+                <Truck className="h-5 w-5 text-muted-foreground" />
+                <div>
+                  <p className="text-lg font-bold text-foreground leading-none">{entregas.length}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">total</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-2.5 shadow-sm">
+                <Zap className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                <div>
+                  <p className="text-lg font-bold text-amber-700 dark:text-amber-300 leading-none">{entregas.filter((e) => e.estado === "Pendiente").length}</p>
+                  <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">pendientes</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-2.5 shadow-sm">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <p className="text-lg font-bold text-emerald-700 dark:text-emerald-300 leading-none">{entregas.filter((e) => e.estado === "Entregada").length}</p>
+                  <p className="text-xs text-emerald-600 dark:text-emerald-400 mt-0.5">entregadas</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 px-4 py-2.5 shadow-sm">
+                <RotateCcw className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+                <div>
+                  <p className="text-lg font-bold text-purple-700 dark:text-purple-300 leading-none">{entregas.filter((e) => e.estado === "Devuelta").length}</p>
+                  <p className="text-xs text-purple-600 dark:text-purple-400 mt-0.5">devueltas</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-4 py-2.5 shadow-sm">
+                <Ban className="h-5 w-5 text-red-600 dark:text-red-400" />
+                <div>
+                  <p className="text-lg font-bold text-red-700 dark:text-red-300 leading-none">{entregas.filter((e) => e.estado === "Cancelada").length}</p>
+                  <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">canceladas</p>
+                </div>
+              </div>
             </div>
 
             {/* Busqueda y Filtros */}
@@ -1137,43 +1254,68 @@ export default function EntregasPage() {
                   className="pl-9 bg-background border-border text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary"
                 />
               </div>
-              <div className="flex gap-1.5 flex-wrap">
-                {ESTADOS.map((estado) => {
-                  const count = countByEstado(estado)
-                  const isActive = filtroEstado === estado
-                  return (
-                    <button
-                      key={estado}
-                      onClick={() => setFiltroEstado(estado)}
-                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-medium transition-all duration-150 border ${
-                        isActive
-                          ? "bg-foreground text-background border-foreground shadow-sm"
-                          : "bg-background text-muted-foreground border-border hover:border-foreground/40 hover:text-foreground"
-                      }`}
-                    >
-                      {estado === "todos" ? "Todas" : estado}
-                      <span className={`text-xs px-1.5 py-0.5 rounded-full font-semibold ${
-                        isActive ? "bg-background/20 text-background" : "bg-muted text-muted-foreground"
-                      }`}>
-                        {count}
-                      </span>
-                    </button>
-                  )
-                })}
+              <div className="flex gap-1.5 flex-wrap items-center">
+                <Select value={filtroEstado} onValueChange={setFiltroEstado}>
+                  <SelectTrigger className="w-auto min-w-[140px] h-9 text-sm font-medium border-border bg-background text-foreground hover:border-foreground/40 focus:ring-2 focus:ring-primary/20 focus:border-primary cursor-pointer">
+                    <SelectValue placeholder="Todas" />
+                  </SelectTrigger>
+                  <SelectContent className="bg-background border-border">
+                    <SelectItem value="todos" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Todas ({entregas.length})</SelectItem>
+                    <SelectItem value="Pendiente" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Pendiente ({entregas.filter((e) => e.estado === "Pendiente").length})</SelectItem>
+                    <SelectItem value="Entregada" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Entregada ({entregas.filter((e) => e.estado === "Entregada").length})</SelectItem>
+                    <SelectItem value="Devuelta" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Devuelta ({entregas.filter((e) => e.estado === "Devuelta").length})</SelectItem>
+                    <SelectItem value="Cancelada" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Cancelada ({entregas.filter((e) => e.estado === "Cancelada").length})</SelectItem>
+                  </SelectContent>
+                </Select>
+                <input
+                  type="date"
+                  value={fechaInicio}
+                  onChange={(e) => setFechaInicio(e.target.value)}
+                  className="cursor-pointer px-3 py-1.5 rounded-lg text-sm font-medium border border-border bg-background text-foreground hover:border-foreground/40 focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-150 w-40"
+                  title="Fecha inicio"
+                />
+                <input
+                  type="date"
+                  value={fechaFin}
+                  onChange={(e) => setFechaFin(e.target.value)}
+                  className="cursor-pointer px-3 py-1.5 rounded-lg text-sm font-medium border border-border bg-background text-foreground hover:border-foreground/40 focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all duration-150 w-40"
+                  title="Fecha fin"
+                />
+                {(fechaInicio || fechaFin) && (
+                  <button
+                    onClick={() => { setFechaInicio(""); setFechaFin("") }}
+                    className="cursor-pointer px-3 py-1.5 rounded-lg text-sm font-medium border border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                  >
+                    Limpiar
+                  </button>
+                )}
+                {/* Filtro Vendedor */}
+                {vendedores.length > 0 && (
+                  <Select value={filtroVendedor} onValueChange={setFiltroVendedor}>
+                    <SelectTrigger className="w-auto min-w-[160px] h-9 text-sm font-medium border-border bg-background text-foreground hover:border-foreground/40 focus:ring-2 focus:ring-primary/20 focus:border-primary cursor-pointer">
+                      <SelectValue placeholder="Todos los vendedores" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-background border-border">
+                      <SelectItem value="todos" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Todos los vendedores</SelectItem>
+                      {vendedores.map((v) => (
+                        <SelectItem key={v} value={v} className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">{v}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 {/* Filtro Distribuidor */}
                 {can("/dashboard/entregas", "read") && (
-                  <select
-                    value={filtroDistribuidor}
-                    onChange={(e) => setFiltroDistribuidor(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg text-sm font-medium border border-border bg-background text-foreground hover:border-foreground/40 transition-all duration-150"
-                  >
-                    <option value="">Todos los distribuidores</option>
-                    {distribuidores.map((dist) => (
-                      <option key={dist.id} value={dist.id}>
-                        {dist.nombre || "Sin nombre"}
-                      </option>
-                    ))}
-                  </select>
+                  <Select value={filtroDistribuidor} onValueChange={setFiltroDistribuidor}>
+                    <SelectTrigger className="w-auto min-w-[180px] h-9 text-sm font-medium border-border bg-background text-foreground hover:border-foreground/40 focus:ring-2 focus:ring-primary/20 focus:border-primary cursor-pointer">
+                      <SelectValue placeholder="Todos los distribuidores" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-background border-border">
+                      <SelectItem value="todos" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Todos los distribuidores</SelectItem>
+                      {distribuidores.map((dist) => (
+                        <SelectItem key={dist.id} value={dist.id} className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">{dist.nombre || "Sin nombre"}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
               </div>
             </div>
@@ -1256,6 +1398,9 @@ export default function EntregasPage() {
                   </div>
                   <div className="w-44 flex-shrink-0 px-4 py-2.5 hidden md:block">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Distribuidor</span>
+                  </div>
+                  <div className="w-36 flex-shrink-0 px-4 py-2.5 hidden lg:block">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Vendedor</span>
                   </div>
                   <div className="w-32 flex-shrink-0 px-4 py-2.5 hidden sm:block">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Fecha</span>
@@ -1349,8 +1494,8 @@ export default function EntregasPage() {
 
             {selectedEntrega && (
               <div className="space-y-4 sm:space-y-5 pt-2">
-                {/* Estado / Total / Distribuidor */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
+                {/* Estado / Total / Vendedor / Distribuidor */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
                   <div className="rounded-lg border border-border bg-muted/30 p-3">
                     <p className="text-xs text-muted-foreground font-medium mb-2">Estado</p>
                     <EstadoBadge estado={selectedEntrega.estado} />
@@ -1372,6 +1517,14 @@ export default function EntregasPage() {
                         ${selectedEntrega.total.toLocaleString()}
                       </p>
                     )}
+                  </div>
+                  <div className="rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/30 p-3">
+                    <p className="text-xs text-sky-600 dark:text-sky-400 font-medium mb-1">Vendedor</p>
+                    <p className={`text-sm font-semibold truncate ${
+                      selectedEntrega.vendedor ? "text-foreground" : "text-muted-foreground"
+                    }`}>
+                      {selectedEntrega.vendedor || "—"}
+                    </p>
                   </div>
                   <div className="rounded-lg border border-border bg-muted/30 p-3">
                     <p className="text-xs text-muted-foreground font-medium mb-1">Distribuidor</p>
@@ -1509,6 +1662,21 @@ export default function EntregasPage() {
                       Motivo de Cancelación
                     </h3>
                     <p className="text-sm text-red-800 dark:text-red-300 break-words">{selectedEntrega.motivoCancelacion}</p>
+                  </div>
+                )}
+
+                {selectedEntrega.estado === "Devuelta" && (
+                  <div className="rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/20 p-3 sm:p-4">
+                    <h3 className="text-sm font-semibold text-purple-700 dark:text-purple-400 flex items-center gap-2 mb-2">
+                      <RotateCcw className="h-4 w-4" />
+                      Devuelta por nota de crédito
+                    </h3>
+                    <p className="text-sm text-purple-800 dark:text-purple-300 break-words">
+                      Todos los productos de esta entrega fueron devueltos mediante nota de crédito
+                      {(selectedEntrega.totalDevuelto ?? 0) > 0 && (
+                        <> por un total de ${selectedEntrega.totalDevuelto!.toLocaleString()}.</>
+                      )}
+                    </p>
                   </div>
                 )}
 

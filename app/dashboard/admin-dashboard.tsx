@@ -79,6 +79,7 @@ interface DashboardData {
   totalEntregasPendientes: number
   totalEntregasEntregadas: number
   totalEntregasCanceladas: number
+  totalEntregasDevueltas: number
   productosTotales: number
   productosBajoStock: number
   valorInventario: number
@@ -266,6 +267,7 @@ export function AdminDashboard() {
     const entregasPendientes = entregas.filter((e) => e.estado === "Pendiente")
     const entregasEntregadas = entregas.filter((e) => e.estado === "Entregada")
     const entregasCanceladas = entregas.filter((e) => e.estado === "Cancelada")
+    const entregasDevueltas = entregas.filter((e) => e.estado === "Devuelta")
 
     const bajoStock = productos.filter((p) => (safeNumber(p.stock) || 0) <= 10)
     const valorInventario = productos.reduce((s, p) => s + safeNumber(p.stock) * safeNumber(p.precio_venta || p.precioVenta), 0)
@@ -318,6 +320,7 @@ export function AdminDashboard() {
     const entregasPorEstado = [
       { name: "Pendiente", value: entregasPendientes.length },
       { name: "Entregada", value: entregasEntregadas.length },
+      { name: "Devuelta", value: entregasDevueltas.length },
       { name: "Cancelada", value: entregasCanceladas.length },
     ].filter((d) => d.value > 0)
 
@@ -399,6 +402,7 @@ export function AdminDashboard() {
       totalEntregasPendientes: entregasPendientes.length,
       totalEntregasEntregadas: entregasEntregadas.length,
       totalEntregasCanceladas: entregasCanceladas.length,
+      totalEntregasDevueltas: entregasDevueltas.length,
       productosTotales: productos.length,
       productosBajoStock: bajoStock.length,
       valorInventario,
@@ -543,7 +547,7 @@ export function AdminDashboard() {
         <KpiCard title="Ganancias Netas"     value={formatCurrency(d.gananciasNetas)}            icon={PiggyBank}    iconColor="text-blue-600"    iconBg="bg-blue-50 dark:bg-blue-950/30"       change={`Margen: ${d.margenPromedio.toFixed(1)}%`}                 trend={d.gananciasNetas >= 0 ? "up" : "down"} />
         <KpiCard title="Total Compras"       value={formatCurrency(d.totalCompras)}              icon={ShoppingCart} iconColor="text-violet-600"  iconBg="bg-violet-50 dark:bg-violet-950/30"   change={`${trends?.compras.value}% vs anterior`}                   trend={trends?.compras.isPositive ? "up" : "down"} />
         <KpiCard title="Ticket Promedio"     value={formatCurrency(d.ticketPromedio)}            icon={Receipt}      iconColor="text-amber-600"   iconBg="bg-amber-50 dark:bg-amber-950/30"     change={`${d.totalFacturas} facturas`}                             trend="up" />
-        <KpiCard title="Entregas Pendientes" value={d.totalEntregasPendientes.toString()}        icon={Truck}        iconColor="text-orange-600"  iconBg="bg-orange-50 dark:bg-orange-950/30"   change={`${d.totalEntregasEntregadas} entregadas`}                 trend={d.totalEntregasPendientes > 5 ? "down" : "up"} />
+        <KpiCard title="Entregas Pendientes" value={d.totalEntregasPendientes.toString()}        icon={Truck}        iconColor="text-orange-600"  iconBg="bg-orange-50 dark:bg-orange-950/30"   change={`${d.totalEntregasEntregadas} entregadas · ${d.totalEntregasDevueltas} devueltas`}                 trend={d.totalEntregasPendientes > 5 ? "down" : "up"} />
         <KpiCard title="Productos"           value={d.productosTotales.toString()}               icon={Package}      iconColor="text-cyan-600"    iconBg="bg-cyan-50 dark:bg-cyan-950/30"       change={`${d.productosBajoStock} bajo stock`}                      trend={d.productosBajoStock > 0 ? "down" : "up"} />
         <KpiCard title="Clientes"            value={d.clientesTotales.toString()}                icon={Users}        iconColor="text-purple-600"  iconBg="bg-purple-50 dark:bg-purple-950/30"   change={`${d.proveedoresActivos} proveedores`}                     trend="up" />
         <KpiCard title="Valor Inventario"    value={formatCurrency(d.valorInventario)}           icon={Wallet}       iconColor="text-teal-600"    iconBg="bg-teal-50 dark:bg-teal-950/30"       change={`${d.productosTotales} productos`}                         trend="up" />

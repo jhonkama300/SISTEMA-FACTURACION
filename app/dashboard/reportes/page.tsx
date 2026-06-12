@@ -205,6 +205,7 @@ interface VentaPorVendedor {
 interface EntregasPorEstado {
   Pendiente: number
   Entregada: number
+  Devuelta: number
   Cancelada: number
 }
 
@@ -385,6 +386,7 @@ export default function ReportesPage() {
   const [entregasPorEstado, setEntregasPorEstado] = useState<EntregasPorEstado>({
     Pendiente: 0,
     Entregada: 0,
+    Devuelta: 0,
     Cancelada: 0,
   })
 
@@ -867,11 +869,12 @@ export default function ReportesPage() {
         // Only apply if this is still the latest load
         if (loadId === entregaLoadIdRef.current) {
           setEntregas(entregasData)
-          const porEstado: EntregasPorEstado = { Pendiente: 0, Entregada: 0, Cancelada: 0 }
+          const porEstado: EntregasPorEstado = { Pendiente: 0, Entregada: 0, Devuelta: 0, Cancelada: 0 }
           entregasData.forEach((e) => {
             const est = e.estado || "Pendiente"
             if (est === "Pendiente") porEstado.Pendiente++
             else if (est === "Entregada") porEstado.Entregada++
+            else if (est === "Devuelta") porEstado.Devuelta++
             else if (est === "Cancelada") porEstado.Cancelada++
           })
           setEntregasPorEstado(porEstado)
@@ -1557,6 +1560,7 @@ export default function ReportesPage() {
       const montoNeto = entregasFiltradas.reduce((s, e) => s + safeNumber(e.total) - safeNumber(e.totalDevuelto), 0)
       const pendientes = entregasFiltradas.filter((e) => (e.estado || "Pendiente").toLowerCase() === "pendiente").length
       const entregadas = entregasFiltradas.filter((e) => (e.estado || "").toLowerCase() === "entregada").length
+      const devueltas  = entregasFiltradas.filter((e) => (e.estado || "").toLowerCase() === "devuelta").length
       const canceladas = entregasFiltradas.filter((e) => (e.estado || "").toLowerCase() === "cancelada").length
 
       const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter" })
@@ -2786,6 +2790,7 @@ export default function ReportesPage() {
       const distribUnicos = new Set(entregasFiltradas.map(e => e.distribuidorNombre).filter(Boolean)).size
       const entregadas  = entregasFiltradas.filter((e) => e.estado === "Entregada").length
       const pendientes  = entregasFiltradas.filter((e) => e.estado === "Pendiente").length
+      const devueltas   = entregasFiltradas.filter((e) => e.estado === "Devuelta").length
       const canceladas  = entregasFiltradas.filter((e) => e.estado === "Cancelada").length
       const tasaExito   = total > 0 ? ((entregadas / total) * 100).toFixed(1) : "0"
 
@@ -2793,6 +2798,7 @@ export default function ReportesPage() {
         { label: "Total entregas",        value: total,                        color: BRAND  },
         { label: "Entregadas ✓",          value: entregadas,                   color: BRAND  },
         { label: "Pendientes",            value: pendientes,                   color: AMBER  },
+        { label: "Devueltas",             value: devueltas,                    color: PURPLE },
         { label: "Canceladas",            value: canceladas,                   color: RED    },
         { label: "Tasa de éxito",         value: `${tasaExito}%`,              color: parseFloat(tasaExito) >= 80 ? BRAND : AMBER },
         { label: "Distribuidores activos",value: distribUnicos,                color: PURPLE },
@@ -2805,6 +2811,7 @@ export default function ReportesPage() {
         body: [
           ["✓ Entregada", entregadas, total > 0 ? `${((entregadas / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregasFiltradas.filter(e => e.estado === "Entregada").reduce((s,e) => s + safeNumber(e.total), 0))],
           ["⏳ Pendiente", pendientes, total > 0 ? `${((pendientes / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregasFiltradas.filter(e => e.estado === "Pendiente").reduce((s,e) => s + safeNumber(e.total), 0))],
+          ["↩ Devuelta",   devueltas,  total > 0 ? `${((devueltas / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregasFiltradas.filter(e => e.estado === "Devuelta").reduce((s,e) => s + safeNumber(e.total), 0))],
           ["✗ Cancelada",  canceladas, total > 0 ? `${((canceladas / total) * 100).toFixed(1)}%` : "-", formatCurrency(entregasFiltradas.filter(e => e.estado === "Cancelada").reduce((s,e) => s + safeNumber(e.total), 0))],
         ],
         styles: { fontSize: 10, cellPadding: 4 },
@@ -3208,6 +3215,7 @@ export default function ReportesPage() {
                     <option value="todos">Todos</option>
                     <option value="Pendiente">Pendientes</option>
                     <option value="Entregada">Entregadas</option>
+                    <option value="Devuelta">Devueltas</option>
                     <option value="Cancelada">Canceladas</option>
                   </select>
                 </div>
