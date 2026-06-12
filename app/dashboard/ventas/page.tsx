@@ -976,7 +976,7 @@ export default function VentasPage() {
                     {clienteSeleccionado ? (
                       <div className="flex items-center justify-between gap-2 p-2 border rounded-md bg-muted/30">
                         <span className="text-sm font-medium truncate">{clienteSeleccionado.codigo} - {clienteSeleccionado.nombre}</span>
-                        <button onClick={handleClearCliente} className="text-destructive shrink-0">
+                        <button onClick={handleClearCliente} className="text-destructive shrink-0 cursor-pointer">
                           <X className="h-4 w-4" />
                         </button>
                       </div>
@@ -993,7 +993,7 @@ export default function VentasPage() {
                           <div className="border rounded-lg max-h-56 overflow-y-auto divide-y">
                             <button
                               onClick={() => { handleClearCliente(); setBusquedaCliente("") }}
-                              className="w-full text-left px-3 py-2.5 text-sm text-muted-foreground italic hover:bg-accent/50"
+                              className="w-full text-left px-3 py-2.5 text-sm text-muted-foreground italic hover:bg-accent/50 cursor-pointer"
                             >
                               Sin cliente (Mostrador)
                             </button>
@@ -1003,7 +1003,7 @@ export default function VentasPage() {
                               clientesFiltrados.map((cliente) => (
                                 <button
                                   key={cliente.id}
-                                  className="w-full text-left px-3 py-2.5 hover:bg-accent/50 active:bg-accent/70"
+                                  className="w-full text-left px-3 py-2.5 hover:bg-accent/50 active:bg-accent/70 cursor-pointer"
                                   onClick={() => handleSelectCliente(cliente)}
                                 >
                                   <span className="text-sm font-medium">{cliente.codigo} - {cliente.nombre}</span>
@@ -1021,7 +1021,7 @@ export default function VentasPage() {
                     {clienteSeleccionado ? (
                       <div className="flex items-center justify-between gap-2 p-2 border rounded-md bg-muted/30">
                         <span className="text-sm font-medium truncate">{clienteSeleccionado.codigo} - {clienteSeleccionado.nombre}</span>
-                        <button onClick={handleClearCliente} className="text-destructive shrink-0">
+                        <button onClick={handleClearCliente} className="text-destructive shrink-0 cursor-pointer">
                           <X className="h-4 w-4" />
                         </button>
                       </div>
@@ -1038,7 +1038,7 @@ export default function VentasPage() {
                           <div className="border rounded-lg max-h-56 overflow-y-auto divide-y">
                             <button
                               onClick={() => { handleClearCliente(); setBusquedaCliente("") }}
-                              className="w-full text-left px-3 py-2.5 text-sm text-muted-foreground italic hover:bg-accent/50"
+                              className="w-full text-left px-3 py-2.5 text-sm text-muted-foreground italic hover:bg-accent/50 cursor-pointer"
                             >
                               Sin cliente (Mostrador)
                             </button>
@@ -1048,7 +1048,7 @@ export default function VentasPage() {
                               clientesFiltrados.map((cliente) => (
                                 <button
                                   key={cliente.id}
-                                  className="w-full text-left px-3 py-2.5 hover:bg-accent/50 active:bg-accent/70"
+                                  className="w-full text-left px-3 py-2.5 hover:bg-accent/50 active:bg-accent/70 cursor-pointer"
                                   onClick={() => handleSelectCliente(cliente)}
                                 >
                                   <span className="text-sm font-medium">{cliente.codigo} - {cliente.nombre}</span>
@@ -1489,7 +1489,7 @@ export default function VentasPage() {
                                     type="button"
                                     onClick={() => handleUpdateItem(index, "precioUnitario", p)}
                                     className={cn(
-                                      "px-2 py-0.5 text-[11px] rounded-md border transition-colors",
+                                      "px-2 py-0.5 text-[11px] rounded-md border transition-colors cursor-pointer",
                                       item.precioUnitario === p
                                         ? "bg-primary text-primary-foreground border-primary"
                                         : "bg-transparent text-muted-foreground border-border hover:border-primary/50"
