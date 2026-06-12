@@ -187,7 +187,7 @@ export default function ConfiguracionPage() {
   const [importPreview, setImportPreview] = useState<any[]>([])
   const [importPreviewHeaders, setImportPreviewHeaders] = useState<string[]>([])
   const [importLoading, setImportLoading] = useState(false)
-  const [importResult, setImportResult] = useState<{ success: number; errors: string[] } | null>(null)
+  const [importResult, setImportResult] = useState<{ success: number; errors: string[]; sinCambios?: number } | null>(null)
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
 
@@ -583,6 +583,7 @@ export default function ConfiguracionPage() {
       const errors: string[] = []
       let successCount = 0
       let updateCount = 0
+      let sinCambios = 0
 
       // Pre-cargar vendedores para lookup por nombre (solo clientes)
       let vendedoresMap: Map<string, { id: string; nombre: string }> = new Map()
@@ -599,41 +600,56 @@ export default function ConfiguracionPage() {
         existingClientCount = (clientesCount as any[] || []).length
       }
 
-      // Pre-cargar categorias para lookup por nombre (productos y proveedores)
+      // Helper: fetch all rows with pagination
+      const fetchAll = async (table: string, select = "*") => {
+        let all: any[] = []
+        let off = 0
+        while (true) {
+          const { data } = await insforge.database.from(table).select(select).range(off, off + 999)
+          if (!data || data.length === 0) break
+          all = all.concat(data as any[])
+          off += 1000
+          if (data.length < 1000) break
+        }
+        return all
+      }
+
+      // Pre-cargar categorias (paginado)
       let categoriasMap: Map<string, { id: string; nombre: string }> = new Map()
       if (importTab === "productos" || importTab === "proveedores") {
-        const { data: categoriasData } = await insforge.database.from("categorias").select()
-        const categoriasList = (categoriasData as any[] || [])
-        categoriasList.forEach(c => {
-          categoriasMap.set(c.nombre.toLowerCase().trim(), { id: c.id, nombre: c.nombre })
-        })
+        const cats = await fetchAll("categorias")
+        cats.forEach((c: any) => categoriasMap.set(c.nombre.toLowerCase().trim(), { id: c.id, nombre: c.nombre }))
       }
 
-      // Pre-cargar codigos de productos existentes para validar duplicados
-      let productosCodigosExistentes = new Set<string>()
+      // Pre-cargar productos existentes (paginado)
+      let dbByCodigoProd = new Map<string, any>()
+      let dbByNombreProd = new Map<string, any>()
       if (importTab === "productos") {
-        const { data: existingProductos } = await insforge.database.from("productos").select("codigo")
-        ;(existingProductos as any[] || []).forEach(p => {
-          if (p.codigo) productosCodigosExistentes.add(p.codigo.toString().trim())
-        })
+        const prods = await fetchAll("productos", "id,codigo,nombre,precio_venta,precio_compra,stock,stock_minimo")
+        for (const p of prods) {
+          const k = (p.codigo || "").toString().trim(); if (k) dbByCodigoProd.set(k, p)
+          const n = (p.nombre || "").toString().trim().toLowerCase(); if (n) dbByNombreProd.set(n, p)
+        }
       }
 
-      // Pre-cargar codigos de proveedores existentes para validar duplicados
-      let proveedoresCodigosExistentes = new Set<string>()
+      // Pre-cargar proveedores existentes (paginado)
+      let dbByCodigoProv = new Map<string, any>()
+      let dbByNombreProv = new Map<string, any>()
       if (importTab === "proveedores") {
-        const { data: existingProveedores } = await insforge.database.from("proveedores").select("codigo")
-        ;(existingProveedores as any[] || []).forEach(p => {
-          if (p.codigo) proveedoresCodigosExistentes.add(p.codigo.toString().trim())
-        })
+        const provs = await fetchAll("proveedores", "id,codigo,nombre")
+        for (const p of provs) {
+          const k = (p.codigo || "").toString().trim(); if (k) dbByCodigoProv.set(k, p)
+          const n = (p.nombre || "").toString().trim().toLowerCase(); if (n) dbByNombreProv.set(n, p)
+        }
       }
 
-      // Pre-cargar nombres de categorias existentes para validar duplicados
-      let categoriasNombresExistentes = new Set<string>()
+      // Pre-cargar categorias existentes (paginado)
+      let dbByNombreCat = new Map<string, any>()
       if (importTab === "categorias") {
-        const { data: existingCategorias } = await insforge.database.from("categorias").select("nombre")
-        ;(existingCategorias as any[] || []).forEach(c => {
-          if (c.nombre) categoriasNombresExistentes.add(c.nombre.toString().trim().toLowerCase())
-        })
+        const cats = await fetchAll("categorias")
+        for (const c of cats) {
+          const n = (c.nombre || "").toString().trim().toLowerCase(); if (n) dbByNombreCat.set(n, c)
+        }
       }
 
       if (importTab === "clientes") {
@@ -641,16 +657,19 @@ export default function ConfiguracionPage() {
         let clientesDB: any[] = []
         let cOffset = 0
         while (true) {
-          const { data } = await insforge.database.from("clientes").select().range(cOffset, cOffset + 999)
+          const { data } = await insforge.database.from("clientes").select("id,codigo,nombre,negocio,direccion,telefono,nit,poblacion,vendedor,vendedor_id").range(cOffset, cOffset + 999)
           if (!data || data.length === 0) break
           clientesDB = clientesDB.concat(data as any[])
           cOffset += 1000
           if (data.length < 1000) break
         }
         const dbByCodigo = new Map<string, any>()
+        const dbByNombre = new Map<string, any>()
         for (const c of clientesDB) {
           const key = (c.codigo || "").toString().trim()
           if (key) dbByCodigo.set(key, c)
+          const nk = (c.nombre || "").toString().trim().toLowerCase()
+          if (nk) dbByNombre.set(nk, c)
         }
 
         const toInsert: any[] = []
@@ -685,7 +704,9 @@ export default function ConfiguracionPage() {
           const nitVal = row.nit && row.nit.toString().trim() ? row.nit.toString().trim() : ""
           const poblacionVal = (row.poblacion || "").toString().trim()
 
-          const existente = dbByCodigo.get(codigo)
+          // Buscar por codigo primero, luego por nombre
+          let existente = dbByCodigo.get(codigo)
+          if (!existente) existente = dbByNombre.get(nombreVal.toLowerCase())
           if (existente) {
             // UPDATE solo campos vacios en BD que tengan dato en el Excel
             const changes: Record<string, string> = {}
@@ -700,8 +721,7 @@ export default function ConfiguracionPage() {
             if (Object.keys(changes).length > 0) {
               toUpdate.push({ id: existente.id, changes })
             } else {
-              // Sin cambios necesarios
-              updateCount++
+              sinCambios++
             }
           } else {
             toInsert.push({
@@ -758,108 +778,126 @@ export default function ConfiguracionPage() {
           if (i < toUpdate.length - 1) await new Promise(r => setTimeout(r, 100))
         }
       } else {
-        // Productos, proveedores, categorias — insert individual con reporte por fila
-        const batchSize = 10
-        for (let i = 0; i < rows.length; i += batchSize) {
-          const batch = rows.slice(i, i + batchSize)
-          for (let j = 0; j < batch.length; j++) {
-            const row = batch[j]
-            const rowNum = i + j + 1
-            try {
-              if (importTab === "productos") {
-                const codigo = (row.codigo || "").toString().trim()
-                if (!codigo || !row.nombre) {
-                  errors.push(`Fila ${rowNum}: Los campos 'codigo' y 'nombre' son obligatorios`)
-                  continue
-                }
-                if (productosCodigosExistentes.has(codigo)) {
-                  errors.push(`Fila ${rowNum}: El código '${codigo}' ya existe en la base de datos`)
-                  continue
-                }
-                productosCodigosExistentes.add(codigo)
-                const catName = (row.categoria || "").toString().toLowerCase().trim()
-                const catMatch = catName ? categoriasMap.get(catName) : undefined
-                const { error: insertError } = await insforge.database.from("productos").insert({
-                  codigo: row.codigo,
-                  nombre: row.nombre,
-                  descripcion: row.descripcion || "",
-                  categoria: catMatch?.nombre || row.categoria || "",
-                  categoria_id: catMatch?.id || "",
-                  proveedor: row.proveedor || "",
-                  stock: Number(row.stock) || 0,
-                  precio_compra: Number(row.precio_compra) || 0,
-                  precio_venta: Number(row.precio_venta) || 0,
-                  precio_venta_opcion1: Number(row.precio_venta_opcion1) > 0 ? Number(row.precio_venta_opcion1) : null,
-                  precio_venta_opcion2: Number(row.precio_venta_opcion2) > 0 ? Number(row.precio_venta_opcion2) : null,
-                  precio_venta_opcion3: Number(row.precio_venta_opcion3) > 0 ? Number(row.precio_venta_opcion3) : null,
-                  stock_minimo: Number(row.stock_minimo) || 10,
-                  created_at: nowISO(),
-                })
-                if (insertError) { errors.push(`Fila ${rowNum}: ${insertError}`); continue }
-              } else if (importTab === "proveedores") {
-                if (!row.nombre) {
-                  errors.push(`Fila ${rowNum}: El campo 'nombre' es obligatorio`)
-                  continue
-                }
-                const provCodigo = (row.codigo || `PROV-${String(rowNum).padStart(3, "0")}`).toString().trim()
-                if (proveedoresCodigosExistentes.has(provCodigo)) {
-                  errors.push(`Fila ${rowNum}: El código '${provCodigo}' ya existe en la base de datos`)
-                  continue
-                }
-                proveedoresCodigosExistentes.add(provCodigo)
-                const provCatName = (row.categoria || "").toString().toLowerCase().trim()
-                const provCatMatch = provCatName ? categoriasMap.get(provCatName) : undefined
-                const { error: insertError } = await insforge.database.from("proveedores").insert({
-                  nombre: row.nombre,
-                  empresa: row.empresa || "",
-                  nit: row.nit || "",
-                  telefono: row.telefono || "",
-                  email: row.email || "",
-                  direccion: row.direccion || "",
-                  contacto: row.contacto || "",
-                  categoria: provCatMatch?.nombre || row.categoria || "",
-                  categoria_id: provCatMatch?.id || "",
-                  codigo: provCodigo,
-                  estado: "activo",
-                  created_at: nowISO(),
-                })
-                if (insertError) { errors.push(`Fila ${rowNum}: ${insertError}`); continue }
-              } else if (importTab === "categorias") {
-                if (!row.nombre) {
-                  errors.push(`Fila ${rowNum}: El campo 'nombre' es obligatorio`)
-                  continue
-                }
-                const catNombre = row.nombre.toString().trim()
-                const catNombreLower = catNombre.toLowerCase()
-                if (categoriasNombresExistentes.has(catNombreLower)) {
-                  errors.push(`Fila ${rowNum}: La categoría '${catNombre}' ya existe en la base de datos`)
-                  continue
-                }
-                categoriasNombresExistentes.add(catNombreLower)
-                const { error: insertError } = await insforge.database.from("categorias").insert({
-                  nombre: catNombre,
-                  descripcion: row.descripcion || "",
-                  color: row.color || "blue",
-                  created_at: nowISO(),
-                })
-                if (insertError) { errors.push(`Fila ${rowNum}: ${insertError}`); continue }
+        // Productos, proveedores, categorias — upsert por codigo/nombre
+        const toInsert2: any[] = []
+        const toUpdate2: { id: string; changes: Record<string, any> }[] = []
+        const procesados2 = new Set<string>()
+
+        for (let i = 0; i < rows.length; i++) {
+          const row = rows[i]
+          const rowNum = i + 1
+
+          if (importTab === "productos") {
+            const codigo = (row.codigo || "").toString().trim()
+            if (!codigo || !row.nombre) { errors.push(`Fila ${rowNum}: codigo y nombre obligatorios`); continue }
+            if (procesados2.has(codigo)) { errors.push(`Fila ${rowNum}: codigo '${codigo}' repetido`); continue }
+            procesados2.add(codigo)
+            const nombreVal = row.nombre.toString().trim()
+            let existente = dbByCodigoProd.get(codigo) || dbByNombreProd.get(nombreVal.toLowerCase())
+            const catName = (row.categoria || "").toString().toLowerCase().trim()
+            const catMatch = catName ? categoriasMap.get(catName) : undefined
+            const record = {
+              codigo, nombre: nombreVal, descripcion: (row.descripcion || "").toString().trim(),
+              categoria: catMatch?.nombre || row.categoria || "", categoria_id: catMatch?.id || "",
+              proveedor: (row.proveedor || "").toString().trim(),
+              stock: Number(row.stock) || 0, precio_compra: Number(row.precio_compra) || 0,
+              precio_venta: Number(row.precio_venta) || 0,
+              precio_venta_opcion1: Number(row.precio_venta_opcion1) > 0 ? Number(row.precio_venta_opcion1) : null,
+              precio_venta_opcion2: Number(row.precio_venta_opcion2) > 0 ? Number(row.precio_venta_opcion2) : null,
+              precio_venta_opcion3: Number(row.precio_venta_opcion3) > 0 ? Number(row.precio_venta_opcion3) : null,
+              stock_minimo: Number(row.stock_minimo) || 10,
+            }
+            if (existente) {
+              const changes: any = {}
+              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "stock_minimo"]) {
+                if (record[k] !== undefined && record[k] !== null && record[k] !== "" && record[k] !== 0 && !existente[k]) changes[k] = record[k]
               }
-              successCount++
-            } catch (err: any) {
-              errors.push(`Fila ${rowNum}: ${err.message || "Error desconocido"}`)
+              if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
+              else sinCambios++
+            } else {
+              toInsert2.push({ ...record, created_at: nowISO() })
+            }
+
+          } else if (importTab === "proveedores") {
+            if (!row.nombre) { errors.push(`Fila ${rowNum}: nombre obligatorio`); continue }
+            const provCodigo = (row.codigo || `PROV-${String(rowNum).padStart(3, "0")}`).toString().trim()
+            if (procesados2.has(provCodigo)) { errors.push(`Fila ${rowNum}: codigo '${provCodigo}' repetido`); continue }
+            procesados2.add(provCodigo)
+            const nombreVal = row.nombre.toString().trim()
+            let existente = dbByCodigoProv.get(provCodigo) || dbByNombreProv.get(nombreVal.toLowerCase())
+            const provCatName = (row.categoria || "").toString().toLowerCase().trim()
+            const provCatMatch = provCatName ? categoriasMap.get(provCatName) : undefined
+            const record = {
+              nombre: nombreVal, empresa: (row.empresa || "").toString().trim(),
+              nit: (row.nit || "").toString().trim(), telefono: (row.telefono || "").toString().trim(),
+              email: (row.email || "").toString().trim(), direccion: (row.direccion || "").toString().trim(),
+              contacto: (row.contacto || "").toString().trim(),
+              categoria: provCatMatch?.nombre || row.categoria || "",
+              categoria_id: provCatMatch?.id || "",
+              codigo: provCodigo, estado: "activo",
+            }
+            if (existente) {
+              const changes: any = {}
+              for (const k of ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "categoria_id"]) {
+                if (record[k] !== undefined && record[k] !== null && record[k] !== "" && !existente[k]) changes[k] = record[k]
+              }
+              if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
+              else sinCambios++
+            } else {
+              toInsert2.push({ ...record, created_at: nowISO() })
+            }
+
+          } else if (importTab === "categorias") {
+            if (!row.nombre) { errors.push(`Fila ${rowNum}: nombre obligatorio`); continue }
+            const catNombre = row.nombre.toString().trim()
+            const catNombreLower = catNombre.toLowerCase()
+            if (procesados2.has(catNombreLower)) { errors.push(`Fila ${rowNum}: '${catNombre}' repetida`); continue }
+            procesados2.add(catNombreLower)
+            const existente = dbByNombreCat.get(catNombreLower)
+            const record = { nombre: catNombre, descripcion: (row.descripcion || "").toString().trim(), color: (row.color || "blue").toString().trim() }
+            if (existente) {
+              const changes: any = {}
+              if (!existente.descripcion && record.descripcion) changes.descripcion = record.descripcion
+              if (!existente.color && record.color && record.color !== "blue") changes.color = record.color
+              if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
+              else sinCambios++
+            } else {
+              toInsert2.push({ ...record, created_at: nowISO() })
             }
           }
-          setImportProgress({ current: Math.min(i + batchSize, rows.length), total: rows.length })
-          if (i + batchSize < rows.length) await new Promise(r => setTimeout(r, 500))
+        }
+
+        // INSERTs batch
+        const batchSize = 50
+        for (let i = 0; i < toInsert2.length; i += batchSize) {
+          const batch = toInsert2.slice(i, i + batchSize)
+          try {
+            const { error: e } = await insforge.database.from(importTab).insert(batch)
+            if (e) errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${e.message || JSON.stringify(e)}`)
+            else successCount += batch.length
+          } catch (err: any) { errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${err.message}`) }
+          setImportProgress({ current: Math.min(i + batchSize, toInsert2.length), total: rows.length })
+          if (i + batchSize < toInsert2.length) await new Promise(r => setTimeout(r, 200))
+        }
+
+        // UPDATEs secuenciales
+        for (let i = 0; i < toUpdate2.length; i++) {
+          const u = toUpdate2[i]
+          try {
+            const { error: e } = await insforge.database.from(importTab).update(u.changes).eq("id", u.id)
+            if (e) errors.push(`Error actualizando: ${e.message || JSON.stringify(e)}`)
+            else updateCount++
+          } catch (err: any) { errors.push(`Error actualizando: ${err.message}`) }
+          if (i % 20 === 0 && i > 0) await new Promise(r => setTimeout(r, 100))
         }
       }
 
-      setImportResult({ success: successCount, errors })
+        setImportResult({ success: successCount, errors, sinCambios })
       setImportFile(null)
       setImportPreview([])
       setImportTotalRows(0)
 
-      if (successCount > 0) {
+      if (successCount > 0 || updateCount > 0) {
         showAlertModal({
           title: "Importación completada",
           description: `${successCount} nuevos, ${updateCount} actualizados${errors.length > 0 ? `, ${errors.length} errores` : ""}.`,
@@ -873,13 +911,21 @@ export default function ConfiguracionPage() {
           variant: "destructive",
           details: errors.slice(0, 50),
         })
+      } else {
+        showAlertModal({
+          title: "Sin cambios necesarios",
+          description: `Los ${sinCambios} registros ya estaban completos. No se realizaron cambios.`,
+          variant: "info",
+        })
       }
     } catch (err: any) {
-      setImportResult({ success: 0, errors: [`Error general: ${err.message}`] })
+      const errMsg = err?.message || err?.toString?.() || "Error desconocido"
+      setImportResult({ success: 0, errors: [errMsg] })
       showAlertModal({
         title: "Error en importación",
-        description: err?.message ? `Error general: ${err.message}` : "No se pudo completar la importación.",
+        description: errMsg,
         variant: "destructive",
+        details: [errMsg],
       })
     } finally {
       setImportLoading(false)
@@ -1828,20 +1874,26 @@ export default function ConfiguracionPage() {
                           <div className={`p-4 rounded-lg border ${
                             importResult.success > 0
                               ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800"
-                              : "bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-800"
+                              : importResult.sinCambios
+                                ? "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800"
+                                : "bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-800"
                           }`}>
                             <div className="flex items-center gap-2 mb-2">
                               {importResult.success > 0 ? (
                                 <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                              ) : importResult.sinCambios ? (
+                                <AlertCircle className="h-5 w-5 text-blue-600" />
                               ) : (
                                 <X className="h-5 w-5 text-red-600" />
                               )}
                               <span className={`font-semibold ${
-                                importResult.success > 0 ? "text-emerald-800 dark:text-emerald-400" : "text-red-800 dark:text-red-400"
+                                importResult.success > 0 ? "text-emerald-800 dark:text-emerald-400" : importResult.sinCambios ? "text-blue-800 dark:text-blue-400" : "text-red-800 dark:text-red-400"
                               }`}>
                                 {importResult.success > 0
                                   ? `${importResult.success} registros importados`
-                                  : "Error en la importacion"}
+                                  : importResult.sinCambios
+                                    ? `${importResult.sinCambios} registros ya estaban completos`
+                                    : "Error en la importacion"}
                               </span>
                             </div>
                             {importResult.errors.length > 0 && (
