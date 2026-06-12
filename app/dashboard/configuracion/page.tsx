@@ -740,24 +740,22 @@ export default function ConfiguracionPage() {
           if (i + batchSize < toInsert.length) await new Promise(r => setTimeout(r, 300))
         }
 
-        // UPDATEs en lotes de 50
-        for (let i = 0; i < toUpdate.length; i += batchSize) {
-          const batch = toUpdate.slice(i, i + batchSize)
-          await Promise.all(batch.map(async (item) => {
-            try {
-              const { error: updateError } = await insforge.database.from("clientes").update(item.changes).eq("id", item.id)
-              if (updateError) {
-                const msg = typeof updateError === "string" ? updateError : (updateError as any)?.message || JSON.stringify(updateError)
-                errors.push(`Error actualizando ${item.id}: ${msg}`)
-              } else {
-                updateCount++
-              }
-            } catch (err: any) {
-              errors.push(`Error actualizando ${item.id}: ${err.message || "Error desconocido"}`)
+        // UPDATEs secuenciales (1 por vez, con pausa para evitar socket hang up)
+        for (let i = 0; i < toUpdate.length; i++) {
+          const item = toUpdate[i]
+          try {
+            const { error: updateError } = await insforge.database.from("clientes").update(item.changes).eq("id", item.id)
+            if (updateError) {
+              const msg = typeof updateError === "string" ? updateError : (updateError as any)?.message || JSON.stringify(updateError)
+              errors.push(`Error actualizando ${item.id}: ${msg}`)
+            } else {
+              updateCount++
             }
-          }))
-          setImportProgress({ current: Math.min(i + batchSize, toUpdate.length), total: rows.length })
-          if (i + batchSize < toUpdate.length) await new Promise(r => setTimeout(r, 300))
+          } catch (err: any) {
+            errors.push(`Error actualizando ${item.id}: ${err.message || "Error desconocido"}`)
+          }
+          setImportProgress({ current: i + 1, total: toUpdate.length })
+          if (i < toUpdate.length - 1) await new Promise(r => setTimeout(r, 100))
         }
       } else {
         // Productos, proveedores, categorias — insert individual con reporte por fila
