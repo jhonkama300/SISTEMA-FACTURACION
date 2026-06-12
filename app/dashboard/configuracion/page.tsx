@@ -498,10 +498,9 @@ export default function ConfiguracionPage() {
     const wb = XLSX.utils.book_new()
     const ws = XLSX.utils.aoa_to_sheet([
       [`Plantilla de importacion - ${type}`],
-      [`Campos obligatorios: ${type === "clientes" ? "nombre" : type === "productos" ? "codigo, nombre, stock, precio_compra, precio_venta, stock_minimo" : type === "categorias" ? "nombre" : "nombre"}`],
+      [`Instrucciones: Complete los datos debajo de los encabezados. No modifique los nombres de las columnas.`],
       [],
       template.headers,
-      template.example,
     ])
     ws["!cols"] = template.headers.map(() => ({ wch: 20 }))
     XLSX.utils.book_append_sheet(wb, ws, "Plantilla")
@@ -583,6 +582,7 @@ export default function ConfiguracionPage() {
 
       const errors: string[] = []
       let successCount = 0
+      let updateCount = 0
 
       // Pre-cargar vendedores para lookup por nombre (solo clientes)
       let vendedoresMap: Map<string, { id: string; nombre: string }> = new Map()
@@ -637,61 +637,127 @@ export default function ConfiguracionPage() {
       }
 
       if (importTab === "clientes") {
-        // Paso 1: validar todas las filas y construir registros válidos
-        const validRecords: any[] = []
-        const codigosEnArchivo = new Set<string>()
-        const { data: existingCodigos } = await insforge.database.from("clientes").select("codigo")
-        const codigosEnDB = new Set((existingCodigos as any[] || []).map((c: any) => (c.codigo || "").toString().trim()))
+        // Traer TODOS los clientes existentes (paginado) para upsert por codigo
+        let clientesDB: any[] = []
+        let cOffset = 0
+        while (true) {
+          const { data } = await insforge.database.from("clientes").select().range(cOffset, cOffset + 999)
+          if (!data || data.length === 0) break
+          clientesDB = clientesDB.concat(data as any[])
+          cOffset += 1000
+          if (data.length < 1000) break
+        }
+        const dbByCodigo = new Map<string, any>()
+        for (const c of clientesDB) {
+          const key = (c.codigo || "").toString().trim()
+          if (key) dbByCodigo.set(key, c)
+        }
+
+        const toInsert: any[] = []
+        const toUpdate: { id: string; changes: Record<string, string> }[] = []
+        const procesados = new Set<string>()
 
         for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
           const row = rows[rowIdx]
           const rowNum = rowIdx + 1
-          const codigo = row.codigo ? row.codigo.toString().trim() : `CLI-${String(existingClientCount + rowNum).padStart(3, "0")}`
+          const codigo = row.codigo ? row.codigo.toString().trim() : `CLI-${String(clientesDB.length + rowIdx + 1).padStart(3, "0")}`
           if (!codigo) {
             errors.push(`Fila ${rowNum}: El campo 'codigo' es obligatorio`)
             continue
           }
-          if (codigosEnDB.has(codigo) || codigosEnArchivo.has(codigo)) {
-            errors.push(`Fila ${rowNum}: El código '${codigo}' ya está en uso`)
+          if (procesados.has(codigo)) {
+            errors.push(`Fila ${rowNum}: El código '${codigo}' está repetido en el archivo`)
             continue
           }
-          codigosEnArchivo.add(codigo)
+          procesados.add(codigo)
+
+          if (!row.nombre || !row.nombre.toString().trim()) {
+            errors.push(`Fila ${rowNum}: El campo 'nombre' es obligatorio`)
+            continue
+          }
           const nombreVendedor = (row.vendedor || "").toString().toLowerCase().trim()
           const vendedorMatch = nombreVendedor ? vendedoresMap.get(nombreVendedor) : undefined
-          validRecords.push({
-            nombre: row.nombre,
-            negocio: row.negocio || "",
-            direccion: row.direccion || "",
-            telefono: row.telefono || "",
-            nit: row.nit && row.nit.toString().trim() ? row.nit.toString().trim() : "",
-            poblacion: row.poblacion || "",
-            vendedor: vendedorMatch?.nombre || "",
-            vendedor_id: vendedorMatch?.id || "",
-            codigo,
-            estado: "activo",
-            created_at: nowISO(),
-            created_by: user?.email || "Sistema",
-          })
+
+          const nombreVal = row.nombre.toString().trim()
+          const negocioVal = (row.negocio || "").toString().trim()
+          const direccionVal = (row.direccion || "").toString().trim()
+          const telefonoVal = (row.telefono || "").toString().trim()
+          const nitVal = row.nit && row.nit.toString().trim() ? row.nit.toString().trim() : ""
+          const poblacionVal = (row.poblacion || "").toString().trim()
+
+          const existente = dbByCodigo.get(codigo)
+          if (existente) {
+            // UPDATE solo campos vacios en BD que tengan dato en el Excel
+            const changes: Record<string, string> = {}
+            if (!existente.negocio && negocioVal) changes.negocio = negocioVal
+            if (!existente.direccion && direccionVal) changes.direccion = direccionVal
+            if (!existente.telefono && telefonoVal) changes.telefono = telefonoVal
+            if (!existente.nit && nitVal) changes.nit = nitVal
+            if (!existente.poblacion && poblacionVal) changes.poblacion = poblacionVal
+            if (!existente.nombre && nombreVal) changes.nombre = nombreVal
+            if (!existente.vendedor && vendedorMatch?.nombre) changes.vendedor = vendedorMatch.nombre
+            if (!existente.vendedor_id && vendedorMatch?.id) changes.vendedor_id = vendedorMatch.id
+            if (Object.keys(changes).length > 0) {
+              toUpdate.push({ id: existente.id, changes })
+            } else {
+              // Sin cambios necesarios
+              updateCount++
+            }
+          } else {
+            toInsert.push({
+              nombre: nombreVal,
+              negocio: negocioVal,
+              direccion: direccionVal,
+              telefono: telefonoVal,
+              nit: nitVal,
+              poblacion: poblacionVal,
+              vendedor: vendedorMatch?.nombre || "",
+              vendedor_id: vendedorMatch?.id || "",
+              codigo,
+              estado: "activo",
+              created_at: nowISO(),
+              created_by: user?.email || "Sistema",
+            })
+          }
         }
 
-        // Paso 2: insertar en lotes de 50 con pausa entre lotes para evitar rate limit
-        const insertBatchSize = 50
-        for (let i = 0; i < validRecords.length; i += insertBatchSize) {
-          const batch = validRecords.slice(i, i + insertBatchSize)
+        // INSERTs en lotes de 50
+        const batchSize = 50
+        for (let i = 0; i < toInsert.length; i += batchSize) {
+          const batch = toInsert.slice(i, i + batchSize)
           try {
             const { error: insertError } = await insforge.database.from("clientes").insert(batch)
             if (insertError) {
               const msg = typeof insertError === "string" ? insertError : (insertError as any)?.message || (insertError as any)?.error || JSON.stringify(insertError)
-              errors.push(`Lote ${Math.floor(i / insertBatchSize) + 1}: ${msg}`)
+              errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${msg}`)
             } else {
               successCount += batch.length
             }
           } catch (err: any) {
-            errors.push(`Lote ${Math.floor(i / insertBatchSize) + 1}: ${err.message || "Error desconocido"}`)
+            errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${err.message || "Error desconocido"}`)
           }
-          setImportProgress({ current: Math.min(i + insertBatchSize, validRecords.length), total: rows.length })
-          // Pausa entre lotes para no saturar el rate limit
-          if (i + insertBatchSize < validRecords.length) await new Promise(r => setTimeout(r, 300))
+          setImportProgress({ current: Math.min(i + batchSize, toInsert.length), total: rows.length })
+          if (i + batchSize < toInsert.length) await new Promise(r => setTimeout(r, 300))
+        }
+
+        // UPDATEs en lotes de 50
+        for (let i = 0; i < toUpdate.length; i += batchSize) {
+          const batch = toUpdate.slice(i, i + batchSize)
+          await Promise.all(batch.map(async (item) => {
+            try {
+              const { error: updateError } = await insforge.database.from("clientes").update(item.changes).eq("id", item.id)
+              if (updateError) {
+                const msg = typeof updateError === "string" ? updateError : (updateError as any)?.message || JSON.stringify(updateError)
+                errors.push(`Error actualizando ${item.id}: ${msg}`)
+              } else {
+                updateCount++
+              }
+            } catch (err: any) {
+              errors.push(`Error actualizando ${item.id}: ${err.message || "Error desconocido"}`)
+            }
+          }))
+          setImportProgress({ current: Math.min(i + batchSize, toUpdate.length), total: rows.length })
+          if (i + batchSize < toUpdate.length) await new Promise(r => setTimeout(r, 300))
         }
       } else {
         // Productos, proveedores, categorias — insert individual con reporte por fila
@@ -798,7 +864,7 @@ export default function ConfiguracionPage() {
       if (successCount > 0) {
         showAlertModal({
           title: "Importación completada",
-          description: `${successCount} registros importados correctamente${errors.length > 0 ? `, ${errors.length} errores` : ""}.`,
+          description: `${successCount} nuevos, ${updateCount} actualizados${errors.length > 0 ? `, ${errors.length} errores` : ""}.`,
           variant: errors.length > 0 ? "info" : "success",
           details: errors.slice(0, 50),
         })
