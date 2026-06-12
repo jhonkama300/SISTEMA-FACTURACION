@@ -224,27 +224,38 @@ export function AdminDashboard() {
 
   const prevRange = useMemo(() => getPreviousRange(dateRange), [dateRange])
 
+  // ─── Helper: fetch all rows with pagination ──────────────────────────────
+
+  const fetchAll = useCallback(async <T>(table: string, pageSize = 1000): Promise<T[]> => {
+    const insf = getInsforge()
+    const all: T[] = []
+    let offset = 0
+    while (true) {
+      const { data } = await insf.database
+        .from(table)
+        .select()
+        .range(offset, offset + pageSize - 1)
+      if (!data || (data as T[]).length === 0) break
+      all.push(...(data as T[]))
+      offset += pageSize
+      if ((data as T[]).length < pageSize) break
+    }
+    return all
+  }, [])
+
   // ─── Data Loading ──────────────────────────────────────────────────────────
 
   const loadDashboardData = useCallback(async (): Promise<DashboardData> => {
     const insforge = getInsforge()
 
-    const [facturasRes, comprasRes, productosRes, entregasRes, clientesRes, gastosRes] =
-      await Promise.all([
-        insforge.database.from("facturas").select(),
-        insforge.database.from("compras").select(),
-        insforge.database.from("productos").select(),
-        insforge.database.from("entregas").select(),
-        insforge.database.from("clientes").select(),
-        insforge.database.from("gastos").select(),
-      ])
-
-    const facturas = (facturasRes.data || []) as any[]
-    const compras = (comprasRes.data || []) as any[]
-    const productos = (productosRes.data || []) as any[]
-    const entregas = (entregasRes.data || []) as any[]
-    const clientes = (clientesRes.data || []) as any[]
-    const gastos = (gastosRes.data || []) as any[]
+    const [facturas, compras, productos, entregas, clientes, gastos] = await Promise.all([
+      fetchAll<any>("facturas"),
+      fetchAll<any>("compras"),
+      fetchAll<any>("productos"),
+      fetchAll<any>("entregas"),
+      fetchAll<any>("clientes"),
+      fetchAll<any>("gastos"),
+    ])
 
     // Filter by date range
     const facturasInRange = facturas.filter((f) => isWithinRange(f.fecha, dateRange.start, dateRange.end))
@@ -419,7 +430,7 @@ export function AdminDashboard() {
       ventasPeriodAnterior,
       comprasPeriodAnterior,
     }
-  }, [dateRange, prevRange])
+  }, [dateRange, prevRange, fetchAll])
 
   const { data, loading, lastUpdate, refetch } = useRealtimeData(
     loadDashboardData,
