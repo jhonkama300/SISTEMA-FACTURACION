@@ -477,9 +477,10 @@ export default function ConfiguracionPage() {
           "precio_venta_opcion1",
           "precio_venta_opcion2",
           "precio_venta_opcion3",
+          "precio_venta_opcion4",
           "stock_minimo",
         ],
-        example: ["PROD-001", "Producto Ejemplo", "Descripcion del producto", "Categoria 1", "Proveedor SAS", "100", "5000", "8000", "2500", "3500", "3200", "10"],
+        example: ["PROD-001", "Producto Ejemplo", "Descripcion del producto", "Categoria 1", "Proveedor SAS", "100", "5000", "8000", "2500", "3500", "3200", "4200", "10"],
       },
       proveedores: {
         headers: ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "codigo"],
@@ -805,11 +806,12 @@ export default function ConfiguracionPage() {
               precio_venta_opcion1: Number(row.precio_venta_opcion1) > 0 ? Number(row.precio_venta_opcion1) : null,
               precio_venta_opcion2: Number(row.precio_venta_opcion2) > 0 ? Number(row.precio_venta_opcion2) : null,
               precio_venta_opcion3: Number(row.precio_venta_opcion3) > 0 ? Number(row.precio_venta_opcion3) : null,
+              precio_venta_opcion4: Number(row.precio_venta_opcion4) > 0 ? Number(row.precio_venta_opcion4) : null,
               stock_minimo: Number(row.stock_minimo) || 10,
             }
             if (existente) {
               const changes: any = {}
-              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "stock_minimo"]) {
+              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo"]) {
                 if (record[k] !== undefined && record[k] !== null && record[k] !== "" && record[k] !== 0 && !existente[k]) changes[k] = record[k]
               }
               if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })

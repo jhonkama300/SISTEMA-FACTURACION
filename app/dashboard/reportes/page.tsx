@@ -248,6 +248,10 @@ const safeNumber = (value: unknown) => {
 const toDateValue = (value: any): Date | null => {
   if (!value) return null
   if (value instanceof Date) return isNaN(value.getTime()) ? null : value
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const d = new Date(value + "T00:00:00")
+    return isNaN(d.getTime()) ? null : d
+  }
   if (typeof value === "string" || typeof value === "number") {
     const d = new Date(value)
     return isNaN(d.getTime()) ? null : d
@@ -282,14 +286,20 @@ const getFieldDateString = (value?: any) => {
   return d ? d.toISOString() : ""
 }
 
+const toDateStr = (d: Date) => {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
 const isWithinRange = (value: any, start: Date, end: Date) => {
   const d = toDateValue(value)
   if (!d) return false
-  const startDay = new Date(start)
-  startDay.setHours(0, 0, 0, 0)
-  const endDay = new Date(end)
-  endDay.setHours(23, 59, 59, 999)
-  return d >= startDay && d <= endDay
+  const dStr = toDateStr(d)
+  const sStr = toDateStr(start)
+  const eStr = toDateStr(end)
+  return dStr >= sStr && dStr <= eStr
 }
 
 export default function ReportesPage() {
@@ -357,8 +367,6 @@ export default function ReportesPage() {
   const [clientesTotales, setClientesTotales] = useState(0)
 
   const [ventasData, setVentasData] = useState<Venta[]>([])
-  const [ventasPorVendedor, setVentasPorVendedor] = useState<VentaPorVendedor[]>([])
-  const [ventasChartData, setVentasChartData] = useState<ChartData[]>([])
 
   const [comprasData, setComprasData] = useState<Compra[]>([])
   const [comprasPorEstado, setComprasPorEstado] = useState<ChartData[]>([])
@@ -410,7 +418,10 @@ export default function ReportesPage() {
   const entregaLoadIdRef = useRef(0)
 
   const handleDateChange = (type: keyof DateRange, value: string) => {
-    setDateRange((prev) => ({ ...prev, [type]: new Date(value + "T00:00:00") }))
+    if (!value) return
+    const d = new Date(value + "T00:00:00")
+    if (isNaN(d.getTime())) return
+    setDateRange((prev) => ({ ...prev, [type]: d }))
     setActivePreset("")
     setRangeActive(true)
   }
@@ -459,6 +470,25 @@ export default function ReportesPage() {
       ? ventasData
       : ventasData.filter((v) => v.vendedor === filtroVentasVendedor),
     [ventasData, filtroVentasVendedor]
+  )
+
+  const ventasPorVendedor = useMemo(() => {
+    const vendedorMap: Record<string, { monto: number; cantidad: number }> = {}
+    ventasFiltradas.forEach((v) => {
+      const key = v.vendedor || "Sin asignar"
+      const monto = safeNumber(v.vrFactura || v.total)
+      if (!vendedorMap[key]) vendedorMap[key] = { monto: 0, cantidad: 0 }
+      vendedorMap[key].monto += monto
+      vendedorMap[key].cantidad += 1
+    })
+    return Object.entries(vendedorMap)
+      .map(([vendedor, v]) => ({ vendedor, monto: v.monto, cantidad: v.cantidad }))
+      .sort((a, b) => b.monto - a.monto)
+  }, [ventasFiltradas])
+
+  const ventasChartData = useMemo(
+    () => ventasPorVendedor.map((r) => ({ name: r.vendedor, value: r.monto })),
+    [ventasPorVendedor]
   )
 
   // ─── Dashboard KPIs ───────────────────────────────────────────────────────
@@ -527,22 +557,6 @@ export default function ReportesPage() {
             total: safeNumber(row.total), fecha: getFieldDateString(row.fecha)
           }))
         setVentasData(ventas)
-
-        const vendedorMap: Record<string, { monto: number; cantidad: number }> = {}
-        ventas.forEach((v) => {
-          const key = v.vendedor || "Sin asignar"
-          const monto = safeNumber(v.vrFactura || v.total)
-          if (!vendedorMap[key]) vendedorMap[key] = { monto: 0, cantidad: 0 }
-          vendedorMap[key].monto += monto
-          vendedorMap[key].cantidad += 1
-        })
-
-        const resumen = Object.entries(vendedorMap)
-          .map(([vendedor, v]) => ({ vendedor, monto: v.monto, cantidad: v.cantidad }))
-          .sort((a, b) => b.monto - a.monto)
-
-        setVentasPorVendedor(resumen)
-        setVentasChartData(resumen.map((r) => ({ name: r.vendedor, value: r.monto })))
       } catch (err) {
         console.error("[Reportes] Ventas error:", err)
       } finally {

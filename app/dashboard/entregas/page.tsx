@@ -4,6 +4,7 @@ import { notif } from "@/lib/notifications"
 import React, { useState, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
@@ -80,7 +81,7 @@ interface Entrega {
   }[]
   total: number
   totalDevuelto?: number
-  estado: "Pendiente" | "Entregada" | "Cancelada" | "Devuelta"
+  estado: "Pendiente" | "Entregada" | "Anulada" | "Devuelta"
   fechaCreacion: any
   fechaEntrega?: any
   horaEntrega?: string
@@ -130,11 +131,11 @@ function EstadoBadge({ estado }: { estado: string }) {
       </span>
     )
   }
-  if (estado === "Cancelada") {
+  if (estado === "Anulada") {
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800">
         <X className="h-3 w-3" />
-        Cancelada
+        Anulada
       </span>
     )
   }
@@ -358,12 +359,14 @@ function DistribuidorEntregaCard({
   onCancelar,
   onVerDetalle,
   onCrearDevolucion,
+  onDevolverEntrega,
 }: {
   entrega: Entrega
   onMarcarEntregada: (e: Entrega) => void
   onCancelar: (e: Entrega) => void
   onVerDetalle: (e: Entrega) => void
   onCrearDevolucion: (e: Entrega) => void
+  onDevolverEntrega: (e: Entrega) => void
 }) {
   const fechaSource = entrega.estado === "Entregada" ? entrega.fechaEntrega : entrega.fechaCreacion
   const fecha =
@@ -503,9 +506,9 @@ function DistribuidorEntregaCard({
         )}
 
         {/* Motivo cancelacion */}
-        {entrega.estado === "Cancelada" && entrega.motivoCancelacion && (
+        {entrega.estado === "Anulada" && entrega.motivoCancelacion && (
           <div className="bg-red-50 dark:bg-red-950/20 rounded-lg px-3 py-2 border border-red-200 dark:border-red-800">
-            <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 uppercase tracking-wide mb-0.5">Motivo cancelacion</p>
+            <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 uppercase tracking-wide mb-0.5">Motivo</p>
             <p className="text-xs text-red-800 dark:text-red-300">{entrega.motivoCancelacion}</p>
           </div>
         )}
@@ -583,7 +586,7 @@ function DistribuidorEntregaCard({
                   }}
                 >
                   <Ban className="h-4 w-4 mr-2" />
-                  Cancelar
+                  Anular entrega
                 </Button>
               </div>
             </>
@@ -602,17 +605,30 @@ function DistribuidorEntregaCard({
                 Ver Detalles
               </Button>
               {entrega.estado === "Entregada" && (
-                <Button
-                  variant="outline"
-                  className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    onCrearDevolucion(entrega)
-                  }}
-                >
-                  <ArrowRight className="h-4 w-4 mr-2 rotate-180" />
-                  Crear devolución
-                </Button>
+                <>
+                  <Button
+                    variant="outline"
+                    className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onCrearDevolucion(entrega)
+                    }}
+                  >
+                    <ArrowRight className="h-4 w-4 mr-2 rotate-180" />
+                    Crear devolución
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="w-full border-purple-200 dark:border-purple-800 text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/20 h-10"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onDevolverEntrega(entrega)
+                    }}
+                  >
+                    <RotateCcw className="h-4 w-4 mr-2" />
+                    Devolver entrega
+                  </Button>
+                </>
               )}
             </div>
           )}
@@ -659,7 +675,9 @@ export default function EntregasPage() {
   const [entregaParaDevolucion, setEntregaParaDevolucion] = useState<Entrega | null>(null)
   const [devolucionItems, setDevolucionItems] = useState<{ nombre: string; codigo: string; cantidadOriginal: number; cantidadDevuelta: number; precioUnitario: number; motivo: string; maxDevolver: number }[]>([])
   const [devolucionMotivoGeneral, setDevolucionMotivoGeneral] = useState("")
+  const [devolucionCompleta, setDevolucionCompleta] = useState(false)
   const [creandoDevolucion, setCreandoDevolucion] = useState(false)
+  const [showFullReturnConfirm, setShowFullReturnConfirm] = useState(false)
 
   const getFechaValue = (entrega: Entrega): Date | null => {
     const source = entrega.estado === "Entregada" ? entrega.fechaEntrega : entrega.fechaCreacion
@@ -822,9 +840,9 @@ export default function EntregasPage() {
         return p
       })
       const vendedor = fac?.vendedor
-      // Auto-corregir: si estaba "Cancelada" pero tiene devolución total, mostrarla como "Devuelta"
+      // Auto-corregir: si estaba "Anulada"/"Cancelada" pero tiene devolución total, mostrarla como "Devuelta"
       let estadoFinal = e.estado
-      if (estadoFinal === "Cancelada" && totalDevuelto >= e.total) {
+      if ((estadoFinal === "Anulada" || estadoFinal === "Cancelada") && totalDevuelto >= e.total) {
         estadoFinal = "Devuelta"
       }
       return {
@@ -931,7 +949,30 @@ export default function EntregasPage() {
       }))
     )
     setDevolucionMotivoGeneral("")
+    setDevolucionCompleta(false)
     setShowDevolucionDialog(true)
+  }
+
+  const handleDevolverEntregaClick = (entrega: Entrega) => {
+    setEntregaParaDevolucion(entrega)
+    setDevolucionItems(
+      (entrega.productos || []).map((p) => ({
+        nombre: p.nombre,
+        codigo: p.codigo,
+        cantidadOriginal: p.cantidad,
+        cantidadDevuelta: p.cantidad - (p.cantidadDevuelta || 0),
+        precioUnitario: p.precioUnitario,
+        motivo: "",
+        maxDevolver: p.cantidad - (p.cantidadDevuelta || 0),
+      }))
+    )
+    setDevolucionMotivoGeneral("Devolución total de la entrega")
+    setShowFullReturnConfirm(true)
+  }
+
+  const handleConfirmFullReturn = async () => {
+    setShowFullReturnConfirm(false)
+    await handleConfirmarDevolucion()
   }
 
   const handleConfirmarDevolucion = async () => {
@@ -1151,22 +1192,22 @@ export default function EntregasPage() {
       setCancelingEntrega(true)
       const insforge = getInsforge()
       const { error } = await insforge.database.from("entregas").update({
-        estado: "Cancelada",
+        estado: "Anulada",
         fecha_cancelacion: nowISO(),
         motivo_cancelacion: cancelationReason,
         updated_at: nowISO(),
       }).eq("id", entrega.id)
       if (error) throw error
-      const update = { estado: "Cancelada" as const, fechaCancelacion: new Date(), motivoCancelacion: cancelationReason }
+      const update = { estado: "Anulada" as const, fechaCancelacion: new Date(), motivoCancelacion: cancelationReason }
       setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, ...update } : e)))
       if (selectedEntrega?.id === entrega.id) setSelectedEntrega({ ...selectedEntrega, ...update })
       void notif.entregaCancelada(entrega.consecutivo)
-      toast({ title: "Entrega cancelada", description: "La entrega fue cancelada correctamente" })
+      toast({ title: "Entrega anulada", description: "La entrega fue anulada correctamente" })
       setShowCancelConfirm(false)
       setCancelationReason("")
     } catch (error: any) {
       console.error("Error canceling entrega:", error)
-      toast({ title: "Error", description: error?.message || "No se pudo cancelar la entrega", variant: "destructive" })
+      toast({ title: "Error", description: error?.message || "No se pudo anular la entrega", variant: "destructive" })
     } finally {
       setCancelingEntrega(false)
     }
@@ -1237,8 +1278,8 @@ export default function EntregasPage() {
               <div className="flex items-center gap-3 rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-4 py-2.5 shadow-sm">
                 <Ban className="h-5 w-5 text-red-600 dark:text-red-400" />
                 <div>
-                  <p className="text-lg font-bold text-red-700 dark:text-red-300 leading-none">{entregas.filter((e) => e.estado === "Cancelada").length}</p>
-                  <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">canceladas</p>
+                  <p className="text-lg font-bold text-red-700 dark:text-red-300 leading-none">{entregas.filter((e) => e.estado === "Anulada").length}</p>
+                  <p className="text-xs text-red-600 dark:text-red-400 mt-0.5">anuladas</p>
                 </div>
               </div>
             </div>
@@ -1264,7 +1305,7 @@ export default function EntregasPage() {
                     <SelectItem value="Pendiente" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Pendiente ({entregas.filter((e) => e.estado === "Pendiente").length})</SelectItem>
                     <SelectItem value="Entregada" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Entregada ({entregas.filter((e) => e.estado === "Entregada").length})</SelectItem>
                     <SelectItem value="Devuelta" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Devuelta ({entregas.filter((e) => e.estado === "Devuelta").length})</SelectItem>
-                    <SelectItem value="Cancelada" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Cancelada ({entregas.filter((e) => e.estado === "Cancelada").length})</SelectItem>
+                    <SelectItem value="Anulada" className="text-foreground focus:bg-muted focus:text-foreground cursor-pointer">Anulada ({entregas.filter((e) => e.estado === "Anulada").length})</SelectItem>
                   </SelectContent>
                 </Select>
                 <input
@@ -1361,6 +1402,7 @@ export default function EntregasPage() {
                           setShowDetailModal(true)
                         }}
                         onCrearDevolucion={handleAbrirDevolucion}
+                        onDevolverEntrega={handleDevolverEntregaClick}
                       />
                     ))}
                   </div>
@@ -1655,11 +1697,11 @@ export default function EntregasPage() {
                   </div>
                 )}
 
-                {selectedEntrega.estado === "Cancelada" && selectedEntrega.motivoCancelacion && (
+                {selectedEntrega.estado === "Anulada" && selectedEntrega.motivoCancelacion && (
                   <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/20 p-3 sm:p-4">
                     <h3 className="text-sm font-semibold text-red-700 dark:text-red-400 flex items-center gap-2 mb-2">
                       <X className="h-4 w-4" />
-                      Motivo de Cancelación
+                      Motivo de Anulación
                     </h3>
                     <p className="text-sm text-red-800 dark:text-red-300 break-words">{selectedEntrega.motivoCancelacion}</p>
                   </div>
@@ -1733,22 +1775,35 @@ export default function EntregasPage() {
                         className="w-full"
                       >
                         <X className="h-4 w-4 mr-2" />
-                        Cancelar Entrega
+                        Anular entrega
                       </Button>
                     </>
                   )}
                   {selectedEntrega.estado === "Entregada" && can("/dashboard/entregas", "read") && (
-                    <Button
-                      variant="outline"
-                      className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
-                      onClick={() => {
-                        setShowDetailModal(false)
-                        handleAbrirDevolucion(selectedEntrega)
-                      }}
-                    >
-                      <ArrowRight className="h-4 w-4 mr-2 rotate-180" />
-                      Crear devolución
-                    </Button>
+                    <>
+                      <Button
+                        variant="outline"
+                        className="w-full border-amber-200 dark:border-amber-800 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20 h-10"
+                        onClick={() => {
+                          setShowDetailModal(false)
+                          handleAbrirDevolucion(selectedEntrega)
+                        }}
+                      >
+                        <ArrowRight className="h-4 w-4 mr-2 rotate-180" />
+                        Crear devolución
+                      </Button>
+                      <Button
+                        variant="outline"
+                        className="w-full border-purple-200 dark:border-purple-800 text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/20 h-10"
+                        onClick={() => {
+                          setShowDetailModal(false)
+                          handleDevolverEntregaClick(selectedEntrega)
+                        }}
+                      >
+                        <RotateCcw className="h-4 w-4 mr-2" />
+                        Devolver entrega
+                      </Button>
+                    </>
                   )}
                   <Button
                     variant="outline"
@@ -1805,11 +1860,11 @@ export default function EntregasPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Alert Cancelación */}
+        {/* Alert Anulación */}
         <AlertDialog open={showCancelConfirm} onOpenChange={setShowCancelConfirm}>
           <AlertDialogContent className="bg-background border-border">
             <AlertDialogHeader>
-              <AlertDialogTitle className="text-foreground">Cancelar Entrega</AlertDialogTitle>
+              <AlertDialogTitle className="text-foreground">Anular Entrega</AlertDialogTitle>
               <AlertDialogDescription className="text-muted-foreground">
                 Esta acción no se puede deshacer. Proporciona una justificación obligatoria.
               </AlertDialogDescription>
@@ -1817,7 +1872,7 @@ export default function EntregasPage() {
             <div className="space-y-2">
               <label className="text-sm font-medium text-foreground">Justificación *</label>
               <Textarea
-                placeholder="Explica el motivo de la cancelación..."
+                placeholder="Explica el motivo de la anulación..."
                 value={cancelationReason}
                 onChange={(e) => setCancelationReason(e.target.value)}
                 disabled={cancelingEntrega}
@@ -1836,7 +1891,31 @@ export default function EntregasPage() {
                 disabled={cancelingEntrega || !cancelationReason.trim()}
                 className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
               >
-                {cancelingEntrega ? "Cancelando..." : "Sí, cancelar"}
+                {cancelingEntrega ? "Anulando..." : "Sí, anular"}
+              </AlertDialogAction>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* AlertDialog - Devolver entrega completa */}
+        <AlertDialog open={showFullReturnConfirm} onOpenChange={setShowFullReturnConfirm}>
+          <AlertDialogContent className="bg-background border-border">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-foreground">Devolver entrega completa</AlertDialogTitle>
+              <AlertDialogDescription className="text-muted-foreground">
+                Se devolverán todos los productos de la entrega y se restaurará el stock. No se requiere selección manual.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="flex gap-2 pt-2">
+              <AlertDialogCancel disabled={creandoDevolucion} className="border-border text-foreground hover:bg-muted">
+                Cancelar
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => handleConfirmFullReturn()}
+                disabled={creandoDevolucion}
+                className="bg-purple-600 hover:bg-purple-700 text-white"
+              >
+                {creandoDevolucion ? "Devolviendo..." : "Sí, devolver todo"}
               </AlertDialogAction>
             </div>
           </AlertDialogContent>
@@ -1959,56 +2038,79 @@ export default function EntregasPage() {
               />
             </div>
 
-            {/* Productos */}
-            <div>
-              <Label className="text-sm font-medium mb-2 block">Productos a devolver</Label>
-              <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
-                <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-500 uppercase">
-                  <div className="col-span-5">Producto</div>
-                  <div className="col-span-2 text-center">Disponible</div>
-                  <div className="col-span-2 text-center">A devolver</div>
-                  <div className="col-span-3">Motivo específico</div>
-                </div>
-                {devolucionItems.map((item, idx) => (
-                  <div key={idx} className="grid grid-cols-12 gap-2 px-3 py-2.5 border-t border-slate-100 dark:border-slate-700 items-center">
-                    <div className="col-span-5">
-                      <p className="text-sm font-medium leading-tight">{item.nombre}</p>
-                      {item.codigo && <p className="text-xs text-slate-400">{item.codigo}</p>}
-                    </div>
-                    <div className="col-span-2 text-center">
-                      <span className="text-sm font-semibold">{item.maxDevolver}</span>
-                    </div>
-                    <div className="col-span-2 text-center">
-                      <Input
-                        type="text"
-                        inputMode="numeric"
-                        value={item.cantidadDevuelta || ""}
-                        onChange={(e) => {
-                          const raw = e.target.value
-                          if (raw === "") {
-                            setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, cantidadDevuelta: 0 } : p))
-                            return
-                          }
-                          const num = parseInt(raw, 10)
-                          if (isNaN(num)) return
-                          const val = Math.min(item.maxDevolver, Math.max(0, num))
-                          setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, cantidadDevuelta: val } : p))
-                        }}
-                        className="h-8 text-center text-sm w-full"
-                      />
-                    </div>
-                    <div className="col-span-3">
-                      <Input
-                        placeholder="Opcional"
-                        value={item.motivo}
-                        onChange={(e) => setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, motivo: e.target.value } : p))}
-                        className="h-8 text-xs"
-                      />
-                    </div>
+            {/* Checkbox devolución completa */}
+            {/* Productos a devolver (solo cuando NO es devolución completa) */}
+            {!devolucionCompleta && (
+              <div>
+                <Label className="text-sm font-medium mb-2 block">Productos a devolver</Label>
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+                  <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-500 uppercase">
+                    <div className="col-span-5">Producto</div>
+                    <div className="col-span-2 text-center">Disponible</div>
+                    <div className="col-span-2 text-center">A devolver</div>
+                    <div className="col-span-3">Motivo específico</div>
                   </div>
-                ))}
+                  {devolucionItems.map((item, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 px-3 py-2.5 border-t border-slate-100 dark:border-slate-700 items-center">
+                      <div className="col-span-5">
+                        <p className="text-sm font-medium leading-tight">{item.nombre}</p>
+                        {item.codigo && <p className="text-xs text-slate-400">{item.codigo}</p>}
+                      </div>
+                      <div className="col-span-2 text-center">
+                        <span className="text-sm font-semibold">{item.maxDevolver}</span>
+                      </div>
+                      <div className="col-span-2 text-center">
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          value={item.cantidadDevuelta || ""}
+                          onChange={(e) => {
+                            const raw = e.target.value
+                            if (raw === "") {
+                              setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, cantidadDevuelta: 0 } : p))
+                              return
+                            }
+                            const num = parseInt(raw, 10)
+                            if (isNaN(num)) return
+                            const val = Math.min(item.maxDevolver, Math.max(0, num))
+                            setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, cantidadDevuelta: val } : p))
+                          }}
+                          className="h-8 text-center text-sm w-full"
+                        />
+                      </div>
+                      <div className="col-span-3">
+                        <Input
+                          placeholder="Opcional"
+                          value={item.motivo}
+                          onChange={(e) => setDevolucionItems((prev) => prev.map((p, i) => i === idx ? { ...p, motivo: e.target.value } : p))}
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
+            )}
+
+            {/* Checkbox devolución completa */}
+            <div className="flex items-center gap-2 p-3 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/20">
+              <Checkbox
+                id="devolucionCompleta"
+                checked={devolucionCompleta}
+                onCheckedChange={(checked) => {
+                  const isChecked = !!checked
+                  setDevolucionCompleta(isChecked)
+                  setDevolucionItems((prev) =>
+                    prev.map((p) => ({ ...p, cantidadDevuelta: isChecked ? p.maxDevolver : 0 }))
+                  )
+                }}
+              />
+              <Label htmlFor="devolucionCompleta" className="text-sm font-medium text-purple-700 dark:text-purple-300 cursor-pointer">
+                Devolución completa
+              </Label>
             </div>
+
+
 
             {/* Resumen */}
             {devolucionItems.some((i) => i.cantidadDevuelta > 0) && (

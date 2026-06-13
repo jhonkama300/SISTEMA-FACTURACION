@@ -103,6 +103,7 @@ interface Producto {
   precioVentaOpcion1?: number | null
   precioVentaOpcion2?: number | null
   precioVentaOpcion3?: number | null
+  precioVentaOpcion4?: number | null
   precioCompra: number
   stock: number
   categoria: string
@@ -403,6 +404,7 @@ export default function VentasPage() {
       precioVentaOpcion1: d.precio_venta_opcion1 ?? null,
       precioVentaOpcion2: d.precio_venta_opcion2 ?? null,
       precioVentaOpcion3: d.precio_venta_opcion3 ?? null,
+      precioVentaOpcion4: d.precio_venta_opcion4 ?? null,
       precioCompra: d.precio_compra || 0,
       stock: d.stock || 0,
       categoria: d.categoria || "",
@@ -478,6 +480,7 @@ export default function VentasPage() {
       producto.precioVentaOpcion1,
       producto.precioVentaOpcion2,
       producto.precioVentaOpcion3,
+      producto.precioVentaOpcion4,
     ]
 
     const alts: number[] = []
@@ -1172,9 +1175,10 @@ export default function VentasPage() {
                                         <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
                                         <span className="text-xs text-muted-foreground">
                                           Precio: {formatCurrency(producto.precioVenta)}
-                                          {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
+                                          {(                                            Number(producto.precioVentaOpcion1 || 0) > 0 ||
                                             Number(producto.precioVentaOpcion2 || 0) > 0 ||
-                                            Number(producto.precioVentaOpcion3 || 0) > 0) && (
+                                            Number(producto.precioVentaOpcion3 || 0) > 0 ||
+                                            Number(producto.precioVentaOpcion4 || 0) > 0) && (
                                             <span className="font-semibold"> · Alternos</span>
                                           )}{" "}
                                           | Categoría: {producto.categoria}
@@ -1258,9 +1262,10 @@ export default function VentasPage() {
                                         <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
                                         <span className="text-xs text-muted-foreground">
                                           Precio: {formatCurrency(producto.precioVenta)}
-                                          {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
+                                          {(                                            Number(producto.precioVentaOpcion1 || 0) > 0 ||
                                             Number(producto.precioVentaOpcion2 || 0) > 0 ||
-                                            Number(producto.precioVentaOpcion3 || 0) > 0) && (
+                                            Number(producto.precioVentaOpcion3 || 0) > 0 ||
+                                            Number(producto.precioVentaOpcion4 || 0) > 0) && (
                                             <span className="font-semibold"> · Alternos</span>
                                           )}{" "}
                                           | Categoría: {producto.categoria}
