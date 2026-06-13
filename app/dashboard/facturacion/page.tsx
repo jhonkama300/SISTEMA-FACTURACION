@@ -1403,7 +1403,7 @@ export default function FacturacionPage() {
       const LAST_PAGE_TERMS_H = 3 + 3 + footerTermsLines.length * 2.8
       const LAST_PAGE_FOOTER_H = LAST_PAGE_MIDDLE_H + LAST_PAGE_THANKS_H + LAST_PAGE_TERMS_H
       const LAST_PAGE_SAFE = LAST_PAGE_FOOTER_H + 12
-      const lastPageFooterY0 = pageHeight - 8 - LAST_PAGE_FOOTER_H
+      let lastPageFooterY0 = pageHeight - 8 - LAST_PAGE_FOOTER_H
 
       const drawFooter = () => {
         const totalPages = pdf.getNumberOfPages()
@@ -1466,7 +1466,7 @@ export default function FacturacionPage() {
           descuentoVal: { x: margin + 135, w: 22 },
           total: { x: margin + 157, w: contentWidth - 157 }
         }
-        const rowH = 6.5
+        const rowH = 6.0
         pdf.setFillColor(...PRIMARY)
         pdf.rect(margin, yPos, contentWidth, rowH, "F")
         pdf.setFont("helvetica", "bold")
@@ -1647,7 +1647,7 @@ export default function FacturacionPage() {
         total: { x: margin + 157, w: contentWidth - 157 }
       }
 
-      const rowH = 6.5
+      const rowH = 6.0
 
       // Pre-calcular bruto total para distribuir descuento global proporcionalmente
       const totalBrutoProductos = productos.reduce((s: number, p: any) => {
@@ -1763,13 +1763,6 @@ export default function FacturacionPage() {
       pdf.line(margin, y, pageWidth - margin, y)
       y += 3
 
-      // Si no hay espacio suficiente para totales, nueva página
-      const totalsBlockH = 50
-      if (y + totalsBlockH > pageHeight - INTERMEDIATE_SAFE) {
-        pdf.addPage()
-        y = margin + 5
-      }
-
       // ═══════════════════════════════════════════════════════
       // TOTALES
       // ═══════════════════════════════════════════════════════
@@ -1855,8 +1848,15 @@ export default function FacturacionPage() {
         y += 9
       }
 
+      // Footer dinámico: posicionar justo después de los totales
+      const footerTotalH = LAST_PAGE_FOOTER_H + 4
+      if (y + footerTotalH > pageHeight) {
+        pdf.addPage()
+        y = margin + 5
+      } else {
+        lastPageFooterY0 = y + 2
+      }
 
-      // Footer en todas las páginas
       drawFooter()
 
       // Guardar
