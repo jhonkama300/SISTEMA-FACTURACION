@@ -156,6 +156,8 @@ export default function FacturacionPage() {
   const [filterCondicion, setFilterCondicion] = useState("todos")
   const [filterDesde, setFilterDesde] = useState("")
   const [filterHasta, setFilterHasta] = useState("")
+  const [currentPage, setCurrentPage] = useState(1)
+  const PAGE_SIZE = 20
 
   // Detail dialog
   const [selectedFactura, setSelectedFactura] = useState<Factura | null>(null)
@@ -408,6 +410,16 @@ export default function FacturacionPage() {
     }
     return true
   })
+
+  const totalPages = Math.max(1, Math.ceil(filtradas.length / PAGE_SIZE))
+  const paginatedFacturas = filtradas.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  )
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchText, filterVendedor, filterEstado, filterMetodoPago, filterCondicion, filterDesde, filterHasta])
 
   const handleOpenDetail = async (factura: Factura) => {
     setSelectedFactura(factura)
@@ -1383,6 +1395,42 @@ export default function FacturacionPage() {
         }
       }
 
+      // ─── Fresh client data lookup ───
+      let clienteNombre = factura.nombreCliente || ""
+      let clienteTelefono = factura.telefono || ""
+      let clienteRazonSocial = factura.razonSocial || ""
+      let clientePoblacion = factura.poblacion || ""
+      let clienteDireccion = factura.direccion || ""
+      try {
+        let clienteQuery = null
+        if (factura.clienteId) {
+          clienteQuery = pdfInsforge.database
+            .from("clientes")
+            .select("nombre,negocio,poblacion,direccion,telefono")
+            .eq("id", factura.clienteId)
+            .limit(1)
+        } else if (factura.nombreCliente) {
+          clienteQuery = pdfInsforge.database
+            .from("clientes")
+            .select("nombre,negocio,poblacion,direccion,telefono")
+            .eq("nombre", factura.nombreCliente)
+            .limit(1)
+        }
+        if (clienteQuery) {
+          const { data: clienteData } = await clienteQuery
+          if (clienteData && clienteData.length > 0) {
+            const c = clienteData[0] as any
+            if (c.nombre) clienteNombre = c.nombre
+            if (c.negocio) clienteRazonSocial = c.negocio
+            if (c.poblacion) clientePoblacion = c.poblacion
+            if (c.direccion) clienteDireccion = c.direccion
+            if (c.telefono) clienteTelefono = c.telefono
+          }
+        }
+      } catch (e) {
+        console.error("Error fetching fresh client data for PDF:", e)
+      }
+
       // ─── Footer para todas las páginas ───
       const ivaNotaText = factura.ivaAplicable && (factura.iva || 0) > 0
         ? `* Incluye IVA del 19% por valor de ${formatCurrency(factura.iva || 0)}`
@@ -1549,12 +1597,12 @@ export default function FacturacionPage() {
       const boxPad2 = 2
       const fieldH2 = 3.8
 
-      // Columna izquierda: datos del cliente
-      const colLeft: [string, string][] = [["CLIENTE", factura.nombreCliente || "—"]]
-      if (factura.telefono) colLeft.push(["TELÉFONO", factura.telefono])
-      if (factura.razonSocial) colLeft.push(["RAZÓN SOCIAL", factura.razonSocial])
-      if (factura.poblacion) colLeft.push(["POBLACIÓN", factura.poblacion])
-      if (factura.direccion) colLeft.push(["DIRECCIÓN", factura.direccion])
+      // Columna izquierda: datos del cliente (fresh desde BD si está disponible)
+      const colLeft: [string, string][] = [["CLIENTE", clienteNombre || "—"]]
+      if (clienteTelefono) colLeft.push(["TELÉFONO", clienteTelefono])
+      if (clienteRazonSocial) colLeft.push(["RAZÓN SOCIAL", clienteRazonSocial])
+      if (clientePoblacion) colLeft.push(["POBLACIÓN", clientePoblacion])
+      if (clienteDireccion) colLeft.push(["DIRECCIÓN", clienteDireccion])
 
       // Columna derecha: datos de la factura
       const colRight: [string, string][] = []
@@ -2169,7 +2217,7 @@ export default function FacturacionPage() {
                   </TableHeader>
 
                   <TableBody>
-                    {filtradas.map((factura) => (
+                    {paginatedFacturas.map((factura) => (
                       <TableRow
                         key={factura.id}
                         className={`border-b border-slate-200 dark:border-slate-700 transition-colors animate-fade-in ${
@@ -2370,6 +2418,32 @@ export default function FacturacionPage() {
                     ))}
                   </TableBody>
                 </Table>
+              </div>
+            )}
+
+            {filtradas.length > PAGE_SIZE && (
+              <div className="flex items-center justify-between px-6 py-3 border-t border-slate-200 dark:border-slate-700">
+                <span className="text-sm text-slate-500 dark:text-slate-400">
+                  {filtradas.length} facturas — Página {currentPage} de {totalPages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage <= 1}
+                  >
+                    ← Anterior
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={currentPage >= totalPages}
+                  >
+                    Siguiente →
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>
