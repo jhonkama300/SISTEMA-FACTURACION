@@ -770,16 +770,15 @@ export default function ConfiguracionPage() {
           let existente = dbByCodigo.get(codigo)
           if (!existente) existente = dbByNombre.get(nombreVal.toLowerCase())
           if (existente) {
-            // UPDATE solo campos vacios en BD que tengan dato en el Excel
             const changes: Record<string, string> = {}
-            if (!existente.negocio && negocioVal) changes.negocio = negocioVal
-            if (!existente.direccion && direccionVal) changes.direccion = direccionVal
-            if (!existente.telefono && telefonoVal) changes.telefono = telefonoVal
-            if (!existente.nit && nitVal) changes.nit = nitVal
-            if (!existente.poblacion && poblacionVal) changes.poblacion = poblacionVal
-            if (!existente.nombre && nombreVal) changes.nombre = nombreVal
-            if (!existente.vendedor && vendedorMatch?.nombre) changes.vendedor = vendedorMatch.nombre
-            if (!existente.vendedor_id && vendedorMatch?.id) changes.vendedor_id = vendedorMatch.id
+            if (negocioVal) changes.negocio = negocioVal
+            if (direccionVal) changes.direccion = direccionVal
+            if (telefonoVal) changes.telefono = telefonoVal
+            if (nitVal) changes.nit = nitVal
+            if (poblacionVal) changes.poblacion = poblacionVal
+            if (nombreVal) changes.nombre = nombreVal
+            if (vendedorMatch?.nombre) changes.vendedor = vendedorMatch.nombre
+            if (vendedorMatch?.id) changes.vendedor_id = vendedorMatch.id
             if (Object.keys(changes).length > 0) {
               toUpdate.push({ id: existente.id, changes })
             } else {
@@ -804,7 +803,7 @@ export default function ConfiguracionPage() {
         }
 
         // INSERTs en lotes de 50
-        const batchSize = 50
+        const batchSize = 200
         for (let i = 0; i < toInsert.length; i += batchSize) {
           const batch = toInsert.slice(i, i + batchSize)
           try {
@@ -819,25 +818,25 @@ export default function ConfiguracionPage() {
             errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${err.message || "Error desconocido"}`)
           }
           setImportProgress({ current: Math.min(i + batchSize, toInsert.length), total: rows.length })
-          if (i + batchSize < toInsert.length) await new Promise(r => setTimeout(r, 300))
         }
 
-        // UPDATEs secuenciales (1 por vez, con pausa para evitar socket hang up)
-        for (let i = 0; i < toUpdate.length; i++) {
-          const item = toUpdate[i]
-          try {
-            const { error: updateError } = await insforge.database.from("clientes").update(item.changes).eq("id", item.id)
-            if (updateError) {
-              const msg = typeof updateError === "string" ? updateError : (updateError as any)?.message || JSON.stringify(updateError)
-              errors.push(`Error actualizando ${item.id}: ${msg}`)
-            } else {
-              updateCount++
+        // Updates en paralelo (lotes de 10)
+        for (let i = 0; i < toUpdate.length; i += 10) {
+          const batch = toUpdate.slice(i, i + 10)
+          await Promise.all(batch.map(async (item) => {
+            try {
+              const { error: updateError } = await insforge.database.from("clientes").update(item.changes).eq("id", item.id)
+              if (updateError) {
+                const msg = typeof updateError === "string" ? updateError : (updateError as any)?.message || JSON.stringify(updateError)
+                errors.push(`Error actualizando ${item.id}: ${msg}`)
+              } else {
+                updateCount++
+              }
+            } catch (err: any) {
+              errors.push(`Error actualizando ${item.id}: ${err.message || "Error desconocido"}`)
             }
-          } catch (err: any) {
-            errors.push(`Error actualizando ${item.id}: ${err.message || "Error desconocido"}`)
-          }
-          setImportProgress({ current: i + 1, total: toUpdate.length })
-          if (i < toUpdate.length - 1) await new Promise(r => setTimeout(r, 100))
+          }))
+          setImportProgress({ current: i + 10, total: toUpdate.length })
         }
       } else {
         // Productos, proveedores, categorias — upsert por codigo/nombre
@@ -909,7 +908,7 @@ export default function ConfiguracionPage() {
             if (existente) {
               const changes: any = {}
               for (const k of ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "categoria_id"] as const) {
-                if (record[k] !== undefined && record[k] !== null && record[k] !== "" && !existente[k]) changes[k] = record[k]
+                if (record[k] !== undefined && record[k] !== null && record[k] !== "" && (row[k] || "").toString().trim() !== "") changes[k] = record[k]
               }
               if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
               else sinCambios++
@@ -927,8 +926,8 @@ export default function ConfiguracionPage() {
             const record = { nombre: catNombre, descripcion: (row.descripcion || "").toString().trim(), color: (row.color || "blue").toString().trim() }
             if (existente) {
               const changes: any = {}
-              if (!existente.descripcion && record.descripcion) changes.descripcion = record.descripcion
-              if (!existente.color && record.color && record.color !== "blue") changes.color = record.color
+              if (record.descripcion && (row.descripcion || "").toString().trim() !== "") changes.descripcion = record.descripcion
+              if (record.color && record.color !== "blue" && (row.color || "").toString().trim() !== "") changes.color = record.color
               if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
               else sinCambios++
             } else {
@@ -938,7 +937,7 @@ export default function ConfiguracionPage() {
         }
 
         // INSERTs batch
-        const batchSize = 50
+        const batchSize = 200
         for (let i = 0; i < toInsert2.length; i += batchSize) {
           const batch = toInsert2.slice(i, i + batchSize)
           try {
@@ -947,18 +946,19 @@ export default function ConfiguracionPage() {
             else successCount += batch.length
           } catch (err: any) { errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${err.message}`) }
           setImportProgress({ current: Math.min(i + batchSize, toInsert2.length), total: rows.length })
-          if (i + batchSize < toInsert2.length) await new Promise(r => setTimeout(r, 200))
         }
 
-        // UPDATEs secuenciales
-        for (let i = 0; i < toUpdate2.length; i++) {
-          const u = toUpdate2[i]
-          try {
-            const { error: e } = await insforge.database.from(importTab).update(u.changes).eq("id", u.id)
-            if (e) errors.push(`Error actualizando: ${e.message || JSON.stringify(e)}`)
-            else updateCount++
-          } catch (err: any) { errors.push(`Error actualizando: ${err.message}`) }
-          if (i % 20 === 0 && i > 0) await new Promise(r => setTimeout(r, 100))
+        // Updates en paralelo (lotes de 10)
+        for (let i = 0; i < toUpdate2.length; i += 10) {
+          const batch = toUpdate2.slice(i, i + 10)
+          await Promise.all(batch.map(async (u) => {
+            try {
+              const { error: e } = await insforge.database.from(importTab).update(u.changes).eq("id", u.id)
+              if (e) errors.push(`Error actualizando: ${e.message || JSON.stringify(e)}`)
+              else updateCount++
+            } catch (err: any) { errors.push(`Error actualizando: ${err.message}`) }
+          }))
+          setImportProgress({ current: i + 10, total: toUpdate2.length })
         }
       }
 
