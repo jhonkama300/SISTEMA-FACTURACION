@@ -106,6 +106,7 @@ interface Producto {
   precio_venta_opcion1?: number | null
   precio_venta_opcion2?: number | null
   precio_venta_opcion3?: number | null
+  precio_venta_opcion4?: number | null
   porcentaje: number
   estado: "disponible" | "bajo" | "agotado"
   imagen: string
@@ -242,6 +243,7 @@ export default function InventarioPage() {
   const [formPrecioVentaOpcion1, setFormPrecioVentaOpcion1] = useState("")
   const [formPrecioVentaOpcion2, setFormPrecioVentaOpcion2] = useState("")
   const [formPrecioVentaOpcion3, setFormPrecioVentaOpcion3] = useState("")
+  const [formPrecioVentaOpcion4, setFormPrecioVentaOpcion4] = useState("")
 
   const handleGenerateBarcode = useCallback(() => {
     const existing = new Set(
@@ -298,6 +300,8 @@ export default function InventarioPage() {
           p.precio_venta_opcion2 === null || p.precio_venta_opcion2 === undefined ? null : Number(p.precio_venta_opcion2 || 0)
         const precioVentaOpcion3 =
           p.precio_venta_opcion3 === null || p.precio_venta_opcion3 === undefined ? null : Number(p.precio_venta_opcion3 || 0)
+        const precioVentaOpcion4 =
+          p.precio_venta_opcion4 === null || p.precio_venta_opcion4 === undefined ? null : Number(p.precio_venta_opcion4 || 0)
         // Compute percentage dynamically
         const porcentaje = precioCompra > 0 ? Math.round(((precioVenta - precioCompra) / precioCompra) * 100) : 0
         // Compute estado dynamically based on loaded config
@@ -321,6 +325,7 @@ export default function InventarioPage() {
           precio_venta_opcion1: precioVentaOpcion1,
           precio_venta_opcion2: precioVentaOpcion2,
           precio_venta_opcion3: precioVentaOpcion3,
+          precio_venta_opcion4: precioVentaOpcion4,
           porcentaje,
           estado,
           imagen,
@@ -514,6 +519,7 @@ export default function InventarioPage() {
     setFormPrecioVentaOpcion1("")
     setFormPrecioVentaOpcion2("")
     setFormPrecioVentaOpcion3("")
+    setFormPrecioVentaOpcion4("")
     setImages([])
     setImageUrl("")
     setOriginalImageUrl("")
@@ -572,6 +578,7 @@ export default function InventarioPage() {
         precio_venta_opcion1: parseOptionalPrice(formPrecioVentaOpcion1),
         precio_venta_opcion2: parseOptionalPrice(formPrecioVentaOpcion2),
         precio_venta_opcion3: parseOptionalPrice(formPrecioVentaOpcion3),
+        precio_venta_opcion4: parseOptionalPrice(formPrecioVentaOpcion4),
         imagen,
       }
       // Only include foreign keys if they have a real value
@@ -622,7 +629,7 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
+  }, [formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, formPrecioVentaOpcion4, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
 
   const confirmEditProduct = useCallback(async () => {
     let uploadedImageUrl = ""
@@ -655,6 +662,7 @@ export default function InventarioPage() {
         precio_venta_opcion1: parseOptionalPrice(formPrecioVentaOpcion1),
         precio_venta_opcion2: parseOptionalPrice(formPrecioVentaOpcion2),
         precio_venta_opcion3: parseOptionalPrice(formPrecioVentaOpcion3),
+        precio_venta_opcion4: parseOptionalPrice(formPrecioVentaOpcion4),
         imagen,
       }
       if (formCategoriaId !== "default") payload.categoria_id = formCategoriaId
@@ -702,7 +710,7 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [selectedProduct, formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
+  }, [selectedProduct, formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, formPrecioVentaOpcion4, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
 
   const openEditDialog = useCallback((producto: Producto) => {
     setSelectedProduct(producto)
@@ -718,6 +726,7 @@ export default function InventarioPage() {
     setFormPrecioVentaOpcion1((producto.precio_venta_opcion1 || 0) > 0 ? String(producto.precio_venta_opcion1) : "")
     setFormPrecioVentaOpcion2((producto.precio_venta_opcion2 || 0) > 0 ? String(producto.precio_venta_opcion2) : "")
     setFormPrecioVentaOpcion3((producto.precio_venta_opcion3 || 0) > 0 ? String(producto.precio_venta_opcion3) : "")
+    setFormPrecioVentaOpcion4((producto.precio_venta_opcion4 || 0) > 0 ? String(producto.precio_venta_opcion4) : "")
     // Store original image URL for tracking changes
     const img = producto.imagen || ""
     setImageUrl(img)
@@ -1549,7 +1558,7 @@ export default function InventarioPage() {
 
                     <div className="space-y-2">
                       <Label>Precios alternativos (opcional)</Label>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                         <div className="space-y-2">
                           <Label htmlFor="precioVentaOpcion1" className="text-xs text-muted-foreground">Opción 1</Label>
                           <Input
@@ -1582,6 +1591,18 @@ export default function InventarioPage() {
                             value={formPrecioVentaOpcion3}
                             onChange={(e) => setFormPrecioVentaOpcion3(e.target.value)}
                             placeholder="Ej: 3200"
+                            step="0.01"
+                            min="0"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="precioVentaOpcion4" className="text-xs text-muted-foreground">Opción 4</Label>
+                          <Input
+                            id="precioVentaOpcion4"
+                            type="number"
+                            value={formPrecioVentaOpcion4}
+                            onChange={(e) => setFormPrecioVentaOpcion4(e.target.value)}
+                            placeholder="Ej: 4200"
                             step="0.01"
                             min="0"
                           />
@@ -1781,7 +1802,7 @@ export default function InventarioPage() {
 
                     <div className="space-y-2">
                       <Label>Precios alternativos (opcional)</Label>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                         <div className="space-y-2">
                           <Label htmlFor="edit-precioVentaOpcion1" className="text-xs text-muted-foreground">Opción 1</Label>
                           <Input
@@ -1814,6 +1835,18 @@ export default function InventarioPage() {
                             value={formPrecioVentaOpcion3}
                             onChange={(e) => setFormPrecioVentaOpcion3(e.target.value)}
                             placeholder="Ej: 3200"
+                            step="0.01"
+                            min="0"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="edit-precioVentaOpcion4" className="text-xs text-muted-foreground">Opción 4</Label>
+                          <Input
+                            id="edit-precioVentaOpcion4"
+                            type="number"
+                            value={formPrecioVentaOpcion4}
+                            onChange={(e) => setFormPrecioVentaOpcion4(e.target.value)}
+                            placeholder="Ej: 4200"
                             step="0.01"
                             min="0"
                           />
@@ -1995,7 +2028,8 @@ export default function InventarioPage() {
 
                         {(Number(selectedProduct.precio_venta_opcion1 || 0) > 0 ||
                           Number(selectedProduct.precio_venta_opcion2 || 0) > 0 ||
-                          Number(selectedProduct.precio_venta_opcion3 || 0) > 0) && (
+                          Number(selectedProduct.precio_venta_opcion3 || 0) > 0 ||
+                          Number(selectedProduct.precio_venta_opcion4 || 0) > 0) && (
                           <div>
                             <Label className="text-sm font-semibold text-muted-foreground">Precios alternativos</Label>
                             <div className="flex flex-wrap gap-2 mt-2">
@@ -2003,6 +2037,7 @@ export default function InventarioPage() {
                                 selectedProduct.precio_venta_opcion1,
                                 selectedProduct.precio_venta_opcion2,
                                 selectedProduct.precio_venta_opcion3,
+                                selectedProduct.precio_venta_opcion4,
                               ]
                                 .filter((v) => Number(v || 0) > 0)
                                 .map((v, idx) => (

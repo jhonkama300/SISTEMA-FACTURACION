@@ -156,6 +156,8 @@ export default function FacturacionPage() {
   const [filterCondicion, setFilterCondicion] = useState("todos")
   const [filterDesde, setFilterDesde] = useState("")
   const [filterHasta, setFilterHasta] = useState("")
+  const [currentPage, setCurrentPage] = useState(1)
+  const PAGE_SIZE = 20
 
   // Detail dialog
   const [selectedFactura, setSelectedFactura] = useState<Factura | null>(null)
@@ -408,6 +410,16 @@ export default function FacturacionPage() {
     }
     return true
   })
+
+  const totalPages = Math.max(1, Math.ceil(filtradas.length / PAGE_SIZE))
+  const paginatedFacturas = filtradas.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE
+  )
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchText, filterVendedor, filterEstado, filterMetodoPago, filterCondicion, filterDesde, filterHasta])
 
   const handleOpenDetail = async (factura: Factura) => {
     setSelectedFactura(factura)
@@ -1337,7 +1349,7 @@ export default function FacturacionPage() {
 
       const pageWidth = pdf.internal.pageSize.getWidth()
       const pageHeight = pdf.internal.pageSize.getHeight()
-      const margin = 14
+      const margin = 10
       const contentWidth = pageWidth - margin * 2
 
       // Paleta de colores
@@ -1383,6 +1395,42 @@ export default function FacturacionPage() {
         }
       }
 
+      // ─── Fresh client data lookup ───
+      let clienteNombre = factura.nombreCliente || ""
+      let clienteTelefono = factura.telefono || ""
+      let clienteRazonSocial = factura.razonSocial || ""
+      let clientePoblacion = factura.poblacion || ""
+      let clienteDireccion = factura.direccion || ""
+      try {
+        let clienteQuery = null
+        if (factura.clienteId) {
+          clienteQuery = pdfInsforge.database
+            .from("clientes")
+            .select("nombre,negocio,poblacion,direccion,telefono")
+            .eq("id", factura.clienteId)
+            .limit(1)
+        } else if (factura.nombreCliente) {
+          clienteQuery = pdfInsforge.database
+            .from("clientes")
+            .select("nombre,negocio,poblacion,direccion,telefono")
+            .eq("nombre", factura.nombreCliente)
+            .limit(1)
+        }
+        if (clienteQuery) {
+          const { data: clienteData } = await clienteQuery
+          if (clienteData && clienteData.length > 0) {
+            const c = clienteData[0] as any
+            if (c.nombre) clienteNombre = c.nombre
+            if (c.negocio) clienteRazonSocial = c.negocio
+            if (c.poblacion) clientePoblacion = c.poblacion
+            if (c.direccion) clienteDireccion = c.direccion
+            if (c.telefono) clienteTelefono = c.telefono
+          }
+        }
+      } catch (e) {
+        console.error("Error fetching fresh client data for PDF:", e)
+      }
+
       // ─── Footer para todas las páginas ───
       const ivaNotaText = factura.ivaAplicable && (factura.iva || 0) > 0
         ? `* Incluye IVA del 19% por valor de ${formatCurrency(factura.iva || 0)}`
@@ -1397,13 +1445,13 @@ export default function FacturacionPage() {
 
       // Páginas intermedias: solo separador + paginado (5+5=10mm) + 10mm padding
       // Última página: separador + paginado + gracias + IVA + términos
-      const INTERMEDIATE_SAFE = 25
-      const LAST_PAGE_MIDDLE_H = 10
-      const LAST_PAGE_THANKS_H = 5
-      const LAST_PAGE_TERMS_H = 4 + 4 + footerTermsLines.length * 3.2
+      const INTERMEDIATE_SAFE = 20
+      const LAST_PAGE_MIDDLE_H = 6
+      const LAST_PAGE_THANKS_H = 3
+      const LAST_PAGE_TERMS_H = 3 + 3 + footerTermsLines.length * 2.8
       const LAST_PAGE_FOOTER_H = LAST_PAGE_MIDDLE_H + LAST_PAGE_THANKS_H + LAST_PAGE_TERMS_H
-      const LAST_PAGE_SAFE = LAST_PAGE_FOOTER_H + 15
-      const lastPageFooterY0 = pageHeight - 10 - LAST_PAGE_FOOTER_H
+      const LAST_PAGE_SAFE = LAST_PAGE_FOOTER_H + 12
+      let lastPageFooterY0 = pageHeight - 8 - LAST_PAGE_FOOTER_H
 
       const drawFooter = () => {
         const totalPages = pdf.getNumberOfPages()
@@ -1411,44 +1459,44 @@ export default function FacturacionPage() {
         for (let i = 1; i <= totalPages; i++) {
           pdf.setPage(i)
           const isLast = i === totalPages
-          const fyBase = isLast ? lastPageFooterY0 : pageHeight - 10 - LAST_PAGE_MIDDLE_H
+          const fyBase = isLast ? lastPageFooterY0 : pageHeight - 8 - LAST_PAGE_MIDDLE_H
 
           pdf.setDrawColor(...LIGHT)
           pdf.setLineWidth(0.3)
           pdf.line(margin, fyBase, pageWidth - margin, fyBase)
-          let fy = fyBase + 5
+          let fy = fyBase + 3.5
 
           pdf.setFont("helvetica", "normal")
-          pdf.setFontSize(6)
+          pdf.setFontSize(5.5)
           pdf.setTextColor(...GRAY)
           pdf.text(`Página ${i} de ${totalPages}`, pageWidth - margin, fy, { align: "right" })
 
           if (isLast) {
-            fy += 5
-
-            pdf.setFont("helvetica", "bold")
-            pdf.setFontSize(7.5)
-            pdf.setTextColor(...PRIMARY)
-            pdf.text(facturaDesign.footerMessage || defaultFacturaConfig.footerMessage, pageWidth / 2, fy, { align: "center" })
-            fy += 5
-
-            pdf.setFont("helvetica", "italic")
-            pdf.setFontSize(6)
-            pdf.setTextColor(...GRAY)
-            pdf.text(ivaNotaText, margin, fy)
-            fy += 4
+            fy += 3.5
 
             pdf.setFont("helvetica", "bold")
             pdf.setFontSize(6.5)
             pdf.setTextColor(...PRIMARY)
+            pdf.text(facturaDesign.footerMessage || defaultFacturaConfig.footerMessage, pageWidth / 2, fy, { align: "center" })
+            fy += 3.5
+
+            pdf.setFont("helvetica", "italic")
+            pdf.setFontSize(5.5)
+            pdf.setTextColor(...GRAY)
+            pdf.text(ivaNotaText, margin, fy)
+            fy += 3
+
+            pdf.setFont("helvetica", "bold")
+            pdf.setFontSize(6)
+            pdf.setTextColor(...PRIMARY)
             pdf.text("TÉRMINOS Y CONDICIONES", margin, fy)
-            fy += 4
+            fy += 3
             pdf.setFont("helvetica", "normal")
-            pdf.setFontSize(5.8)
+            pdf.setFontSize(5.5)
             pdf.setTextColor(...GRAY)
             footerTermsLines.forEach((term) => {
               pdf.text(term, margin, fy)
-              fy += 3.2
+              fy += 2.8
             })
           }
         }
@@ -1457,29 +1505,29 @@ export default function FacturacionPage() {
       // ─── Cabecera de tabla (para páginas adicionales) ───
       const drawTableHeader = (yPos: number): number => {
         const COLS = {
-          num: { x: margin, w: 8 },
-          codigo: { x: margin + 8, w: 24 },
-          nombre: { x: margin + 32, w: 59 },
-          cantidad: { x: margin + 91, w: 12 },
-          precio: { x: margin + 103, w: 23 },
-          descuentoPct: { x: margin + 126, w: 14 },
-          descuentoVal: { x: margin + 140, w: 23 },
-          total: { x: margin + 163, w: contentWidth - 163 }
+          num: { x: margin, w: 7 },
+          codigo: { x: margin + 7, w: 22 },
+          nombre: { x: margin + 29, w: 60 },
+          cantidad: { x: margin + 89, w: 11 },
+          precio: { x: margin + 100, w: 22 },
+          descuentoPct: { x: margin + 122, w: 13 },
+          descuentoVal: { x: margin + 135, w: 22 },
+          total: { x: margin + 157, w: contentWidth - 157 }
         }
-        const rowH = 8
+        const rowH = 6.0
         pdf.setFillColor(...PRIMARY)
         pdf.rect(margin, yPos, contentWidth, rowH, "F")
         pdf.setFont("helvetica", "bold")
-        pdf.setFontSize(6)
+        pdf.setFontSize(5.5)
         pdf.setTextColor(...WHITE)
-        pdf.text("#", COLS.num.x + COLS.num.w / 2, yPos + 5.4, { align: "center" })
-        pdf.text("CÓDIGO", COLS.codigo.x + 1, yPos + 4.8)
-        pdf.text("DESCRIPCIÓN", COLS.nombre.x + 1, yPos + 4.8)
-        pdf.text("CANT.", COLS.cantidad.x + COLS.cantidad.w / 2, yPos + 5.4, { align: "center" })
-        pdf.text("P. UNIT.", COLS.precio.x + COLS.precio.w - 1, yPos + 5.4, { align: "right" })
-        pdf.text("DESC.%", COLS.descuentoPct.x + COLS.descuentoPct.w / 2, yPos + 5.4, { align: "center" })
-        pdf.text("VLR.DESC.", COLS.descuentoVal.x + COLS.descuentoVal.w - 1, yPos + 5.4, { align: "right" })
-        pdf.text("TOTAL", COLS.total.x + COLS.total.w - 1, yPos + 5.4, { align: "right" })
+        pdf.text("#", COLS.num.x + COLS.num.w / 2, yPos + 4.4, { align: "center" })
+        pdf.text("CÓDIGO", COLS.codigo.x + 0.5, yPos + 4)
+        pdf.text("DESCRIPCIÓN", COLS.nombre.x + 0.5, yPos + 4)
+        pdf.text("CANT.", COLS.cantidad.x + COLS.cantidad.w / 2, yPos + 4.4, { align: "center" })
+        pdf.text("P. UNIT.", COLS.precio.x + COLS.precio.w - 0.5, yPos + 4.4, { align: "right" })
+        pdf.text("DESC.%", COLS.descuentoPct.x + COLS.descuentoPct.w / 2, yPos + 4.4, { align: "center" })
+        pdf.text("VLR.DESC.", COLS.descuentoVal.x + COLS.descuentoVal.w - 0.5, yPos + 4.4, { align: "right" })
+        pdf.text("TOTAL", COLS.total.x + COLS.total.w - 0.5, yPos + 4.4, { align: "right" })
         return yPos + rowH
       }
 
@@ -1489,24 +1537,24 @@ export default function FacturacionPage() {
 
       // Banda superior decorativa
       pdf.setFillColor(...PRIMARY)
-      pdf.rect(0, 0, pageWidth, 8, "F")
+      pdf.rect(0, 0, pageWidth, 4, "F")
 
-      let y = 14
+      let y = 10
 
       // Logo
       if (facturaDesign.showLogo && companyConfig?.logo) {
-        try { pdf.addImage(companyConfig.logo, "PNG", margin, y, 22, 11, undefined, "FAST") } catch {}
+        try { pdf.addImage(companyConfig.logo, "PNG", margin, y, 18, 9, undefined, "FAST") } catch {}
       }
 
       // Datos empresa
-      const companyX = margin + 26
+      const companyX = margin + 21
       pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(14)
+      pdf.setFontSize(12)
       pdf.setTextColor(...PRIMARY)
-      pdf.text(companyConfig?.nombre || companyConfig?.razonSocial || "EMPRESA", companyX, y + 3)
+      pdf.text(companyConfig?.nombre || companyConfig?.razonSocial || "EMPRESA", companyX, y + 2.5)
 
       pdf.setFont("helvetica", "normal")
-      pdf.setFontSize(7)
+      pdf.setFontSize(6.5)
       pdf.setTextColor(...GRAY)
 
       const empInfo: string[] = []
@@ -1514,47 +1562,47 @@ export default function FacturacionPage() {
       if (companyConfig?.direccion) empInfo.push(companyConfig.direccion)
       if (companyConfig?.telefono) empInfo.push(`Tel: ${companyConfig.telefono}`)
       if (companyConfig?.email) empInfo.push(companyConfig.email)
-      empInfo.forEach((line, i) => { pdf.text(line, companyX, y + 7 + (i * 3.2)) })
+      empInfo.forEach((line, i) => { pdf.text(line, companyX, y + 5.5 + (i * 2.8)) })
 
       // Número de factura (caja derecha)
-      const numBoxW = 55
-      const numBoxH = 15
+      const numBoxW = 50
+      const numBoxH = 12
       const numBoxX = pageWidth - margin - numBoxW
-      const numBoxY = y - 2
+      const numBoxY = y - 1
       pdf.setFillColor(...PRIMARY)
       pdf.roundedRect(numBoxX, numBoxY, numBoxW, numBoxH, 2, 2, "F")
       pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(6.5)
+      pdf.setFontSize(6)
       pdf.setTextColor(...WHITE)
-      pdf.text(facturaDesign.headerTitle || defaultFacturaConfig.headerTitle, numBoxX + numBoxW / 2, numBoxY + 5, { align: "center" })
-      pdf.setFontSize(12)
-      pdf.text(`Nº ${factura.noFactura}`, numBoxX + numBoxW / 2, numBoxY + 11, { align: "center" })
+      pdf.text(facturaDesign.headerTitle || defaultFacturaConfig.headerTitle, numBoxX + numBoxW / 2, numBoxY + 4, { align: "center" })
+      pdf.setFontSize(10)
+      pdf.text(`Nº ${factura.noFactura}`, numBoxX + numBoxW / 2, numBoxY + 9.5, { align: "center" })
 
       // Calcular la posición inferior correcta de la info de empresa
-      const lastLineY = y + 7 + (empInfo.length * 3.2)
-      const separatorY = Math.max(y + 16, lastLineY + 2)
+      const lastLineY = y + 5.5 + (empInfo.length * 2.8)
+      const separatorY = Math.max(y + 13, lastLineY + 1.5)
 
       // Línea separadora azul
       pdf.setDrawColor(...PRIMARY)
       pdf.setLineWidth(0.5)
       pdf.line(margin, separatorY, pageWidth - margin, separatorY)
 
-      y = separatorY + 2
+      y = separatorY + 1.5
 
       // ═══════════════════════════════════════════════════════
       // SECCIÓN COMPACTA: CLIENTE + FACTURA (2 columnas)
       // ═══════════════════════════════════════════════════════
 
-      const headerH2 = 6.5
-      const boxPad2 = 3
-      const fieldH2 = 4.5
+      const headerH2 = 5
+      const boxPad2 = 2
+      const fieldH2 = 3.8
 
-      // Columna izquierda: datos del cliente
-      const colLeft: [string, string][] = [["CLIENTE", factura.nombreCliente || "—"]]
-      if (factura.telefono) colLeft.push(["TELÉFONO", factura.telefono])
-      if (factura.razonSocial) colLeft.push(["RAZÓN SOCIAL", factura.razonSocial])
-      if (factura.poblacion) colLeft.push(["POBLACIÓN", factura.poblacion])
-      if (factura.direccion) colLeft.push(["DIRECCIÓN", factura.direccion])
+      // Columna izquierda: datos del cliente (fresh desde BD si está disponible)
+      const colLeft: [string, string][] = [["CLIENTE", clienteNombre || "—"]]
+      if (clienteTelefono) colLeft.push(["TELÉFONO", clienteTelefono])
+      if (clienteRazonSocial) colLeft.push(["RAZÓN SOCIAL", clienteRazonSocial])
+      if (clientePoblacion) colLeft.push(["POBLACIÓN", clientePoblacion])
+      if (clienteDireccion) colLeft.push(["DIRECCIÓN", clienteDireccion])
 
       // Columna derecha: datos de la factura
       const colRight: [string, string][] = []
@@ -1584,10 +1632,10 @@ export default function FacturacionPage() {
       pdf.rect(margin, y + headerH2 / 2, contentWidth, headerH2 / 2, "F")
 
       pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(7)
+      pdf.setFontSize(6)
       pdf.setTextColor(...WHITE)
-      pdf.text("INFORMACIÓN DEL CLIENTE", margin + boxPad2 + 0.5, y + 4.2)
-      pdf.text("DATOS DE FACTURA", midX + boxPad2 + 0.5, y + 4.2)
+      pdf.text("INFORMACIÓN DEL CLIENTE", margin + boxPad2 + 0.5, y + 3.5)
+      pdf.text("DATOS DE FACTURA", midX + boxPad2 + 0.5, y + 3.5)
 
       // Línea vertical divisoria entre secciones
       pdf.setDrawColor(...LIGHT)
@@ -1596,7 +1644,7 @@ export default function FacturacionPage() {
 
       // Render filas: "LABEL: valor" en la misma línea
       const cw = contentWidth / 2 - boxPad2 - 2
-      let ry = y + headerH2 + boxPad2 + 1
+      let ry = y + headerH2 + boxPad2 + 0.5
       for (let i = 0; i < maxRows; i++) {
         for (const side of ["left", "right"] as const) {
           const data = side === "left" ? colLeft : colRight
@@ -1605,14 +1653,14 @@ export default function FacturacionPage() {
           const [label, value] = data[i]
 
           pdf.setFont("helvetica", "bold")
-          pdf.setFontSize(6.5)
+          pdf.setFontSize(6)
           pdf.setTextColor(...PRIMARY)
           const labelStr = `${label}: `
           pdf.text(labelStr, x, ry)
           const labelW = pdf.getTextWidth(labelStr)
 
           pdf.setFont("helvetica", "normal")
-          pdf.setFontSize(8)
+          pdf.setFontSize(7)
           pdf.setTextColor(...DARK)
           const remainingW = cw - labelW
           const valStr = value || "—"
@@ -1620,34 +1668,34 @@ export default function FacturacionPage() {
             const lines = pdf.splitTextToSize(valStr, remainingW) as string[]
             pdf.text(lines[0], x + labelW, ry)
             for (let li = 1; li < lines.length; li++) {
-              pdf.text(lines[li], x, ry + li * 3.6)
+              pdf.text(lines[li], x, ry + li * 3.2)
             }
           } else {
             const lines = pdf.splitTextToSize(valStr, cw) as string[]
-            lines.forEach((line, li) => pdf.text(line, x, ry + 3.8 + li * 3.6))
+            lines.forEach((line, li) => pdf.text(line, x, ry + 3.4 + li * 3.2))
           }
         }
         ry += fieldH2
       }
 
-      y += unifiedH + 4
+      y += unifiedH + 3
 
       // ═══════════════════════════════════════════════════════
       // TABLA DE PRODUCTOS (multi-página, 28 filas por página)
       // ═══════════════════════════════════════════════════════
 
       const COLS = {
-        num: { x: margin, w: 8 },
-        codigo: { x: margin + 8, w: 24 },
-        nombre: { x: margin + 32, w: 59 },
-        cantidad: { x: margin + 91, w: 12 },
-        precio: { x: margin + 103, w: 23 },
-        descuentoPct: { x: margin + 126, w: 14 },
-        descuentoVal: { x: margin + 140, w: 23 },
-        total: { x: margin + 163, w: contentWidth - 163 }
+        num: { x: margin, w: 7 },
+        codigo: { x: margin + 7, w: 22 },
+        nombre: { x: margin + 29, w: 60 },
+        cantidad: { x: margin + 89, w: 11 },
+        precio: { x: margin + 100, w: 22 },
+        descuentoPct: { x: margin + 122, w: 13 },
+        descuentoVal: { x: margin + 135, w: 22 },
+        total: { x: margin + 157, w: contentWidth - 157 }
       }
 
-      const rowH = 8
+      const rowH = 6.0
 
       // Pre-calcular bruto total para distribuir descuento global proporcionalmente
       const totalBrutoProductos = productos.reduce((s: number, p: any) => {
@@ -1658,7 +1706,7 @@ export default function FacturacionPage() {
       const checkPageBreak = (needed: number) => {
         if (y + needed > pageHeight - INTERMEDIATE_SAFE) {
           pdf.addPage()
-          y = margin + 8
+          y = margin + 6
           y = drawTableHeader(y)
           return true
         }
@@ -1677,7 +1725,7 @@ export default function FacturacionPage() {
         const safeZone = isLastProductRow ? LAST_PAGE_SAFE : INTERMEDIATE_SAFE
         if (idx > 0 && y + rowH > pageHeight - safeZone) {
           pdf.addPage()
-          y = margin + 8
+          y = margin + 6
           y = drawTableHeader(y)
         }
 
@@ -1717,42 +1765,42 @@ export default function FacturacionPage() {
         pdf.line(margin, y + rowH, margin + contentWidth, y + rowH)
 
         pdf.setFont("helvetica", "normal")
-        pdf.setFontSize(6.5)
+        pdf.setFontSize(6)
         pdf.setTextColor(...DARK)
-        pdf.text(String(idx + 1), COLS.num.x + COLS.num.w / 2, y + 5.4, { align: "center" })
+        pdf.text(String(idx + 1), COLS.num.x + COLS.num.w / 2, y + 4.4, { align: "center" })
 
         const codigoText = codigo.length > 8 ? codigo.slice(0, 8) + "…" : codigo
         const codigoTextVisible = codigoVisibleFinal.length > 14 ? `${codigoVisibleFinal.slice(0, 14)}...` : codigoVisibleFinal
-        pdf.text(codigoTextVisible, COLS.codigo.x + 1, y + 5.4)
+        pdf.text(codigoTextVisible, COLS.codigo.x + 0.5, y + 4.4)
 
         const nombreText = nombre.length > 28 ? nombre.slice(0, 28) + "…" : nombre
         const nombreTextVisible = nombre.length > 34 ? `${nombre.slice(0, 34)}...` : nombre
-        pdf.text(nombreTextVisible, COLS.nombre.x + 1, y + 5.4)
+        pdf.text(nombreTextVisible, COLS.nombre.x + 0.5, y + 4.4)
 
         const cantText = p.cantidadDevuelta ? `${cantidad}` : String(cantidad)
-        pdf.text(cantText, COLS.cantidad.x + COLS.cantidad.w / 2, y + 5.4, { align: "center" })
+        pdf.text(cantText, COLS.cantidad.x + COLS.cantidad.w / 2, y + 4.4, { align: "center" })
         if (p.cantidadDevuelta) {
-          pdf.setFontSize(5)
+          pdf.setFontSize(4.5)
           pdf.setTextColor(220, 120, 0)
-          pdf.text(`dev:${p.cantidadDevuelta}`, COLS.cantidad.x + COLS.cantidad.w / 2, y + 7.2, { align: "center" })
-          pdf.setFontSize(6.5)
+          pdf.text(`dev:${p.cantidadDevuelta}`, COLS.cantidad.x + COLS.cantidad.w / 2, y + 6, { align: "center" })
+          pdf.setFontSize(6)
           pdf.setTextColor(...DARK)
         }
-        pdf.text(formatCurrency(precio), COLS.precio.x + COLS.precio.w - 1, y + 5.4, { align: "right" })
+        pdf.text(formatCurrency(precio), COLS.precio.x + COLS.precio.w - 0.5, y + 4.4, { align: "right" })
 
         // Descuento %
         pdf.setTextColor(descuentoValor > 0 ? ACCENT[0] : GRAY[0], descuentoValor > 0 ? ACCENT[1] : GRAY[1], descuentoValor > 0 ? ACCENT[2] : GRAY[2])
         pdf.setFont("helvetica", "bold")
-        pdf.text(descuentoValor > 0 ? `${descPct.toFixed(1)}%` : "—", COLS.descuentoPct.x + COLS.descuentoPct.w / 2, y + 5.4, { align: "center" })
+        pdf.text(descuentoValor > 0 ? `${descPct.toFixed(1)}%` : "—", COLS.descuentoPct.x + COLS.descuentoPct.w / 2, y + 4.4, { align: "center" })
 
         // Descuento valor
         pdf.setTextColor(descuentoValor > 0 ? ACCENT[0] : GRAY[0], descuentoValor > 0 ? ACCENT[1] : GRAY[1], descuentoValor > 0 ? ACCENT[2] : GRAY[2])
-        pdf.text(descuentoValor > 0 ? formatCurrency(descuentoValor) : "—", COLS.descuentoVal.x + COLS.descuentoVal.w - 1, y + 5.4, { align: "right" })
+        pdf.text(descuentoValor > 0 ? formatCurrency(descuentoValor) : "—", COLS.descuentoVal.x + COLS.descuentoVal.w - 0.5, y + 4.4, { align: "right" })
 
         // Total línea
         pdf.setTextColor(...DARK)
         pdf.setFont("helvetica", "normal")
-        pdf.text(formatCurrency(totalLinea), COLS.total.x + COLS.total.w - 1, y + 5.4, { align: "right" })
+        pdf.text(formatCurrency(totalLinea), COLS.total.x + COLS.total.w - 0.5, y + 4.4, { align: "right" })
 
         y += rowH
       }
@@ -1761,22 +1809,15 @@ export default function FacturacionPage() {
       pdf.setDrawColor(...PRIMARY)
       pdf.setLineWidth(0.5)
       pdf.line(margin, y, pageWidth - margin, y)
-      y += 5
-
-      // Si no hay espacio suficiente para totales, nueva página
-      const totalsBlockH = 60
-      if (y + totalsBlockH > pageHeight - INTERMEDIATE_SAFE) {
-        pdf.addPage()
-        y = margin + 8
-      }
+      y += 3
 
       // ═══════════════════════════════════════════════════════
       // TOTALES
       // ═══════════════════════════════════════════════════════
 
-      const totalsW = 90
+      const totalsW = 85
       const totalsX = pageWidth - margin - totalsW
-      const lineH = 6.5
+      const lineH = 5.5
 
       const drawTotalRow = (
         label: string,
@@ -1786,12 +1827,12 @@ export default function FacturacionPage() {
         isNegative = false
       ) => {
         pdf.setFont("helvetica", bold ? "bold" : "normal")
-        pdf.setFontSize(bold ? 10 : 8.5)
+        pdf.setFontSize(bold ? 9 : 7.5)
         pdf.setTextColor(...color)
-        pdf.text(label, totalsX + 3, y)
+        pdf.text(label, totalsX + 2, y)
         pdf.text(
           isNegative ? `-${formatCurrency(Math.abs(value))}` : formatCurrency(value),
-          pageWidth - margin - 3,
+          pageWidth - margin - 2,
           y,
           { align: "right" }
         )
@@ -1821,42 +1862,49 @@ export default function FacturacionPage() {
       }
 
       // Separador
-      y += 1
+      y += 0.5
       pdf.setDrawColor(180, 180, 180)
       pdf.setLineWidth(0.3)
       pdf.line(totalsX, y, pageWidth - margin, y)
-      y += 2.5
+      y += 2
 
       // Total final
       const totalFinal = Math.max(0, factura.total || 0)
-      const totalBoxH = 11
+      const totalBoxH = 9
 
       pdf.setFillColor(...SUCCESS)
       pdf.roundedRect(totalsX, y, totalsW, totalBoxH, 2, 2, "F")
 
       pdf.setFont("helvetica", "bold")
-      pdf.setFontSize(10)
+      pdf.setFontSize(9)
       pdf.setTextColor(...WHITE)
-      pdf.text("TOTAL:", totalsX + 3, y + 7.5)
-      pdf.text(formatCurrency(totalFinal), pageWidth - margin - 3, y + 7.5, { align: "right" })
+      pdf.text("TOTAL:", totalsX + 2, y + 6.5)
+      pdf.text(formatCurrency(totalFinal), pageWidth - margin - 2, y + 6.5, { align: "right" })
 
-      y += totalBoxH + 6
+      y += totalBoxH + 4
 
       // Nota anulada
       if (factura.anulada && factura.motivoAnulacion) {
         pdf.setFillColor(254, 242, 242)
         pdf.setDrawColor(...RED)
         pdf.setLineWidth(0.4)
-        pdf.roundedRect(margin, y - 2, contentWidth, 9, 2, 2, "FD")
+        pdf.roundedRect(margin, y - 1, contentWidth, 7, 2, 2, "FD")
         pdf.setFont("helvetica", "bold")
-        pdf.setFontSize(7)
+        pdf.setFontSize(6.5)
         pdf.setTextColor(...RED)
-        pdf.text(`FACTURA ANULADA: ${factura.motivoAnulacion}`, margin + 2.5, y + 3.5)
-        y += 11
+        pdf.text(`FACTURA ANULADA: ${factura.motivoAnulacion}`, margin + 2, y + 2.5)
+        y += 9
       }
 
+      // Footer dinámico: posicionar justo después de los totales
+      const footerTotalH = LAST_PAGE_FOOTER_H + 4
+      if (y + footerTotalH > pageHeight) {
+        pdf.addPage()
+        y = margin + 5
+      } else {
+        lastPageFooterY0 = y + 2
+      }
 
-      // Footer en todas las páginas
       drawFooter()
 
       // Guardar
@@ -2169,7 +2217,7 @@ export default function FacturacionPage() {
                   </TableHeader>
 
                   <TableBody>
-                    {filtradas.map((factura) => (
+                    {paginatedFacturas.map((factura) => (
                       <TableRow
                         key={factura.id}
                         className={`border-b border-slate-200 dark:border-slate-700 transition-colors animate-fade-in ${
@@ -2370,6 +2418,32 @@ export default function FacturacionPage() {
                     ))}
                   </TableBody>
                 </Table>
+              </div>
+            )}
+
+            {filtradas.length > PAGE_SIZE && (
+              <div className="flex items-center justify-between px-6 py-3 border-t border-slate-200 dark:border-slate-700">
+                <span className="text-sm text-slate-500 dark:text-slate-400">
+                  {filtradas.length} facturas — Página {currentPage} de {totalPages}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={currentPage <= 1}
+                  >
+                    ← Anterior
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={currentPage >= totalPages}
+                  >
+                    Siguiente →
+                  </Button>
+                </div>
               </div>
             )}
           </CardContent>
