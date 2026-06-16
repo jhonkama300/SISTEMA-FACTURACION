@@ -873,7 +873,14 @@ export default function ConfiguracionPage() {
             if (existente) {
               const changes: any = {}
               for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo"] as const) {
-                if (record[k] !== undefined && record[k] !== null && record[k] !== "" && record[k] !== 0 && !existente[k]) changes[k] = record[k]
+                const hasValue = record[k] !== undefined && record[k] !== null && record[k] !== ""
+                if (!hasValue) continue
+                const isPriceField = ["stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo"].includes(k)
+                if (isPriceField) {
+                  if ((row[k] || "").toString().trim() !== "") changes[k] = record[k]
+                } else {
+                  if (!existente[k]) changes[k] = record[k]
+                }
               }
               if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
               else sinCambios++
