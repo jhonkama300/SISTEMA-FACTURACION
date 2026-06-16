@@ -872,7 +872,7 @@ export default function ConfiguracionPage() {
             }
             if (existente) {
               const changes: any = {}
-              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo"]) {
+              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo"] as const) {
                 if (record[k] !== undefined && record[k] !== null && record[k] !== "" && record[k] !== 0 && !existente[k]) changes[k] = record[k]
               }
               if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
@@ -901,7 +901,7 @@ export default function ConfiguracionPage() {
             }
             if (existente) {
               const changes: any = {}
-              for (const k of ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "categoria_id"]) {
+              for (const k of ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "categoria_id"] as const) {
                 if (record[k] !== undefined && record[k] !== null && record[k] !== "" && !existente[k]) changes[k] = record[k]
               }
               if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
