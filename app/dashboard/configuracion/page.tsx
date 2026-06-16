@@ -190,6 +190,7 @@ export default function ConfiguracionPage() {
   const [importResult, setImportResult] = useState<{ success: number; errors: string[]; sinCambios?: number } | null>(null)
   const [importProgress, setImportProgress] = useState<{ current: number; total: number } | null>(null)
   const [showPreviewModal, setShowPreviewModal] = useState(false)
+  const [importExportLoading, setImportExportLoading] = useState(false)
 
   // ─── Database Management State ───────────────────────────────────────
   const [dbTables, setDbTables] = useState<{ name: string; count: number }[]>([])
@@ -477,9 +478,10 @@ export default function ConfiguracionPage() {
           "precio_venta_opcion1",
           "precio_venta_opcion2",
           "precio_venta_opcion3",
+          "precio_venta_opcion4",
           "stock_minimo",
         ],
-        example: ["PROD-001", "Producto Ejemplo", "Descripcion del producto", "Categoria 1", "Proveedor SAS", "100", "5000", "8000", "2500", "3500", "3200", "10"],
+        example: ["PROD-001", "Producto Ejemplo", "Descripcion del producto", "Categoria 1", "Proveedor SAS", "100", "5000", "8000", "2500", "3500", "3200", "2800", "10"],
       },
       proveedores: {
         headers: ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "codigo"],
@@ -506,6 +508,66 @@ export default function ConfiguracionPage() {
     XLSX.utils.book_append_sheet(wb, ws, "Plantilla")
     XLSX.writeFile(wb, `plantilla_${type}.xlsx`)
   }
+
+  const downloadExistingData = useCallback(async (tab: string) => {
+    setImportExportLoading(true)
+    try {
+      const insforge = getInsforge()
+      const fetchAll = async (table: string, select = "*") => {
+        let all: any[] = []
+        let off = 0
+        while (true) {
+          const { data } = await insforge.database.from(table).select(select).range(off, off + 999)
+          if (!data || data.length === 0) break
+          all = all.concat(data as any[])
+          off += 1000
+          if (data.length < 1000) break
+        }
+        return all
+      }
+      const tableMap: Record<string, string> = {
+        clientes: "clientes",
+        productos: "productos",
+        proveedores: "proveedores",
+        categorias: "categorias",
+      }
+      const table = tableMap[tab] || tab
+      const records = await fetchAll(table)
+      if (records.length === 0) {
+        toast({ title: "Sin datos", description: `No hay ${tab} para exportar` })
+        setImportExportLoading(false)
+        return
+      }
+      const template = getTemplateData(tab)
+      const wsData: any[][] = [
+        [`Plantilla de importacion - ${tab}`],
+        ["Instrucciones: Complete los datos debajo de los encabezados. No modifique los nombres de las columnas."],
+        [],
+        template.headers,
+      ]
+      const fieldExtractors: Record<string, (r: any) => any[]> = {
+        clientes: (r) => [r.nombre || "", r.negocio || "", r.direccion || "", r.telefono || "", r.nit || "", r.poblacion || "", r.vendedor || "", r.codigo || ""],
+        productos: (r) => [r.codigo || "", r.nombre || "", r.descripcion || "", r.categoria || "", r.proveedor || "", r.stock ?? 0, r.precio_compra ?? 0, r.precio_venta ?? 0, r.precio_venta_opcion1 ?? "", r.precio_venta_opcion2 ?? "", r.precio_venta_opcion3 ?? "", r.precio_venta_opcion4 ?? "", r.stock_minimo ?? 10],
+        proveedores: (r) => [r.nombre || "", r.empresa || "", r.nit || "", r.telefono || "", r.email || "", r.direccion || "", r.contacto || "", r.categoria || "", r.codigo || ""],
+        categorias: (r) => [r.nombre || "", r.descripcion || "", r.color || ""],
+      }
+      const extract = fieldExtractors[tab]
+      for (const r of records) {
+        wsData.push(extract(r))
+      }
+      const wb = XLSX.utils.book_new()
+      const ws = XLSX.utils.aoa_to_sheet(wsData)
+      ws["!cols"] = template.headers.map(() => ({ wch: 20 }))
+      const sheetName = tab.charAt(0).toUpperCase() + tab.slice(1)
+      XLSX.utils.book_append_sheet(wb, ws, sheetName)
+      XLSX.writeFile(wb, `${tab}_existentes.xlsx`)
+    } catch (err) {
+      console.error(`Error al descargar ${tab}:`, err)
+      toast({ title: "Error", description: `No se pudieron descargar los ${tab}`, variant: "destructive" })
+    } finally {
+      setImportExportLoading(false)
+    }
+  }, [toast])
 
   const parseXLSX = (file: File): Promise<{ headers: string[]; rows: Record<string, string>[] }> => {
     return new Promise((resolve) => {
@@ -805,11 +867,12 @@ export default function ConfiguracionPage() {
               precio_venta_opcion1: Number(row.precio_venta_opcion1) > 0 ? Number(row.precio_venta_opcion1) : null,
               precio_venta_opcion2: Number(row.precio_venta_opcion2) > 0 ? Number(row.precio_venta_opcion2) : null,
               precio_venta_opcion3: Number(row.precio_venta_opcion3) > 0 ? Number(row.precio_venta_opcion3) : null,
+              precio_venta_opcion4: Number(row.precio_venta_opcion4) > 0 ? Number(row.precio_venta_opcion4) : null,
               stock_minimo: Number(row.stock_minimo) || 10,
             }
             if (existente) {
               const changes: any = {}
-              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "stock_minimo"]) {
+              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo"]) {
                 if (record[k] !== undefined && record[k] !== null && record[k] !== "" && record[k] !== 0 && !existente[k]) changes[k] = record[k]
               }
               if (Object.keys(changes).length > 0) toUpdate2.push({ id: existente.id, changes })
@@ -1814,15 +1877,31 @@ export default function ConfiguracionPage() {
                             Descarga la plantilla con el formato correcto para importar {tab}
                           </p>
                         </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => downloadTemplate(tab)}
-                          className="gap-2"
-                        >
-                          <Download className="h-4 w-4" />
-                          Descargar Plantilla
-                        </Button>
+                        <div className="flex gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => downloadTemplate(tab)}
+                            className="gap-2"
+                          >
+                            <Download className="h-4 w-4" />
+                            Descargar Plantilla
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => downloadExistingData(tab)}
+                            disabled={importExportLoading}
+                            className="gap-2"
+                          >
+                            {importExportLoading ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Download className="h-4 w-4" />
+                            )}
+                            Descargar Existentes
+                          </Button>
+                        </div>
                       </div>
 
                       {/* Upload File */}
