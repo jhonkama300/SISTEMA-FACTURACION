@@ -173,11 +173,12 @@ export default function ClientesPage() {
 
   // Filtered data
   const filteredClientes = clientes.filter(c => {
-    const matchesSearch = c.nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.negocio.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.codigo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.poblacion.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.nit.toLowerCase().includes(searchTerm.toLowerCase())
+    const s = searchTerm.toLowerCase()
+    const matchesSearch = (c.nombre || '').toLowerCase().includes(s) ||
+      (c.negocio || '').toLowerCase().includes(s) ||
+      (c.codigo || '').toLowerCase().includes(s) ||
+      (c.poblacion || '').toLowerCase().includes(s) ||
+      (c.nit || '').toLowerCase().includes(s)
     const matchesVendedor = filterVendedor === "todos" || c.vendedor_id === filterVendedor
 
     // Si el usuario es vendedor, solo mostrar sus clientes
@@ -293,7 +294,7 @@ export default function ClientesPage() {
       resetClienteForm()
       refetch()
     } catch (error) {
-      console.error("Error adding cliente:", error)
+      console.error("Error adding cliente:", error, JSON.stringify(error))
       toast({
         title: "Error",
         description: "No se pudo registrar el cliente",
