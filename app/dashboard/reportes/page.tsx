@@ -154,6 +154,7 @@ interface Entrega {
   cantidadProductos?: number
   devolucionesCount?: number
   devoluciones?: { consecutivo: string; total: number; productos?: { nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[] }[]
+  vendedor?: string
 }
 
 interface DevolucionProductoReporte {
@@ -413,6 +414,7 @@ export default function ReportesPage() {
   const [filtroVentasVendedor, setFiltroVentasVendedor] = useState("todos")
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [filtroDistribuidor, setFiltroDistribuidor] = useState("todos")
+  const [filtroEntregasVendedor, setFiltroEntregasVendedor] = useState("todos")
   const [entregaExpandId, setEntregaExpandId] = useState<string | null>(null)
   const entregaTabInitRef = useRef(false)
   const entregaLoadIdRef = useRef(0)
@@ -858,6 +860,15 @@ export default function ReportesPage() {
           }
         }
 
+        // Build vendedor lookup from facturas
+        const facturaRows = await fetchAllFrom<any>("facturas", "fecha")
+        const vendedorByVentaId = new Map<string, string>()
+        for (const f of facturaRows) {
+          if (f.venta_id && f.vendedor) {
+            vendedorByVentaId.set(f.venta_id as string, f.vendedor as string)
+          }
+        }
+
         let entregasData: Entrega[] = rows.map((row: any) => {
           const fechaFuente = row.fecha_entrega || row.fecha_actualizacion || row.fecha || row.fecha_creacion
           const prods = (row.productos || []) as any[]
@@ -876,6 +887,7 @@ export default function ReportesPage() {
             cantidadProductos,
             devolucionesCount: devs.length,
             devoluciones: devs,
+            vendedor: vendedorByVentaId.get(row.venta_id) || undefined,
           }
         })
 
@@ -3271,6 +3283,7 @@ export default function ReportesPage() {
             const distribuidoresUnicos = Array.from(
               new Map(entregas.filter(e => e.distribuidorNombre).map(e => [(e.distribuidorNombre || "").toLowerCase(), e.distribuidorNombre!])).values()
             ).sort()
+            const vendedoresUnicos = Array.from(new Set(entregas.map((e) => e.vendedor).filter(Boolean))).sort()
             return (
               <div className="flex flex-wrap items-end gap-2">
                 <div className="space-y-1">
@@ -3285,6 +3298,19 @@ export default function ReportesPage() {
                     <option value="Entregada">Entregadas</option>
                     <option value="Devuelta">Devueltas</option>
                     <option value="Cancelada">Canceladas</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Vendedor</Label>
+                  <select
+                    value={filtroEntregasVendedor}
+                    onChange={(e) => setFiltroEntregasVendedor(e.target.value)}
+                    className="h-9 text-xs border rounded px-2 bg-background"
+                  >
+                    <option value="todos">Todos</option>
+                    {vendedoresUnicos.map((v) => (
+                      <option key={v} value={v}>{v}</option>
+                    ))}
                   </select>
                 </div>
                 <div className="space-y-1">
@@ -4013,7 +4039,7 @@ export default function ReportesPage() {
                     <TableBody>
                       {entregas.length > 0 ? (
                         entregas
-                          .filter((e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase()))
+                          .filter((e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase()) && (filtroEntregasVendedor === "todos" || (e.vendedor || "") === filtroEntregasVendedor))
                           .slice(tp("entregas") * PAGE_SIZE, (tp("entregas") + 1) * PAGE_SIZE)
                           .flatMap((entrega) => {
                             const isExpanded = entregaExpandId === entrega.id
