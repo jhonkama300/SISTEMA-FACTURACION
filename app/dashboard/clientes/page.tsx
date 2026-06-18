@@ -266,7 +266,7 @@ export default function ClientesPage() {
         return
       }
 
-      const { error } = await insforge.database.from("clientes").insert({
+      const { error } = await insforge.database.from("clientes").insert([{
         codigo,
         poblacion: cliPoblacion,
         nombre: cliNombre,
@@ -279,7 +279,7 @@ export default function ClientesPage() {
         estado: "activo",
         created_at: new Date().toISOString(),
         created_by: user?.id
-      })
+      }])
 
       if (error) throw error
 
