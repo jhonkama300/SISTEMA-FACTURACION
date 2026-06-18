@@ -64,6 +64,7 @@ import {
 } from "@/components/ui/select"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
+import * as XLSX from "xlsx"
 
 interface DateRange {
   start: Date
@@ -3048,11 +3049,11 @@ export default function ReportesPage() {
   ])
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // EXPORT CSV
+  // EXPORT XLSX
   // ═══════════════════════════════════════════════════════════════════════════
-  const exportCSV = useCallback(() => {
+  const exportXLSX = useCallback(() => {
     const rows: (string | number)[][] = []
-    const fileName = `reporte-${activeTab}.csv`
+    const fileName = `reporte-${activeTab}.xlsx`
 
     if (activeTab === "dashboard") {
       rows.push(["Métrica", "Valor"])
@@ -3123,8 +3124,11 @@ export default function ReportesPage() {
       )
     }
 
-    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n")
-    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" })
+    const wb = XLSX.utils.book_new()
+    const ws = XLSX.utils.aoa_to_sheet(rows)
+    XLSX.utils.book_append_sheet(wb, ws, "Reporte")
+    const wbout = XLSX.write(wb, { bookType: "xlsx", type: "array" })
+    const blob = new Blob([wbout], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
     const url  = URL.createObjectURL(blob)
     const a    = document.createElement("a")
     a.href = url
@@ -3135,10 +3139,10 @@ export default function ReportesPage() {
     URL.revokeObjectURL(url)
   }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, ventasFiltradas, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas, filtroEstado, filtroDistribuidor])
 
-  const handleExport = async (format: "csv" | "pdf") => {
+  const handleExport = async (format: "xlsx" | "pdf") => {
     try {
-      if (format === "csv") {
-        exportCSV()
+      if (format === "xlsx") {
+        exportXLSX()
       } else {
         await exportPDF()
       }
@@ -3207,8 +3211,8 @@ export default function ReportesPage() {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-            <Button variant="outline" size="sm" onClick={() => handleExport("csv")} disabled={loading}>
-              <Download className="h-4 w-4" /> CSV
+            <Button variant="outline" size="sm" onClick={() => handleExport("xlsx")} disabled={loading}>
+              <Download className="h-4 w-4" /> Excel
             </Button>
             <Button size="sm" onClick={() => handleExport("pdf")} disabled={loading}>
               <Download className="h-4 w-4" /> PDF
