@@ -85,12 +85,16 @@ export function useRealtimeData<T>(
           }
         }
 
-        // Listen for ALL events on each table channel
-        // Triggers publish events like: INSERT_tablename, UPDATE_tablename, DELETE_tablename
-        const handleUpdate = async () => {
-          if (mounted) {
-            await loadData()
-          }
+        // Debounce refetches to batch near-simultaneous events (e.g. bulk insert/update)
+        let debounceTimer: ReturnType<typeof setTimeout> | null = null
+        const DEBOUNCE_MS = 800
+
+        const handleUpdate = () => {
+          if (!mounted) return
+          if (debounceTimer) clearTimeout(debounceTimer)
+          debounceTimer = setTimeout(async () => {
+            if (mounted) await loadData()
+          }, DEBOUNCE_MS)
         }
 
         for (const table of tables) {

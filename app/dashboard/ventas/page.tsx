@@ -23,14 +23,7 @@ import { DialogTitle } from "@/components/ui/dialog"
 import { DialogHeader } from "@/components/ui/dialog"
 import { DialogContent } from "@/components/ui/dialog"
 import { Dialog } from "@/components/ui/dialog"
-import { AlertDialogAction } from "@/components/ui/alert-dialog"
-import { AlertDialogCancel } from "@/components/ui/alert-dialog"
-import { AlertDialogFooter } from "@/components/ui/alert-dialog"
-import { AlertDialogDescription } from "@/components/ui/alert-dialog"
-import { AlertDialogTitle } from "@/components/ui/alert-dialog"
-import { AlertDialogHeader } from "@/components/ui/alert-dialog"
-import { AlertDialogContent } from "@/components/ui/alert-dialog"
-import { AlertDialog } from "@/components/ui/alert-dialog"
+
 import { SelectItem } from "@/components/ui/select"
 import { SelectContent } from "@/components/ui/select"
 import { SelectValue } from "@/components/ui/select"
@@ -275,7 +268,6 @@ export default function VentasPage() {
   const [busquedaCliente, setBusquedaCliente] = useState("")
   const [clientesBusqueda, setClientesBusqueda] = useState<Cliente[]>([])
   const [busquedaProducto, setBusquedaProducto] = useState("")
-  const [confirmVentaOpen, setConfirmVentaOpen] = useState(false)
   const [ventaExitosa, setVentaExitosa] = useState(false)
   const [ultimaVenta, setUltimaVenta] = useState<Venta | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -376,10 +368,12 @@ export default function VentasPage() {
       clientesQuery = clientesQuery.eq("vendedor_id", user.id)
     }
 
-    const [clientesData, productosData, usuariosData] = await Promise.all([
+    const [clientesData, usuariosData] = await Promise.all([
       clientesQuery.then(r => r.data),
-      selectAll("productos", { order: { column: "codigo", ascending: true } }),
-      selectAll("usuarios", { order: { column: "nombre", ascending: true } }),
+      selectAll("usuarios", {
+        order: { column: "nombre", ascending: true },
+        columns: "id,nombre,rol",
+      }),
     ])
 
     const clientesMapped = (clientesData as any[] || []).map(d => ({
@@ -395,22 +389,6 @@ export default function VentasPage() {
       vendedor_id: d.vendedor_id || "",
     }))
 
-    const productosMapped = (productosData as any[] || []).map(d => ({
-      id: d.id,
-      codigo: d.codigo || "",
-      codigoBarras: d.codigo_barras || "",
-      nombre: d.nombre || "",
-      descripcion: d.descripcion || "",
-      precioVenta: d.precio_venta || 0,
-      precioVentaOpcion1: d.precio_venta_opcion1 ?? null,
-      precioVentaOpcion2: d.precio_venta_opcion2 ?? null,
-      precioVentaOpcion3: d.precio_venta_opcion3 ?? null,
-      precioVentaOpcion4: d.precio_venta_opcion4 ?? null,
-      precioCompra: d.precio_compra || 0,
-      stock: d.stock || 0,
-      categoria: d.categoria || "",
-    }))
-
     const vendedoresData: string[] = []
     const distribuidoresData: { id: string; nombre: string }[] = []
     ;(usuariosData as any[] || []).forEach(u => {
@@ -422,13 +400,12 @@ export default function VentasPage() {
       }
     })
 
-    return { clientes: clientesMapped, productos: productosMapped, vendedores: vendedoresData, distribuidores: distribuidoresData }
+    return { clientes: clientesMapped, vendedores: vendedoresData, distribuidores: distribuidoresData }
   }, [user?.id, user?.rol])
 
-  const { data: ventasData, loading: dataLoading } = useRealtimeData(loadVentasData, ["clientes", "productos", "usuarios"])
+  const { data: ventasData, loading: dataLoading } = useRealtimeData(loadVentasData, ["clientes", "usuarios"])
 
   const clientes = ventasData?.clientes || []
-  const productos = ventasData?.productos || []
   const vendedores = ventasData?.vendedores || []
   const distribuidores = ventasData?.distribuidores || []
 
@@ -459,17 +436,65 @@ export default function VentasPage() {
     )
   }, [busquedaCliente, clientes, clientesBusqueda])
 
-  // Filtered products
-  const productosFiltrados = useMemo(() => {
-    if (!busquedaProducto) return productos
-    const search = busquedaProducto.toLowerCase()
-    return productos.filter(p =>
-      p.nombre.toLowerCase().includes(search) ||
-      p.codigo.toLowerCase().includes(search) ||
-      (p.codigoBarras || "").toLowerCase().includes(search) ||
-      p.categoria.toLowerCase().includes(search)
-    )
-  }, [busquedaProducto, productos])
+  // Server-side product search with debounce
+  const [productosBusqueda, setProductosBusqueda] = useState<Producto[]>([])
+  const productosCacheRef = useRef<Map<string, Producto>>(new Map())
+  const productoSearchRef = useRef<NodeJS.Timeout | undefined>(undefined)
+  const lastProductoSearchRef = useRef("")
+
+  useEffect(() => {
+    if (productoSearchRef.current) clearTimeout(productoSearchRef.current)
+    const currentSearch = busquedaProducto.trim()
+    if (!currentSearch) {
+      setProductosBusqueda([])
+      lastProductoSearchRef.current = ""
+      return
+    }
+    if (currentSearch.length < 2) {
+      setProductosBusqueda([])
+      lastProductoSearchRef.current = ""
+      return
+    }
+    if (currentSearch !== lastProductoSearchRef.current) {
+      setProductosBusqueda([])
+    }
+
+    productoSearchRef.current = setTimeout(async () => {
+      const insforge = getInsforge()
+      const search = currentSearch
+      lastProductoSearchRef.current = search
+      try {
+        const { data } = await insforge.database
+          .from("productos")
+          .select("id,codigo,codigo_barras,nombre,precio_venta,precio_venta_opcion1,precio_venta_opcion2,precio_venta_opcion3,precio_venta_opcion4,stock,categoria")
+          .or(`codigo.ilike.%${search}%,nombre.ilike.%${search}%,codigo_barras.ilike.%${search}%`)
+          .limit(50)
+        if (lastProductoSearchRef.current !== search) return
+        const mapped = (data as any[] || []).map(d => ({
+          id: d.id,
+          codigo: d.codigo || "",
+          codigoBarras: d.codigo_barras || "",
+          nombre: d.nombre || "",
+          descripcion: "",
+          precioVenta: d.precio_venta || 0,
+          precioVentaOpcion1: d.precio_venta_opcion1 ?? null,
+          precioVentaOpcion2: d.precio_venta_opcion2 ?? null,
+          precioVentaOpcion3: d.precio_venta_opcion3 ?? null,
+          precioVentaOpcion4: d.precio_venta_opcion4 ?? null,
+          precioCompra: 0,
+          stock: d.stock || 0,
+          categoria: d.categoria || "",
+        }))
+        // Accumulate into cache so selected products persist across searches
+        for (const p of mapped) {
+          productosCacheRef.current.set(p.id, p)
+        }
+        setProductosBusqueda(mapped)
+      } catch (error) {
+        console.error("Error buscando productos:", error)
+      }
+    }, 300)
+  }, [busquedaProducto])
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(value)
@@ -510,67 +535,6 @@ export default function VentasPage() {
     setBusquedaCliente("")
   }
 
-  const handleAddProducto = (producto: Producto) => {
-    // Validate stock availability
-    if (producto.stock <= 0) {
-      toast({
-        title: "Stock insuficiente",
-        description: `${producto.nombre} no tiene disponibilidad en inventario.`,
-        variant: "destructive",
-      })
-      setProductoOpen(false)
-      setBusquedaProducto("")
-      return
-    }
-
-    // Validate price exists
-    if (!producto.precioVenta || producto.precioVenta <= 0) {
-      toast({
-        title: "Producto sin precio",
-        description: `${producto.nombre} no tiene un precio de venta válido. Configure el precio en inventario.`,
-        variant: "destructive",
-      })
-      setProductoOpen(false)
-      setBusquedaProducto("")
-      return
-    }
-
-    const precioInicial = producto.precioVenta
-
-    const existingIndex = items.findIndex(item => item.producto.id === producto.id)
-    if (existingIndex >= 0) {
-      const newItems = [...items]
-      const cantidadActual = newItems[existingIndex].cantidad
-      const nuevaCantidad = cantidadActual + 1
-
-      // Check if new quantity exceeds available stock
-      if (nuevaCantidad > producto.stock) {
-        toast({
-          title: "Stock insuficiente",
-          description: `Solo hay ${producto.stock} unidades disponibles de ${producto.nombre}.`,
-          variant: "destructive",
-        })
-        return
-      }
-
-      newItems[existingIndex].cantidad = nuevaCantidad
-      const precioBase = newItems[existingIndex].cantidad * newItems[existingIndex].precioUnitario
-      newItems[existingIndex].subtotal = precioBase - newItems[existingIndex].descuentoBruto - (precioBase * newItems[existingIndex].descuentoPorcentaje / 100)
-      setItems(newItems)
-    } else {
-      setItems([...items, {
-        producto,
-        cantidad: 1,
-        precioUnitario: precioInicial,
-        descuentoPorcentaje: 0,
-        descuentoBruto: 0,
-        subtotal: precioInicial
-      }])
-    }
-    setProductoOpen(false)
-    setBusquedaProducto("")
-  }
-
   const handleUpdateItem = (index: number, field: keyof ItemVenta, value: number) => {
     const newItems = [...items]
     const item = newItems[index]
@@ -605,7 +569,7 @@ export default function VentasPage() {
     setItems(items.filter((_, i) => i !== index))
   }
 
-  const handleAgregarMultiples = () => {
+  const handleAgregarMultiples = async () => {
     const codigos = codigosRapidos
       .split(/[\n,;]+/)
       .map(c => c.trim())
@@ -613,55 +577,85 @@ export default function VentasPage() {
 
     if (codigos.length === 0) return
 
-    let currentItems = [...items]
-    let agregados = 0
-    const noEncontrados: string[] = []
-    const errores: string[] = []
+    setIsLoading(true)
+    try {
+      const insforge = getInsforge()
+      const uniqueCodes = [...new Set(codigos.map(c => c.toLowerCase()))]
+      const { data } = await insforge.database
+        .from("productos")
+        .select("id,codigo,codigo_barras,nombre,precio_venta,precio_venta_opcion1,precio_venta_opcion2,precio_venta_opcion3,precio_venta_opcion4,stock,categoria")
+        .or(`codigo.in.(${uniqueCodes.map(c => `"${c}"`).join(",")}),codigo_barras.in.(${uniqueCodes.map(c => `"${c}"`).join(",")})`)
+      const foundProducts: Producto[] = (data as any[] || []).map(d => ({
+        id: d.id,
+        codigo: d.codigo || "",
+        codigoBarras: d.codigo_barras || "",
+        nombre: d.nombre || "",
+        descripcion: "",
+        precioVenta: d.precio_venta || 0,
+        precioVentaOpcion1: d.precio_venta_opcion1 ?? null,
+        precioVentaOpcion2: d.precio_venta_opcion2 ?? null,
+        precioVentaOpcion3: d.precio_venta_opcion3 ?? null,
+        precioVentaOpcion4: d.precio_venta_opcion4 ?? null,
+        precioCompra: 0,
+        stock: d.stock || 0,
+        categoria: d.categoria || "",
+      }))
 
-    for (const codigo of codigos) {
-      const producto = productos.find(p =>
-        p.codigo.toLowerCase() === codigo.toLowerCase() ||
-        (p.codigoBarras || "").toLowerCase() === codigo.toLowerCase()
-      )
+      let currentItems = [...items]
+      let agregados = 0
+      const noEncontrados: string[] = []
+      const errores: string[] = []
 
-      if (!producto) { noEncontrados.push(codigo); continue }
-      if (producto.stock <= 0) { errores.push(`${codigo} (sin stock)`); continue }
-      if (!producto.precioVenta || producto.precioVenta <= 0) { errores.push(`${codigo} (sin precio)`); continue }
+      for (const codigo of codigos) {
+        const producto = foundProducts.find(p =>
+          p.codigo.toLowerCase() === codigo.toLowerCase() ||
+          (p.codigoBarras || "").toLowerCase() === codigo.toLowerCase()
+        )
 
-      const existingIndex = currentItems.findIndex(item => item.producto.id === producto.id)
-      if (existingIndex >= 0) {
-        const nuevaCantidad = currentItems[existingIndex].cantidad + 1
-        if (nuevaCantidad > producto.stock) { errores.push(`${codigo} (stock insuficiente)`); continue }
-        currentItems[existingIndex] = {
-          ...currentItems[existingIndex],
-          cantidad: nuevaCantidad,
-          subtotal: nuevaCantidad * currentItems[existingIndex].precioUnitario
-            - currentItems[existingIndex].descuentoBruto
-            - (nuevaCantidad * currentItems[existingIndex].precioUnitario * currentItems[existingIndex].descuentoPorcentaje / 100)
+        if (!producto) { noEncontrados.push(codigo); continue }
+        if (producto.stock <= 0) { errores.push(`${codigo} (sin stock)`); continue }
+        if (!producto.precioVenta || producto.precioVenta <= 0) { errores.push(`${codigo} (sin precio)`); continue }
+
+        const existingIndex = currentItems.findIndex(item => item.producto.id === producto.id)
+        if (existingIndex >= 0) {
+          const nuevaCantidad = currentItems[existingIndex].cantidad + 1
+          if (nuevaCantidad > producto.stock) { errores.push(`${codigo} (stock insuficiente)`); continue }
+          currentItems[existingIndex] = {
+            ...currentItems[existingIndex],
+            cantidad: nuevaCantidad,
+            subtotal: nuevaCantidad * currentItems[existingIndex].precioUnitario
+              - currentItems[existingIndex].descuentoBruto
+              - (nuevaCantidad * currentItems[existingIndex].precioUnitario * currentItems[existingIndex].descuentoPorcentaje / 100)
+          }
+        } else {
+          currentItems.push({
+            producto,
+            cantidad: 1,
+            precioUnitario: producto.precioVenta,
+            descuentoPorcentaje: 0,
+            descuentoBruto: 0,
+            subtotal: producto.precioVenta,
+          })
         }
-      } else {
-        currentItems.push({
-          producto,
-          cantidad: 1,
-          precioUnitario: producto.precioVenta,
-          descuentoPorcentaje: 0,
-          descuentoBruto: 0,
-          subtotal: producto.precioVenta,
-        })
+        agregados++
       }
-      agregados++
-    }
 
-    setItems(currentItems)
+      setItems(currentItems)
 
-    if (agregados > 0) {
-      toast({ title: "Productos agregados", description: `${agregados} producto(s) agregado(s)` })
-    }
-    if (noEncontrados.length > 0) {
-      toast({ title: "No encontrados", description: noEncontrados.join(", "), variant: "destructive" })
-    }
-    if (errores.length > 0) {
-      toast({ title: "Errores", description: errores.join(", "), variant: "destructive" })
+      if (agregados > 0) {
+        toast({ title: "Productos agregados", description: `${agregados} producto(s) agregado(s)` })
+      }
+      if (noEncontrados.length > 0) {
+        toast({ title: "No encontrados", description: noEncontrados.join(", "), variant: "destructive" })
+      }
+      if (errores.length > 0) {
+        toast({ title: "Errores", description: errores.join(", "), variant: "destructive" })
+      }
+    } catch (error) {
+      console.error("Error buscando productos por código:", error)
+      toast({ title: "Error", description: "No se pudieron buscar los códigos", variant: "destructive" })
+    } finally {
+      setIsLoading(false)
     }
 
     setCodigosRapidos("")
@@ -683,9 +677,12 @@ export default function VentasPage() {
 
   const handleAddSelectedProducts = () => {
     if (selectedProductIds.size === 0) return
+    const cache = productosCacheRef.current
+    if (cache.size === 0) return
     let currentItems = [...items]
     let agregados = 0
-    for (const producto of productosFiltrados.filter(p => selectedProductIds.has(p.id))) {
+    for (const [id, producto] of cache) {
+      if (!selectedProductIds.has(id)) continue
       if (producto.stock <= 0) continue
       if (!producto.precioVenta || producto.precioVenta <= 0) continue
       const existingIndex = currentItems.findIndex(item => item.producto.id === producto.id)
@@ -728,42 +725,15 @@ export default function VentasPage() {
     try {
       const insforge = getInsforge()
       const fechaISO = new Date().toISOString()
+      const noFactura = `FAC-${Date.now()}`
+      const clienteNombre = clienteSeleccionado?.nombre || "Cliente Mostrador"
 
-      // Consecutivo: tomar el último FAC-NNNNNN registrado en facturas
-      // y sumarle 1. Si no hay registros previos, empezar en 1.
-      const { data: lastFactura } = await insforge.database
-        .from("facturas")
-        .select("no_factura")
-        .ilike("no_factura", "FAC-%")
-        .order("no_factura", { ascending: false })
-        .limit(1)
-
-      const lastNo = (lastFactura as any[] | null)?.[0]?.no_factura as string | undefined
-      const lastNum = lastNo ? parseInt(lastNo.replace(/^FAC-/, ""), 10) : 0
-      const nextNum = Number.isFinite(lastNum) ? lastNum + 1 : 1
-      const noFactura = `FAC-${String(nextNum).padStart(6, "0")}`
-
-      const nuevaVenta: Venta = {
-        id: String(Date.now()),
-        fecha: fechaISO,
-        cliente: clienteSeleccionado || undefined,
-        items: items,
-        subtotal: subtotal,
-        descuentoTotal: descuentoGlobalMonto + descuentoTotalItems,
-        total: total,
-        vendedor: vendedorSeleccionado,
-        noFactura: noFactura,
-        estado: "completada",
-        condicionPago,
-        metodoPago,
-      }
-
-      // Save sale
+      // 1. Insertar venta (necesitamos el ID para factura y entrega)
       const { data: ventaInserted } = await insforge.database.from("ventas").insert({
         no_factura: noFactura,
         fecha: fechaISO,
         cliente_id: clienteSeleccionado?.id || "",
-        cliente_nombre: clienteSeleccionado?.nombre || "Cliente Mostrador",
+        cliente_nombre: clienteNombre,
         poblacion: clienteSeleccionado?.poblacion || "",
         items: items.map(item => ({
           producto_id: item.producto.id,
@@ -775,10 +745,10 @@ export default function VentasPage() {
           descuento_bruto: item.descuentoBruto || 0,
           subtotal: item.subtotal,
         })),
-        subtotal: subtotal,
+        subtotal,
         descuento_global: descuentoGlobalMonto,
         descuento_total: descuentoGlobalMonto + descuentoTotalItems,
-        total: total,
+        total,
         vendedor: vendedorSeleccionado,
         vendedor_id: user.id,
         vendedor_nombre: user.nombre,
@@ -790,138 +760,135 @@ export default function VentasPage() {
       }).select()
       const ventaId = (ventaInserted && ventaInserted.length > 0) ? (ventaInserted[0] as any).id : `v-${Date.now()}`
 
-      // Create corresponding invoice
-      await insforge.database.from("facturas").insert({
-        venta_id: ventaId,
-        no_factura: noFactura,
-        fecha: nuevaVenta.fecha,
-        poblacion: clienteSeleccionado?.poblacion || "N/A",
-        nombre_cliente: clienteSeleccionado?.nombre || "Cliente Mostrador",
-        razon_social: clienteSeleccionado?.negocio || "N/A",
-        nit: clienteSeleccionado?.nit || "0",
-        telefono: clienteSeleccionado?.telefono || "",
-        direccion: clienteSeleccionado?.direccion || "",
-        vendedor: vendedorSeleccionado,
-        vr_factura: nuevaVenta.total,
-        estado: "Pendiente",
-        vr_devolucion: 0,
-        abono: 0,
-        total: nuevaVenta.total,
-        condicion_pago: condicionPago,
-        metodo_pago: metodoPago,
-        tipo: "venta",
-        no_afecta_inventario: noAfectaInventario,
-        subtotal: subtotal,
-        descuento_global: descuentoGlobalMonto,
-        descuento_total: descuentoGlobalMonto + descuentoTotalItems,
-        iva_aplicable: false,
-        iva: 0,
-        productos: items.map(item => ({
-          codigo: item.producto.codigo,
-          referencia: item.producto.codigo,
-          nombre: item.producto.nombre,
-          cantidad: item.cantidad,
-          descripcion: item.producto.nombre,
-          precioUnitario: item.precioUnitario,
-          vrVenta: item.precioUnitario,
-          descuentoPorcentaje: item.descuentoPorcentaje || 0,
-          descuentoBruto: item.descuentoBruto || 0,
-          subtotal: item.subtotal,
-          total: item.subtotal
-        })),
-        created_at: fechaISO,
-      })
-
-      // Update inventory if needed
-      if (!noAfectaInventario) {
-        // UPDATE atómico: stock = stock - cantidad WHERE stock >= cantidad
-        // La función BD retorna {success, stock_nuevo, stock_minimo, nombre} o
-        // {success: false, error: "stock_insuficiente", stock_actual, nombre}
-        await Promise.all(items.map(async (item) => {
-          const { data, error } = await insforge.database
-            .rpc("decrementar_stock", {
-              p_id: item.producto.id,
-              p_cantidad: item.cantidad,
-            })
-          if (error) throw error
-          if (!data) return
-          const result = Array.isArray(data) ? data[0] : data
-          const r = result as { success: boolean; stock_nuevo?: number; stock_minimo?: number; nombre?: string; error?: string; stock_actual?: number }
-          if (!r.success) {
-            throw new Error(`Stock insuficiente para ${r.nombre || "producto"}: disponible ${r.stock_actual ?? 0}, requerido ${item.cantidad}`)
-          }
-          if (r.stock_nuevo !== undefined && Number(r.stock_nuevo) <= Number(r.stock_minimo ?? 10)) {
-            void notif.stockBajo(r.nombre!, Number(r.stock_nuevo))
-          }
-        }))
-      }
-
-      // Create entrega if distribuidor assigned
-      if (distribuidorSeleccionado && clienteSeleccionado) {
-        const distribuidorData = distribuidores.find(d => d.id === distribuidorSeleccionado)
-        const productosList = items.map(item => {
-          if (!item.producto?.nombre) throw new Error(`Producto sin nombre en el carrito`)
-          return {
-            nombre: item.producto.nombre,
-            codigo: item.producto.codigo,
-            cantidad: item.cantidad,
-            precioUnitario: item.precioUnitario,
-            subtotal: item.subtotal,
-            descuentoPorcentaje: item.descuentoPorcentaje || 0,
-          }
-        })
-
-        const { data: lastEntrega } = await insforge.database
-          .from("entregas")
-          .select("consecutivo")
-          .ilike("consecutivo", "ENT-%")
-          .order("consecutivo", { ascending: false })
-          .limit(1)
-        const lastNum = (lastEntrega as any[] | null)?.[0]?.consecutivo
-          ? parseInt((lastEntrega[0] as any).consecutivo.replace(/^ENT-/, ""), 10)
-          : 0
-        const consecutivo = `ENT-${String((lastNum || 0) + 1).padStart(3, '0')}`
-
-        const { error: entregaError } = await insforge.database.from("entregas").insert({
-          consecutivo,
+      // 2. Parallel: factura + stock (no dependen entre sí, solo de ventaId)
+      const pendientes: Promise<unknown>[] = [
+        insforge.database.from("facturas").insert({
           venta_id: ventaId,
           no_factura: noFactura,
-          cliente_id: clienteSeleccionado.id,
-          cliente_nombre: clienteSeleccionado.nombre,
-          cliente_poblacion: clienteSeleccionado.poblacion,
-          cliente_direccion: clienteSeleccionado.direccion,
-          cliente_telefono: clienteSeleccionado.telefono,
-          cliente_negocio: clienteSeleccionado.negocio,
-          productos: productosList,
-          total: total,
+          fecha: fechaISO,
+          poblacion: clienteSeleccionado?.poblacion || "N/A",
+          nombre_cliente: clienteNombre,
+          razon_social: clienteSeleccionado?.negocio || "N/A",
+          nit: clienteSeleccionado?.nit || "0",
+          telefono: clienteSeleccionado?.telefono || "",
+          direccion: clienteSeleccionado?.direccion || "",
+          vendedor: vendedorSeleccionado,
+          vr_factura: total,
           estado: "Pendiente",
-          fecha_creacion: fechaISO,
-          distribuidor_id: distribuidorSeleccionado,
-          distribuidor_nombre: distribuidorData?.nombre || "No asignado",
-        })
-        if (entregaError) throw new Error(String((entregaError as any)?.message || entregaError))
-        void notif.entregaCreada(consecutivo, clienteSeleccionado.nombre)
+          vr_devolucion: 0,
+          abono: 0,
+          total,
+          condicion_pago: condicionPago,
+          metodo_pago: metodoPago,
+          tipo: "venta",
+          no_afecta_inventario: noAfectaInventario,
+          subtotal,
+          descuento_global: descuentoGlobalMonto,
+          descuento_total: descuentoGlobalMonto + descuentoTotalItems,
+          iva_aplicable: false,
+          iva: 0,
+          productos: items.map(item => ({
+            codigo: item.producto.codigo,
+            referencia: item.producto.codigo,
+            nombre: item.producto.nombre,
+            cantidad: item.cantidad,
+            descripcion: item.producto.nombre,
+            precioUnitario: item.precioUnitario,
+            vrVenta: item.precioUnitario,
+            descuentoPorcentaje: item.descuentoPorcentaje || 0,
+            descuentoBruto: item.descuentoBruto || 0,
+            subtotal: item.subtotal,
+            total: item.subtotal
+          })),
+          created_at: fechaISO,
+        }),
+      ]
+
+      // Stock en paralelo
+      if (!noAfectaInventario) {
+        pendientes.push(
+          ...items.map(async (item) => {
+            const { data, error } = await insforge.database
+              .rpc("decrementar_stock", {
+                p_id: item.producto.id,
+                p_cantidad: item.cantidad,
+              })
+            if (error) throw error
+            if (!data) return
+            const result = Array.isArray(data) ? data[0] : data
+            const r = result as { success: boolean; stock_nuevo?: number; stock_minimo?: number; nombre?: string; error?: string; stock_actual?: number }
+            if (!r.success) {
+              throw new Error(`Stock insuficiente para ${r.nombre || "producto"}: disponible ${r.stock_actual ?? 0}, requerido ${item.cantidad}`)
+            }
+            if (r.stock_nuevo !== undefined && Number(r.stock_nuevo) <= Number(r.stock_minimo ?? 10)) {
+              void notif.stockBajo(r.nombre!, Number(r.stock_nuevo))
+            }
+          })
+        )
+      }
+
+      // Entrega en paralelo con factura y stock
+      if (distribuidorSeleccionado && clienteSeleccionado) {
+        const distribuidorData = distribuidores.find(d => d.id === distribuidorSeleccionado)
+        const productosList = items.map(item => ({
+          nombre: item.producto.nombre,
+          codigo: item.producto.codigo,
+          cantidad: item.cantidad,
+          precioUnitario: item.precioUnitario,
+          subtotal: item.subtotal,
+          descuentoPorcentaje: item.descuentoPorcentaje || 0,
+        }))
+        const consecutivo = `ENT-${Date.now()}`
+        pendientes.push(
+          insforge.database.from("entregas").insert({
+            consecutivo,
+            venta_id: ventaId,
+            no_factura: noFactura,
+            cliente_id: clienteSeleccionado.id,
+            cliente_nombre: clienteSeleccionado.nombre,
+            cliente_poblacion: clienteSeleccionado.poblacion,
+            cliente_direccion: clienteSeleccionado.direccion,
+            cliente_telefono: clienteSeleccionado.telefono,
+            cliente_negocio: clienteSeleccionado.negocio,
+            productos: productosList,
+            total,
+            estado: "Pendiente",
+            fecha_creacion: fechaISO,
+            distribuidor_id: distribuidorSeleccionado,
+            distribuidor_nombre: distribuidorData?.nombre || "No asignado",
+          }).then(() => {
+            void notif.entregaCreada(consecutivo, clienteSeleccionado.nombre)
+          })
+        )
+      }
+
+      await Promise.all(pendientes)
+
+      // 3. Mostrar resultado
+      const nuevaVenta: Venta = {
+        id: String(Date.now()),
+        fecha: fechaISO,
+        cliente: clienteSeleccionado || undefined,
+        items,
+        subtotal,
+        descuentoTotal: descuentoGlobalMonto + descuentoTotalItems,
+        total,
+        vendedor: vendedorSeleccionado,
+        noFactura,
+        estado: "completada",
+        condicionPago,
+        metodoPago,
       }
 
       setUltimaVenta(nuevaVenta)
-      setConfirmVentaOpen(false)
       setNoAfectaInventario(false)
       setVentaExitosa(true)
-      void notif.ventaCreada(noFactura, clienteSeleccionado?.nombre || "Cliente Mostrador")
-
-      toast({
-        title: "Éxito",
-        description: noAfectaInventario
-          ? "Venta y factura creadas. Inventario no fue modificado."
-          : "Venta, inventario e entrega actualizados correctamente",
-      })
+      void notif.ventaCreada(noFactura, clienteNombre)
 
       // Reset form
       setClienteSeleccionado(null)
       setItems([])
-      if (user.rol !== "Vendedor") {
-        setVendedorSeleccionado("")
-      }
+      if (user.rol !== "Vendedor") setVendedorSeleccionado("")
       setDescuentoGlobal(0)
       setCondicionPago("Contado")
       setMetodoPago("Efectivo")
@@ -1128,83 +1095,98 @@ export default function VentasPage() {
                         <Plus className="h-4 w-4 mr-2" />
                         Agregar Producto
                       </Button>
-                      <Drawer open={productoOpen} onOpenChange={(open) => { setProductoOpen(open); if (!open) { setSelectedProductIds(new Set()) } }}>
-                        <DrawerContent>
-                          <DrawerHeader className="text-left">
-                            <DrawerTitle>Agregar Producto</DrawerTitle>
-                            <DrawerDescription>Selecciona varios productos o ingresa códigos rápidos</DrawerDescription>
+                      <Drawer open={productoOpen} onOpenChange={(open) => { setProductoOpen(open); if (!open) { setSelectedProductIds(new Set()); productosCacheRef.current = new Map() } }}>
+                          <DrawerContent>
+                          <DrawerHeader className="text-left pb-2">
+                            <DrawerTitle>Productos</DrawerTitle>
+                            <DrawerDescription>Busca, selecciona o ingresa códigos rápidos</DrawerDescription>
                           </DrawerHeader>
-                          <div className="px-4 pb-6 space-y-4">
-                            <div className="space-y-2">
-                              <Label className="text-xs font-medium">Códigos rápidos</Label>
-                              <div className="flex gap-2">
-                                <Textarea
-                                  placeholder="Pega códigos separados por coma, espacio o salto de línea..."
+                          <div className="px-4 pb-4 flex flex-col flex-1 min-h-0 gap-3">
+                            <div className="flex gap-2 items-start shrink-0">
+                              <div className="flex-1">
+                                <Input
+                                  placeholder="Códigos rápidos (separados por coma, espacio o salto de línea)"
                                   value={codigosRapidos}
                                   onChange={(e) => setCodigosRapidos(e.target.value)}
-                                  className="min-h-[60px] resize-none text-sm"
+                                  className="h-10 text-sm"
                                 />
-                                <Button
-                                  size="default"
-                                  className="self-end h-[60px]"
-                                  onClick={() => { handleAgregarMultiples(); setSelectedProductIds(new Set()) }}
-                                  disabled={!codigosRapidos.trim()}
-                                >
-                                  Agregar
-                                </Button>
                               </div>
+                              <Button
+                                size="sm"
+                                className="h-10 shrink-0"
+                                onClick={() => { handleAgregarMultiples(); setSelectedProductIds(new Set()) }}
+                                disabled={!codigosRapidos.trim()}
+                              >
+                                Agregar
+                              </Button>
                             </div>
-                            <Command shouldFilter={false}>
-                              <CommandInput
-                                placeholder="Buscar producto..."
-                                value={busquedaProducto}
-                                onValueChange={setBusquedaProducto}
-                              />
-                              <CommandList>
-                                <CommandEmpty>No se encontró el producto.</CommandEmpty>
-                                <CommandGroup>
-                                  {productosFiltrados.map((producto) => (
-                                    <CommandItem
+                            <div className="flex-1 min-h-0 border rounded-lg overflow-hidden flex flex-col">
+                              <div className="relative shrink-0">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                <Input
+                                  placeholder="Buscar producto por código, nombre o código de barras..."
+                                  value={busquedaProducto}
+                                  onChange={(e) => setBusquedaProducto(e.target.value)}
+                                  className="pl-9 h-11 border-0 border-b rounded-none"
+                                />
+                              </div>
+                              <div className="overflow-y-auto flex-1">
+                                {!busquedaProducto || busquedaProducto.length < 2 ? (
+                                  <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
+                                    <Search className="h-10 w-10 text-muted-foreground/50" />
+                                    <p className="text-sm">Escribe al menos 2 caracteres para buscar</p>
+                                  </div>
+                                ) : productosBusqueda.length === 0 ? (
+                                  <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
+                                    <Package className="h-10 w-10 text-muted-foreground/50" />
+                                    <p className="text-sm">No se encontraron productos</p>
+                                  </div>
+                                ) : (
+                                  productosBusqueda.map((producto) => (
+                                    <div
                                       key={producto.id}
-                                      value={producto.nombre}
-                                      onSelect={() => toggleProductSelection(producto)}
-                                      className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
+                                      onClick={() => toggleProductSelection(producto)}
+                                      className={`flex items-start gap-3 px-4 py-3 border-b last:border-0 cursor-pointer transition-colors hover:bg-accent/50 active:bg-accent ${producto.stock === 0 ? 'opacity-50' : ''} ${selectedProductIds.has(producto.id) ? 'bg-primary/5' : ''}`}
                                     >
                                       <Checkbox
                                         checked={selectedProductIds.has(producto.id)}
-                                        className="mr-3"
+                                        className="mt-1"
                                       />
-                                      <div className="flex flex-col flex-1 py-1 gap-0.5">
-                                        <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
+                                      <div className="flex flex-col flex-1 min-w-0 gap-0.5">
+                                        <div className="flex items-center gap-2">
+                                          <span className="font-medium text-sm truncate">{producto.codigo} - {producto.nombre}</span>
+                                          <Badge variant={producto.stock > 0 ? "secondary" : "destructive"} className="shrink-0 text-[10px] px-1.5 py-0">
+                                            {producto.stock}
+                                          </Badge>
+                                        </div>
                                         <span className="text-xs text-muted-foreground">
-                                          Precio: {formatCurrency(producto.precioVenta)}
-                                          {(                                            Number(producto.precioVentaOpcion1 || 0) > 0 ||
+                                          {formatCurrency(producto.precioVenta)}
+                                          {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
                                             Number(producto.precioVentaOpcion2 || 0) > 0 ||
                                             Number(producto.precioVentaOpcion3 || 0) > 0 ||
-                                            Number(producto.precioVentaOpcion4 || 0) > 0) && (
-                                            <span className="font-semibold"> · Alternos</span>
-                                          )}{" "}
-                                          | Categoría: {producto.categoria}
+                                            Number(producto.precioVentaOpcion4 || 0) > 0) && " · Precios alternos"}
+                                          {" | "}{producto.categoria}
                                         </span>
-                                        <div className="flex items-center gap-2 text-xs">
-                                          <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
-                                            Stock: {producto.stock}
-                                          </Badge>
-                                          {producto.stock === 0 && (
-                                            <span className="text-destructive font-semibold">Sin disponibilidad</span>
-                                          )}
-                                        </div>
                                       </div>
-                                    </CommandItem>
-                                  ))}
-                                </CommandGroup>
-                              </CommandList>
-                            </Command>
-                            {selectedProductIds.size > 0 && (
-                              <Button className="w-full" onClick={handleAddSelectedProducts}>
-                                Agregar {selectedProductIds.size} producto(s)
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between shrink-0 pt-1">
+                              <span className="text-sm text-muted-foreground">
+                                {selectedProductIds.size > 0
+                                  ? `${selectedProductIds.size} producto(s) seleccionados`
+                                  : "Ningún producto seleccionado"}
+                              </span>
+                              <Button
+                                onClick={handleAddSelectedProducts}
+                                disabled={selectedProductIds.size === 0}
+                              >
+                                <Plus className="h-4 w-4 mr-2" />
+                                Agregar{selectedProductIds.size > 0 ? ` (${selectedProductIds.size})` : ""}
                               </Button>
-                            )}
+                            </div>
                           </div>
                         </DrawerContent>
                       </Drawer>
@@ -1215,83 +1197,98 @@ export default function VentasPage() {
                         <Plus className="h-4 w-4 mr-2" />
                         Agregar Producto
                       </Button>
-                      <Dialog open={productoOpen} onOpenChange={(open) => { setProductoOpen(open); if (!open) { setSelectedProductIds(new Set()) } }}>
-                        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
-                          <DialogHeader>
-                            <DialogTitle>Agregar Producto</DialogTitle>
-                            <DialogDescription>Selecciona varios productos o ingresa códigos rápidos</DialogDescription>
+                      <Dialog open={productoOpen} onOpenChange={(open) => { setProductoOpen(open); if (!open) { setSelectedProductIds(new Set()); productosCacheRef.current = new Map() } }}>
+                        <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col p-0 gap-0">
+                          <DialogHeader className="px-6 pt-6 pb-3 shrink-0">
+                            <DialogTitle>Productos</DialogTitle>
+                            <DialogDescription>Busca, selecciona o ingresa códigos rápidos</DialogDescription>
                           </DialogHeader>
-                          <div className="space-y-4">
-                            <div className="space-y-2">
-                              <Label className="text-xs font-medium">Códigos rápidos</Label>
-                              <div className="flex gap-2">
-                                <Textarea
-                                  placeholder="Pega códigos separados por coma, espacio o salto de línea..."
+                          <div className="flex flex-col flex-1 min-h-0 px-6 pb-6 gap-3">
+                            <div className="flex gap-2 items-start shrink-0">
+                              <div className="flex-1">
+                                <Input
+                                  placeholder="Códigos rápidos (separados por coma, espacio o salto de línea)"
                                   value={codigosRapidos}
                                   onChange={(e) => setCodigosRapidos(e.target.value)}
-                                  className="min-h-[60px] resize-none text-sm"
+                                  className="h-10 text-sm"
                                 />
-                                <Button
-                                  size="default"
-                                  className="self-end h-[60px]"
-                                  onClick={() => { handleAgregarMultiples(); setSelectedProductIds(new Set()) }}
-                                  disabled={!codigosRapidos.trim()}
-                                >
-                                  Agregar
-                                </Button>
                               </div>
+                              <Button
+                                size="sm"
+                                className="h-10 shrink-0"
+                                onClick={() => { handleAgregarMultiples(); setSelectedProductIds(new Set()) }}
+                                disabled={!codigosRapidos.trim()}
+                              >
+                                Agregar
+                              </Button>
                             </div>
-                            <Command shouldFilter={false}>
-                              <CommandInput
-                                placeholder="Buscar producto (código o código de barras)..."
-                                value={busquedaProducto}
-                                onValueChange={setBusquedaProducto}
-                              />
-                              <CommandList>
-                                <CommandEmpty>No se encontró el producto.</CommandEmpty>
-                                <CommandGroup>
-                                  {productosFiltrados.map((producto) => (
-                                    <CommandItem
+                            <div className="flex-1 min-h-0 border rounded-lg overflow-hidden flex flex-col">
+                              <div className="relative shrink-0">
+                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                <Input
+                                  placeholder="Buscar producto por código, nombre o código de barras..."
+                                  value={busquedaProducto}
+                                  onChange={(e) => setBusquedaProducto(e.target.value)}
+                                  className="pl-9 h-12 border-0 border-b rounded-none"
+                                />
+                              </div>
+                              <div className="overflow-y-auto flex-1">
+                                {!busquedaProducto || busquedaProducto.length < 2 ? (
+                                  <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
+                                    <Search className="h-10 w-10 text-muted-foreground/50" />
+                                    <p className="text-sm">Escribe al menos 2 caracteres para buscar</p>
+                                  </div>
+                                ) : productosBusqueda.length === 0 ? (
+                                  <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
+                                    <Package className="h-10 w-10 text-muted-foreground/50" />
+                                    <p className="text-sm">No se encontraron productos</p>
+                                  </div>
+                                ) : (
+                                  productosBusqueda.map((producto) => (
+                                    <div
                                       key={producto.id}
-                                      value={producto.nombre}
-                                      onSelect={() => toggleProductSelection(producto)}
-                                      className={`cursor-pointer hover:bg-accent/50 ${producto.stock === 0 ? 'opacity-50' : ''}`}
+                                      onClick={() => toggleProductSelection(producto)}
+                                      className={`flex items-start gap-3 px-4 py-3 border-b last:border-0 cursor-pointer transition-colors hover:bg-accent/50 active:bg-accent ${producto.stock === 0 ? 'opacity-50' : ''} ${selectedProductIds.has(producto.id) ? 'bg-primary/5' : ''}`}
                                     >
                                       <Checkbox
                                         checked={selectedProductIds.has(producto.id)}
-                                        className="mr-3"
+                                        className="mt-1"
                                       />
-                                      <div className="flex flex-col flex-1 py-1 gap-0.5">
-                                        <span className="font-medium text-sm text-foreground">{producto.codigo} - {producto.nombre}</span>
+                                      <div className="flex flex-col flex-1 min-w-0 gap-0.5">
+                                        <div className="flex items-center gap-2">
+                                          <span className="font-medium text-sm truncate">{producto.codigo} - {producto.nombre}</span>
+                                          <Badge variant={producto.stock > 0 ? "secondary" : "destructive"} className="shrink-0 text-[10px] px-1.5 py-0">
+                                            {producto.stock}
+                                          </Badge>
+                                        </div>
                                         <span className="text-xs text-muted-foreground">
-                                          Precio: {formatCurrency(producto.precioVenta)}
-                                          {(                                            Number(producto.precioVentaOpcion1 || 0) > 0 ||
+                                          {formatCurrency(producto.precioVenta)}
+                                          {(Number(producto.precioVentaOpcion1 || 0) > 0 ||
                                             Number(producto.precioVentaOpcion2 || 0) > 0 ||
                                             Number(producto.precioVentaOpcion3 || 0) > 0 ||
-                                            Number(producto.precioVentaOpcion4 || 0) > 0) && (
-                                            <span className="font-semibold"> · Alternos</span>
-                                          )}{" "}
-                                          | Categoría: {producto.categoria}
+                                            Number(producto.precioVentaOpcion4 || 0) > 0) && " · Precios alternos"}
+                                          {" | "}{producto.categoria}
                                         </span>
-                                        <div className="flex items-center gap-2 text-xs">
-                                          <Badge variant={producto.stock > 0 ? "default" : "destructive"}>
-                                            Stock: {producto.stock}
-                                          </Badge>
-                                          {producto.stock === 0 && (
-                                            <span className="text-destructive font-semibold">Sin disponibilidad</span>
-                                          )}
-                                        </div>
                                       </div>
-                                    </CommandItem>
-                                  ))}
-                                </CommandGroup>
-                              </CommandList>
-                            </Command>
-                            {selectedProductIds.size > 0 && (
-                              <Button className="w-full" onClick={handleAddSelectedProducts}>
-                                Agregar {selectedProductIds.size} producto(s)
+                                    </div>
+                                  ))
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between shrink-0 pt-1">
+                              <span className="text-sm text-muted-foreground">
+                                {selectedProductIds.size > 0
+                                  ? `${selectedProductIds.size} producto(s) seleccionados`
+                                  : "Ningún producto seleccionado"}
+                              </span>
+                              <Button
+                                onClick={handleAddSelectedProducts}
+                                disabled={selectedProductIds.size === 0}
+                              >
+                                <Plus className="h-4 w-4 mr-2" />
+                                Agregar{selectedProductIds.size > 0 ? ` (${selectedProductIds.size})` : ""}
                               </Button>
-                            )}
+                            </div>
                           </div>
                         </DialogContent>
                       </Dialog>
@@ -1771,13 +1768,23 @@ export default function VentasPage() {
                   </p>
                 </div>
 
+                <div className="flex items-center gap-3 bg-blue-50 dark:bg-blue-950/30 px-4 py-3 rounded-lg border border-blue-200 dark:border-blue-800">
+                  <Checkbox
+                    id="no-afecta-inventario-btn"
+                    checked={noAfectaInventario}
+                    onCheckedChange={(checked) => setNoAfectaInventario(checked as boolean)}
+                    disabled={isLoading}
+                  />
+                  <Label htmlFor="no-afecta-inventario-btn" className="cursor-pointer text-sm flex-1">
+                    No afecta inventario
+                  </Label>
+                </div>
+
                 <Button
                   className="w-full h-12 text-base btn-press"
                   size="lg"
                   disabled={items.length === 0 || !vendedorSeleccionado || isLoading}
-                  onClick={() => {
-                    if (!isLoading) setConfirmVentaOpen(true)
-                  }}
+                  onClick={handleConfirmVenta}
                 >
                   {isLoading ? (
                     <>
@@ -1802,85 +1809,6 @@ export default function VentasPage() {
             </Card>
           </div>
         </div>
-
-        {/* Confirm Sale Dialog */}
-        <AlertDialog open={confirmVentaOpen} onOpenChange={(open) => { if (!isLoading) setConfirmVentaOpen(open) }}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-primary" />
-                Confirmar Venta
-              </AlertDialogTitle>
-              <AlertDialogDescription asChild>
-                <div className="space-y-4">
-                  <p>¿Deseas confirmar esta venta? Se generará una factura automáticamente.</p>
-
-                  {clienteSeleccionado && (
-                    <div className="bg-muted/50 rounded-lg p-4 space-y-2 text-left">
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Cliente:</span>
-                        <span className="font-medium text-foreground">{clienteSeleccionado.nombre}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Negocio:</span>
-                        <span className="font-medium text-foreground">{clienteSeleccionado.negocio}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Productos:</span>
-                        <span className="font-medium text-foreground">{items.length} items</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Vendedor:</span>
-                        <span className="font-medium text-foreground">{vendedorSeleccionado}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Condicion:</span>
-                        <span className="font-medium text-foreground">{condicionPago}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-muted-foreground">Metodo:</span>
-                        <span className="font-medium text-foreground">{metodoPago}</span>
-                      </div>
-                      <div className="flex justify-between pt-2 border-t">
-                        <span className="font-semibold text-foreground">Total:</span>
-                        <span className="font-bold text-primary">{formatCurrency(total)}</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <div className="flex items-center gap-3 bg-blue-50 dark:bg-blue-950/30 p-4 rounded-lg border border-blue-200 dark:border-blue-800 mt-4">
-              <Checkbox
-                id="no-afecta-inventario"
-                checked={noAfectaInventario}
-                onCheckedChange={(checked) => setNoAfectaInventario(checked as boolean)}
-                disabled={isLoading}
-              />
-              <Label htmlFor="no-afecta-inventario" className="cursor-pointer flex-1 text-sm">
-                No afecta inventario (No reducirá stock)
-              </Label>
-            </div>
-            <AlertDialogFooter>
-              <AlertDialogCancel
-                disabled={isLoading}
-                onClick={() => setNoAfectaInventario(false)}
-              >
-                Cancelar
-              </AlertDialogCancel>
-              <AlertDialogAction onClick={handleConfirmVenta} disabled={isLoading}>
-                {isLoading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Procesando...
-                  </>
-                ) : (
-                  "Confirmar Venta"
-                )}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
 
         {/* Success Dialog */}
         <Dialog open={ventaExitosa} onOpenChange={setVentaExitosa}>
