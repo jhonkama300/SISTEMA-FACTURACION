@@ -279,6 +279,7 @@ export default function VentasPage() {
   const [ventaExitosa, setVentaExitosa] = useState(false)
   const [ultimaVenta, setUltimaVenta] = useState<Venta | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const isProcessingRef = useRef(false)
   const [noAfectaInventario, setNoAfectaInventario] = useState(false)
   const [codigosRapidos, setCodigosRapidos] = useState("")
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set())
@@ -721,7 +722,8 @@ export default function VentasPage() {
 
   const handleConfirmVenta = async () => {
     if (items.length === 0 || !user) return
-
+    if (isProcessingRef.current) return
+    isProcessingRef.current = true
     setIsLoading(true)
     try {
       const insforge = getInsforge()
@@ -932,6 +934,7 @@ export default function VentasPage() {
       })
     } finally {
       setIsLoading(false)
+      isProcessingRef.current = false
     }
   }
 
@@ -1771,14 +1774,25 @@ export default function VentasPage() {
                 <Button
                   className="w-full h-12 text-base btn-press"
                   size="lg"
-                  disabled={items.length === 0 || !vendedorSeleccionado}
-                  onClick={() => setConfirmVentaOpen(true)}
+                  disabled={items.length === 0 || !vendedorSeleccionado || isLoading}
+                  onClick={() => {
+                    if (!isLoading) setConfirmVentaOpen(true)
+                  }}
                 >
-                  <Send className="h-5 w-5 mr-2" />
-                  Procesar Venta
+                  {isLoading ? (
+                    <>
+                      <Loader2 className="h-5 w-5 mr-2 animate-spin" />
+                      Procesando...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-5 w-5 mr-2" />
+                      Procesar Venta
+                    </>
+                  )}
                 </Button>
 
-                {(items.length === 0 || !vendedorSeleccionado) && (
+                {!isLoading && (items.length === 0 || !vendedorSeleccionado) && (
                   <p className="text-xs text-muted-foreground text-center">
                     {items.length === 0 && "Agrega productos. "}
                     {!vendedorSeleccionado && "Selecciona un vendedor."}
@@ -1790,7 +1804,7 @@ export default function VentasPage() {
         </div>
 
         {/* Confirm Sale Dialog */}
-        <AlertDialog open={confirmVentaOpen} onOpenChange={setConfirmVentaOpen}>
+        <AlertDialog open={confirmVentaOpen} onOpenChange={(open) => { if (!isLoading) setConfirmVentaOpen(open) }}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle className="flex items-center gap-2">

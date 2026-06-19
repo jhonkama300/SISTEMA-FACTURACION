@@ -542,18 +542,45 @@ export default function InventarioPage() {
     setFormPrecioCompra(precioCompra)
   }, [])
 
+  const getValidationErrors = useCallback((isEdit: boolean, editProductId?: string): string[] => {
+    const errors: string[] = []
+
+    if (!formCodigo || !formNombre || !formCategoriaId || formCategoriaId === "default") {
+      errors.push("Complete todos los campos requeridos (Código, Nombre, Categoría)")
+      return errors
+    }
+
+    const codeDup = productos.find(
+      (p) => p.codigo.toLowerCase() === formCodigo.trim().toLowerCase() && (!isEdit || p.id !== editProductId)
+    )
+    if (codeDup) {
+      errors.push(`El código "${formCodigo}" ya está registrado en el producto "${codeDup.nombre}".`)
+    }
+
+    const barcode = formCodigoBarras.trim()
+    if (barcode) {
+      const barcodeDup = productos.find(
+        (p) => p.codigo_barras?.toLowerCase() === barcode.toLowerCase() && (!isEdit || p.id !== editProductId)
+      )
+      if (barcodeDup) {
+        errors.push(`El código de barras "${barcode}" ya está registrado en "${barcodeDup.nombre}".`)
+      }
+    }
+
+    return errors
+  }, [productos, formCodigo, formCodigoBarras, formNombre, formCategoriaId])
+
   const handleAddProduct = (e: React.FormEvent) => {
     e.preventDefault()
-
-    if (!formCodigo || !formNombre || !formCategoriaId) {
+    const errors = getValidationErrors(false)
+    if (errors.length > 0) {
       toast({
-        title: "Error",
-        description: "Complete todos los campos requeridos",
+        title: "Error de validación",
+        description: errors.join("\n"),
         variant: "destructive"
       })
       return
     }
-
     setShowProductCreateConfirm(true)
   }
 
@@ -1677,8 +1704,13 @@ export default function InventarioPage() {
                 </DialogHeader>
                 <form onSubmit={(e) => {
                   e.preventDefault()
-                  if (!formCodigo || !formNombre || !formCategoriaId || formCategoriaId === "default") {
-                    toast({ title: "Error", description: "Complete todos los campos requeridos", variant: "destructive" })
+                  const errors = getValidationErrors(true, selectedProduct?.id)
+                  if (errors.length > 0) {
+                    toast({
+                      title: "Error de validación",
+                      description: errors.join("\n"),
+                      variant: "destructive"
+                    })
                     return
                   }
                   setShowProductEditConfirm(true)
