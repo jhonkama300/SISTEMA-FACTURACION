@@ -3096,13 +3096,17 @@ export default function ReportesPage() {
       const entregasFiltradas = entregas.filter(
         (e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase())
       )
-      rows.push(["Consecutivo", "Cliente", "Distribuidor", "Productos", "Dev.", "Total", "V. Devuelto", "Estado", "Fecha Entrega"])
-      entregasFiltradas.forEach((e) => rows.push([
-        e.consecutivo || "", e.clienteNombre || "", e.distribuidorNombre || "",
-        e.cantidadProductos ?? 0, e.devolucionesCount ?? 0, safeNumber(e.total),
-        safeNumber(e.totalDevuelto), e.estado || "",
-        e.estado === "Entregada" ? (e.fechaEntrega || "") : ""
-      ]))
+      rows.push(["Consecutivo", "Cliente", "Distribuidor", "Productos", "Dev.", "Total", "V. Devuelto", "Neto", "Estado", "Fecha Entrega"])
+      entregasFiltradas.forEach((e) => {
+        const total = safeNumber(e.total)
+        const devuelto = safeNumber(e.totalDevuelto)
+        rows.push([
+          e.consecutivo || "", e.clienteNombre || "", e.distribuidorNombre || "",
+          e.cantidadProductos ?? 0, e.devolucionesCount ?? 0, total,
+          devuelto, total - devuelto, e.estado || "",
+          e.estado === "Entregada" ? (e.fechaEntrega || "") : ""
+        ])
+      })
     }
     if (activeTab === "comparativa") {
       rows.push(["Período", "Ventas"])
