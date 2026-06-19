@@ -60,7 +60,7 @@ import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { getInsforge } from "@/lib/insforge"
+import { getInsforge, selectAll } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
@@ -375,10 +375,10 @@ export default function VentasPage() {
       clientesQuery = clientesQuery.eq("vendedor_id", user.id)
     }
 
-    const [{ data: clientesData }, { data: productosData }, { data: usuariosData }] = await Promise.all([
-      clientesQuery,
-      insforge.database.from("productos").select(),
-      insforge.database.from("usuarios").select(),
+    const [clientesData, productosData, usuariosData] = await Promise.all([
+      clientesQuery.then(r => r.data),
+      selectAll("productos", { order: { column: "codigo", ascending: true } }),
+      selectAll("usuarios", { order: { column: "nombre", ascending: true } }),
     ])
 
     const clientesMapped = (clientesData as any[] || []).map(d => ({

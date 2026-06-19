@@ -8,7 +8,7 @@ import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 import React, { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
-import { getInsforge, uploadToStorage, deleteFromStorage } from "@/lib/insforge"
+import { getInsforge, uploadToStorage, deleteFromStorage, selectAll } from "@/lib/insforge"
 import { AuthedImage } from "@/components/authed-image"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
@@ -267,13 +267,12 @@ export default function InventarioPage() {
     try {
       const insforge = getInsforge()
 
-      const [{ data: productosData }, { data: categoriasData }, { data: proveedoresData }, { data: configData }] =
-        await Promise.all([
-          insforge.database.from("productos").select(),
-          insforge.database.from("categorias").select(),
-          insforge.database.from("proveedores").select(),
-          insforge.database.from("configuracion").select(),
-        ])
+      const [productosData, categoriasData, proveedoresData, configData] = await Promise.all([
+        selectAll("productos", { order: { column: "codigo", ascending: true } }),
+        selectAll("categorias", { order: { column: "nombre", ascending: true } }),
+        selectAll("proveedores", { order: { column: "empresa", ascending: true } }),
+        insforge.database.from("configuracion").select(),
+      ])
 
       // Load stock config from configuracion table
       let loadedStockBajo = 10
@@ -617,15 +616,19 @@ export default function InventarioPage() {
           }
         }
       }
-      const errMsg = String((error as any)?.message || "")
-      const isDuplicateBarcode =
-        errMsg.includes("productos_codigo_barras_unique") ||
-        errMsg.toLowerCase().includes("codigo_barras")
+      const errObj = (error as any)?.message ? error as any : ((error as any)?.error || error)
+      const errMsg = String(errObj?.message || errObj?.error || "")
+      const errDetails = String(errObj?.details || "")
+      const combinedMsg = `${errMsg} ${errDetails}`.toLowerCase()
+      let desc = "No se pudo agregar el producto"
+      if (combinedMsg.includes("codigo_barras")) {
+        desc = "El código de barras ya está registrado en otro producto."
+      } else if (combinedMsg.includes("codigo") && combinedMsg.includes("already exists")) {
+        desc = `El código "${formCodigo}" ya está registrado en otro producto.`
+      }
       toast({
         title: "Error",
-        description: isDuplicateBarcode
-          ? "El código de barras ya está registrado en otro producto."
-          : "No se pudo agregar el producto",
+        description: desc,
         variant: "destructive"
       })
     }
@@ -698,15 +701,19 @@ export default function InventarioPage() {
           }
         }
       }
-      const errMsg = String((error as any)?.message || "")
-      const isDuplicateBarcode =
-        errMsg.includes("productos_codigo_barras_unique") ||
-        errMsg.toLowerCase().includes("codigo_barras")
+      const errObj = (error as any)?.message ? error as any : ((error as any)?.error || error)
+      const errMsg = String(errObj?.message || errObj?.error || "")
+      const errDetails = String(errObj?.details || "")
+      const combinedMsg = `${errMsg} ${errDetails}`.toLowerCase()
+      let desc = "No se pudo actualizar el producto"
+      if (combinedMsg.includes("codigo_barras")) {
+        desc = "El código de barras ya está registrado en otro producto."
+      } else if (combinedMsg.includes("codigo") && combinedMsg.includes("already exists")) {
+        desc = `El código "${formCodigo}" ya está registrado en otro producto.`
+      }
       toast({
         title: "Error",
-        description: isDuplicateBarcode
-          ? "El código de barras ya está registrado en otro producto."
-          : "No se pudo actualizar el producto",
+        description: desc,
         variant: "destructive"
       })
     }

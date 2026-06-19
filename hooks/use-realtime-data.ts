@@ -31,10 +31,14 @@ export function useRealtimeData<T>(
   const [loading, setLoading] = useState(true)
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
   const loadingRef = useRef(false)
+  const pendingRefetch = useRef(false)
 
-  // Load data function with loading guard
+  // Load data function with queue for pending refetches
   const loadData = useCallback(async () => {
-    if (loadingRef.current) return
+    if (loadingRef.current) {
+      pendingRefetch.current = true
+      return
+    }
     loadingRef.current = true
     setLoading(true)
     try {
@@ -46,6 +50,10 @@ export function useRealtimeData<T>(
     } finally {
       setLoading(false)
       loadingRef.current = false
+      if (pendingRefetch.current) {
+        pendingRefetch.current = false
+        loadData()
+      }
     }
   }, [loadFn])
 

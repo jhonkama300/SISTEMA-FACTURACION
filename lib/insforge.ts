@@ -192,9 +192,8 @@ export async function getNextConsecutivo(
   prefix: string,
   padLength: number
 ): Promise<string> {
-  const insforge = getInsforge()
-  const { data } = await insforge.database.from(table).select(field)
-  const nums = ((data as unknown as Record<string, unknown>[]) || [])
+  const allRows = await selectAll(table, { columns: field })
+  const nums = (allRows || [])
     .map((row) => {
       const val = row[field] as string
       const match = val?.match(new RegExp(`${prefix.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}(\\d+)`))
@@ -216,6 +215,55 @@ export function getImageDisplayUrl(url: string | undefined | null): string {
   if (url.startsWith("/") || url.startsWith("data:") || url.startsWith("blob:")) return url
   // Wrap remote InsForge URLs in the server-side proxy
   return `/api/storage?url=${encodeURIComponent(url)}`
+}
+
+/**
+ * Select ALL rows from a table, automatically paginating past the PostgREST
+ * default limit (1000 rows). Returns the full dataset.
+ *
+ * Usage:
+ *   const productos = await selectAll<Record<string, unknown>>("productos")
+ *   const filtered = await selectAll("productos", { order: { column: "codigo", ascending: true } })
+ */
+export async function selectAll<T extends Record<string, unknown> = Record<string, unknown>>(
+  table: string,
+  options?: { order?: { column: string; ascending?: boolean }; columns?: string }
+): Promise<T[]> {
+  const PAGE_SIZE = 1000
+  const insforge = getInsforge()
+  const allRows: T[] = []
+  let from = 0
+  let totalCount: number | null = null
+
+  while (true) {
+    let query = insforge.database
+      .from(table)
+      .select(options?.columns || "*", { count: "exact" })
+      .range(from, from + PAGE_SIZE - 1)
+
+    if (options?.order) {
+      query = query.order(options.order.column, { ascending: options.order.ascending ?? true })
+    }
+
+    const { data, error, count } = await query
+
+    if (error) {
+      throw error
+    }
+
+    const rows = (data || []) as unknown as T[]
+    allRows.push(...rows)
+
+    if (totalCount === null) {
+      totalCount = count ?? rows.length
+    }
+
+    from += PAGE_SIZE
+
+    if (from >= totalCount || rows.length < PAGE_SIZE) break
+  }
+
+  return allRows
 }
 
 export { generateId, nowISO }
