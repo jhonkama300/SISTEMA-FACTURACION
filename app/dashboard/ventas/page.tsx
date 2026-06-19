@@ -901,7 +901,8 @@ export default function VentasPage() {
       })
     } finally {
       setIsLoading(false)
-      isProcessingRef.current = false
+      // Esperar a que React renderice el botón deshabilitado antes de permitir otro clic
+      setTimeout(() => { isProcessingRef.current = false }, 100)
     }
   }
 
