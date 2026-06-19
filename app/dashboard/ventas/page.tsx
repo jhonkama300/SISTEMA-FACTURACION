@@ -725,8 +725,19 @@ export default function VentasPage() {
     try {
       const insforge = getInsforge()
       const fechaISO = new Date().toISOString()
-      const noFactura = `FAC-${Date.now()}`
       const clienteNombre = clienteSeleccionado?.nombre || "Cliente Mostrador"
+
+      // Obtener el consecutivo secuencial de la última factura
+      const { data: lastFactura } = await insforge.database
+        .from("facturas")
+        .select("no_factura")
+        .ilike("no_factura", "FAC-%")
+        .order("no_factura", { ascending: false })
+        .limit(1)
+      const lastNum = ((lastFactura as any[])?.[0]?.no_factura as string)
+        ? parseInt((lastFactura![0] as any).no_factura.replace(/^FAC-/, ""), 10)
+        : 0
+      const noFactura = `FAC-${String(Number.isFinite(lastNum) ? lastNum + 1 : 1).padStart(6, "0")}`
 
       // 1. Insertar venta (necesitamos el ID para factura y entrega)
       const { data: ventaInserted } = await insforge.database.from("ventas").insert({
