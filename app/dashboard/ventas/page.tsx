@@ -24,6 +24,16 @@ import { DialogHeader } from "@/components/ui/dialog"
 import { DialogContent } from "@/components/ui/dialog"
 import { Dialog } from "@/components/ui/dialog"
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { SelectItem } from "@/components/ui/select"
 import { SelectContent } from "@/components/ui/select"
 import { SelectValue } from "@/components/ui/select"
@@ -272,6 +282,7 @@ export default function VentasPage() {
   const [ultimaVenta, setUltimaVenta] = useState<Venta | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const isProcessingRef = useRef(false)
+  const [confirmVentaOpen, setConfirmVentaOpen] = useState(false)
   const [noAfectaInventario, setNoAfectaInventario] = useState(false)
   const [codigosRapidos, setCodigosRapidos] = useState("")
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set())
@@ -733,6 +744,15 @@ export default function VentasPage() {
       const noFactura = Array.isArray(noFacturaData) ? noFacturaData[0] : noFacturaData
       if (!noFactura) throw new Error("No se pudo generar el número de factura")
 
+      // Obtener siguiente consecutivo de entrega atómicamente (si hay distribuidor)
+      let consecutivoEntrega = ""
+      if (distribuidorSeleccionado && clienteSeleccionado) {
+        const { data: entData, error: entError } = await insforge.database.rpc("next_entrega_no")
+        if (entError) throw entError
+        consecutivoEntrega = Array.isArray(entData) ? entData[0] : entData
+        if (!consecutivoEntrega) throw new Error("No se pudo generar el consecutivo de entrega")
+      }
+
       // 1. Insertar venta (necesitamos el ID para factura y entrega)
       const { data: ventaInserted } = await insforge.database.from("ventas").insert({
         no_factura: noFactura,
@@ -843,10 +863,9 @@ export default function VentasPage() {
           subtotal: item.subtotal,
           descuentoPorcentaje: item.descuentoPorcentaje || 0,
         }))
-        const consecutivo = `ENT-${Date.now()}`
         pendientes.push(
           insforge.database.from("entregas").insert({
-            consecutivo,
+            consecutivo: consecutivoEntrega,
             venta_id: ventaId,
             no_factura: noFactura,
             cliente_id: clienteSeleccionado.id,
@@ -886,7 +905,6 @@ export default function VentasPage() {
       }
 
       setUltimaVenta(nuevaVenta)
-      setConfirmVentaOpen(false)
       setNoAfectaInventario(false)
       setVentaExitosa(true)
       void notif.ventaCreada(noFactura, clienteNombre)
@@ -1790,7 +1808,7 @@ export default function VentasPage() {
                   className="w-full h-12 text-base btn-press"
                   size="lg"
                   disabled={items.length === 0 || !vendedorSeleccionado || isLoading}
-                  onClick={handleConfirmVenta}
+                  onClick={() => setConfirmVentaOpen(true)}
                 >
                   {isLoading ? (
                     <>
@@ -1815,6 +1833,40 @@ export default function VentasPage() {
             </Card>
           </div>
         </div>
+
+        {/* Confirmación de Venta */}
+        <AlertDialog open={confirmVentaOpen} onOpenChange={setConfirmVentaOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Confirmar Venta</AlertDialogTitle>
+              <AlertDialogDescription>
+                ¿Estás seguro de registrar esta venta con {items.length} producto{items.length !== 1 ? "s" : ""} por {formatCurrency(total)}?
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="bg-muted/50 rounded-lg p-3 space-y-1.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Productos</span>
+                <span className="font-medium">{items.length}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Cliente</span>
+                <span className="font-medium">{clienteSeleccionado?.nombre || "Cliente Mostrador"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Condición</span>
+                <span className="font-medium">{condicionPago}</span>
+              </div>
+              <div className="flex justify-between border-t border-border pt-1.5 mt-1.5">
+                <span className="text-muted-foreground">Total</span>
+                <span className="font-bold text-primary">{formatCurrency(total)}</span>
+              </div>
+            </div>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="bg-transparent">Cancelar</AlertDialogCancel>
+              <AlertDialogAction onClick={handleConfirmVenta}>Confirmar Venta</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
 
         {/* Success Dialog */}
         <Dialog open={ventaExitosa} onOpenChange={setVentaExitosa}>

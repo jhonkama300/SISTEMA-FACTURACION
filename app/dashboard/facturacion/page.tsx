@@ -888,7 +888,10 @@ export default function FacturacionPage() {
         }
       }
 
-      const consecutivo = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
+      const { data: entData, error: entError } = await insforge.database.rpc("next_entrega_no")
+      if (entError) throw entError
+      const consecutivo = Array.isArray(entData) ? entData[0] : entData
+      if (!consecutivo) throw new Error("No se pudo generar el consecutivo de entrega")
 
       const { error: entregaError } = await insforge.database.from("entregas").insert({
         consecutivo,
