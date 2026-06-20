@@ -738,19 +738,25 @@ export default function VentasPage() {
       const fechaISO = new Date().toISOString()
       const clienteNombre = clienteSeleccionado?.nombre || "Cliente Mostrador"
 
-      // Obtener siguiente número de factura atómicamente (evita race condition)
-      const { data: noFacturaData, error: noFacturaError } = await insforge.database.rpc("next_factura_no")
-      if (noFacturaError) throw noFacturaError
-      const noFactura = Array.isArray(noFacturaData) ? noFacturaData[0] : noFacturaData
-      if (!noFactura) throw new Error("No se pudo generar el número de factura")
+      // Obtener siguiente número de factura (mutex + UNIQUE constraint evitan duplicados)
+      const { data: ultimaFact } = await insforge.database
+        .from("facturas")
+        .select("no_factura")
+        .order("no_factura", { ascending: false })
+        .limit(1)
+      const ultimoNo = parseInt((ultimaFact?.[0] as any)?.no_factura?.replace("FAC-", "") || "0")
+      const noFactura = `FAC-${String(ultimoNo + 1).padStart(6, "0")}`
 
-      // Obtener siguiente consecutivo de entrega atómicamente (si hay distribuidor)
+      // Obtener siguiente consecutivo de entrega (si hay distribuidor)
       let consecutivoEntrega = ""
       if (distribuidorSeleccionado && clienteSeleccionado) {
-        const { data: entData, error: entError } = await insforge.database.rpc("next_entrega_no")
-        if (entError) throw entError
-        consecutivoEntrega = Array.isArray(entData) ? entData[0] : entData
-        if (!consecutivoEntrega) throw new Error("No se pudo generar el consecutivo de entrega")
+        const { data: ultimaEnt } = await insforge.database
+          .from("entregas")
+          .select("consecutivo")
+          .order("consecutivo", { ascending: false })
+          .limit(1)
+        const ultimoEnt = parseInt((ultimaEnt?.[0] as any)?.consecutivo?.replace("ENT-", "") || "0")
+        consecutivoEntrega = `ENT-${String(ultimoEnt + 1).padStart(3, "0")}`
       }
 
       // 1. Insertar venta (necesitamos el ID para factura y entrega)
@@ -888,6 +894,8 @@ export default function VentasPage() {
 
       await Promise.all(pendientes)
 
+
+
       // 3. Mostrar resultado
       const nuevaVenta: Venta = {
         id: String(Date.now()),
@@ -904,9 +912,9 @@ export default function VentasPage() {
         metodoPago,
       }
 
+      setVentaExitosa(true)
       setUltimaVenta(nuevaVenta)
       setNoAfectaInventario(false)
-      setVentaExitosa(true)
       void notif.ventaCreada(noFactura, clienteNombre)
 
       // Reset form

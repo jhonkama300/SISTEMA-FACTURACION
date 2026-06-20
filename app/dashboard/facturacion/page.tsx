@@ -279,6 +279,17 @@ export default function FacturacionPage() {
 
   const { data: realtimeData, loading, refetch } = useRealtimeData(loadFacturasData, ["facturas", "entregas"])
 
+  // Polling silencioso cada 8s (sin mostrar loading) como respaldo del realtime
+  const silentRefresh = useCallback(async () => {
+    const data = await loadFacturasData()
+    setFacturas(data.facturas)
+    setVentasConEntrega(data.ventasConEntrega)
+  }, [loadFacturasData])
+  useEffect(() => {
+    const interval = setInterval(silentRefresh, 8000)
+    return () => clearInterval(interval)
+  }, [silentRefresh])
+
   useEffect(() => {
     if (realtimeData) {
       setFacturas(realtimeData.facturas)
@@ -888,10 +899,13 @@ export default function FacturacionPage() {
         }
       }
 
-      const { data: entData, error: entError } = await insforge.database.rpc("next_entrega_no")
-      if (entError) throw entError
-      const consecutivo = Array.isArray(entData) ? entData[0] : entData
-      if (!consecutivo) throw new Error("No se pudo generar el consecutivo de entrega")
+      const { data: ultimaEnt } = await insforge.database
+        .from("entregas")
+        .select("consecutivo")
+        .order("consecutivo", { ascending: false })
+        .limit(1)
+      const ultimoEnt = parseInt((ultimaEnt?.[0] as any)?.consecutivo?.replace("ENT-", "") || "0")
+      const consecutivo = `ENT-${String(ultimoEnt + 1).padStart(3, "0")}`
 
       const { error: entregaError } = await insforge.database.from("entregas").insert({
         consecutivo,
@@ -917,6 +931,8 @@ export default function FacturacionPage() {
         no_factura: facturaParaEntrega.noFactura,
       })
       if (entregaError) throw new Error(String((entregaError as any)?.message || entregaError))
+
+      insforge.realtime.publish("entregas", "INSERT_entregas", { table: "entregas" }).catch(() => {})
 
       void notif.entregaCreada(consecutivo, facturaParaEntrega?.nombreCliente || "")
       toast({ title: "Entrega creada", description: `Entrega ${consecutivo} asignada a ${dist?.nombre}` })
