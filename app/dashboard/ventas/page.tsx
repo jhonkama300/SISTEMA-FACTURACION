@@ -727,17 +727,11 @@ export default function VentasPage() {
       const fechaISO = new Date().toISOString()
       const clienteNombre = clienteSeleccionado?.nombre || "Cliente Mostrador"
 
-      // Obtener el consecutivo secuencial de la última factura
-      const { data: lastFactura } = await insforge.database
-        .from("facturas")
-        .select("no_factura")
-        .ilike("no_factura", "FAC-%")
-        .order("no_factura", { ascending: false })
-        .limit(1)
-      const lastNum = ((lastFactura as any[])?.[0]?.no_factura as string)
-        ? parseInt((lastFactura![0] as any).no_factura.replace(/^FAC-/, ""), 10)
-        : 0
-      const noFactura = `FAC-${String(Number.isFinite(lastNum) ? lastNum + 1 : 1).padStart(6, "0")}`
+      // Obtener siguiente número de factura atómicamente (evita race condition)
+      const { data: noFacturaData, error: noFacturaError } = await insforge.database.rpc("next_factura_no")
+      if (noFacturaError) throw noFacturaError
+      const noFactura = Array.isArray(noFacturaData) ? noFacturaData[0] : noFacturaData
+      if (!noFactura) throw new Error("No se pudo generar el número de factura")
 
       // 1. Insertar venta (necesitamos el ID para factura y entrega)
       const { data: ventaInserted } = await insforge.database.from("ventas").insert({
@@ -892,6 +886,7 @@ export default function VentasPage() {
       }
 
       setUltimaVenta(nuevaVenta)
+      setConfirmVentaOpen(false)
       setNoAfectaInventario(false)
       setVentaExitosa(true)
       void notif.ventaCreada(noFactura, clienteNombre)
@@ -912,8 +907,7 @@ export default function VentasPage() {
       })
     } finally {
       setIsLoading(false)
-      // Esperar a que React renderice el botón deshabilitado antes de permitir otro clic
-      setTimeout(() => { isProcessingRef.current = false }, 100)
+      isProcessingRef.current = false
     }
   }
 
