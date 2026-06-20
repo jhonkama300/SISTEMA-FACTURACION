@@ -881,7 +881,7 @@ export default function VentasPage() {
             distribuidor_id: distribuidorSeleccionado,
             distribuidor_nombre: distribuidorData?.nombre || "No asignado",
           }).then(() => {
-            void notif.entregaCreada(consecutivo, clienteSeleccionado.nombre)
+            void notif.entregaCreada(consecutivoEntrega, clienteSeleccionado.nombre)
           })
         )
       }
