@@ -1414,41 +1414,12 @@ export default function FacturacionPage() {
         }
       }
 
-      // ─── Fresh client data lookup ───
-      let clienteNombre = factura.nombreCliente || ""
-      let clienteTelefono = factura.telefono || ""
-      let clienteRazonSocial = factura.razonSocial || ""
-      let clientePoblacion = factura.poblacion || ""
-      let clienteDireccion = factura.direccion || ""
-      try {
-        let clienteQuery = null
-        if (factura.clienteId) {
-          clienteQuery = pdfInsforge.database
-            .from("clientes")
-            .select("nombre,negocio,poblacion,direccion,telefono")
-            .eq("id", factura.clienteId)
-            .limit(1)
-        } else if (factura.nombreCliente) {
-          clienteQuery = pdfInsforge.database
-            .from("clientes")
-            .select("nombre,negocio,poblacion,direccion,telefono")
-            .eq("nombre", factura.nombreCliente)
-            .limit(1)
-        }
-        if (clienteQuery) {
-          const { data: clienteData } = await clienteQuery
-          if (clienteData && clienteData.length > 0) {
-            const c = clienteData[0] as any
-            if (c.nombre) clienteNombre = c.nombre
-            if (c.negocio) clienteRazonSocial = c.negocio
-            if (c.poblacion) clientePoblacion = c.poblacion
-            if (c.direccion) clienteDireccion = c.direccion
-            if (c.telefono) clienteTelefono = c.telefono
-          }
-        }
-      } catch (e) {
-        console.error("Error fetching fresh client data for PDF:", e)
-      }
+      // ─── Usar datos del cliente almacenados en la factura (snapshot) ───
+      const clienteNombre = factura.nombreCliente || ""
+      const clienteTelefono = factura.telefono || ""
+      const clienteRazonSocial = factura.razonSocial || ""
+      const clientePoblacion = factura.poblacion || ""
+      const clienteDireccion = factura.direccion || ""
 
       // ─── Footer para todas las páginas ───
       const ivaNotaText = factura.ivaAplicable && (factura.iva || 0) > 0
