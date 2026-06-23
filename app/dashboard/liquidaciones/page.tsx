@@ -118,6 +118,8 @@ export default function LiquidacionesPage() {
   const [gastosViajeInput, setGastosViajeInput] = useState<Record<string, string>>({})
   const [descuentoSaludInput, setDescuentoSaludInput] = useState<Record<string, string>>({})
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
+  const [abonosEdit, setAbonosEdit] = useState<Record<string, string>>({})
+  const debounceAbono = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
   // ── Persistencia de Gastos Viaje y Desc. Salud ──
   const gastosViajeRef = useRef(gastosViajeInput)
@@ -143,6 +145,22 @@ export default function LiquidacionesPage() {
       console.error("[Liquidaciones] saveGastosConfig exception:", err)
     }
   }, [])
+
+  const handleAbonoChange = (facturaId: string, value: string) => {
+    const cleaned = value.replace(/[^0-9]/g, "")
+    setAbonosEdit((prev) => ({ ...prev, [facturaId]: cleaned }))
+    if (debounceAbono.current[facturaId]) clearTimeout(debounceAbono.current[facturaId])
+    debounceAbono.current[facturaId] = setTimeout(async () => {
+      try {
+        const insforge = getInsforge()
+        await insforge.database.from("facturas").update({ abono: Number(cleaned || "0") }).eq("id", facturaId)
+      } catch (err) {
+        console.error("[Liquidaciones] error guardando abono:", err)
+      }
+    }, 600)
+  }
+
+  const getAbonoValue = (factura: Factura) => Number(abonosEdit[factura.id] ?? (factura.abono ?? 0))
 
   const scheduleSave = useCallback((key: string) => {
     if (debounceSave.current[key]) clearTimeout(debounceSave.current[key])
@@ -495,6 +513,7 @@ export default function LiquidacionesPage() {
                               <TableHeader>
                                 <TableRow className="bg-slate-100 dark:bg-slate-800">
                                   <TableHead className="font-bold text-xs py-2 px-3 w-10">#</TableHead>
+                                  <TableHead className="font-bold text-xs py-2 px-3">No. Factura</TableHead>
                                   <TableHead className="font-bold text-xs py-2 px-3">Población</TableHead>
                                   <TableHead className="font-bold text-xs py-2 px-3">Cliente</TableHead>
                                   <TableHead className="font-bold text-xs py-2 px-3 hidden md:table-cell">Razón Social</TableHead>
@@ -520,6 +539,9 @@ export default function LiquidacionesPage() {
                                     <TableCell className="py-2 px-3 text-xs text-center text-slate-500 font-mono">
                                       {idx + 1}
                                     </TableCell>
+                                    <TableCell className="py-2 px-3 text-xs font-mono text-blue-600 font-medium">
+                                      {factura.noFactura || "—"}
+                                    </TableCell>
                                     <TableCell className="py-2 px-3 text-xs">
                                       <span className="flex items-center gap-1">
                                         <MapPin className="h-3 w-3 text-slate-400" />
@@ -541,8 +563,15 @@ export default function LiquidacionesPage() {
                                     <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums text-red-600">
                                       {factura.vrDevolucion ? formatCurrency(factura.vrDevolucion) : "—"}
                                     </TableCell>
-                                    <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums text-amber-600">
-                                      {factura.abono ? formatCurrency(factura.abono) : "—"}
+                                    <TableCell className="py-2 px-3 text-right">
+                                      <Input
+                                        type="text"
+                                        inputMode="numeric"
+                                        placeholder="$0"
+                                        value={abonosEdit[factura.id] ?? (factura.abono ? String(factura.abono) : "")}
+                                        onChange={(e) => handleAbonoChange(factura.id, e.target.value)}
+                                        className="h-7 w-24 text-xs font-mono text-right"
+                                      />
                                     </TableCell>
                                     <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">
                                       {formatCurrency((factura.vrFactura || 0) - (factura.vrDevolucion || 0))}
@@ -582,7 +611,7 @@ export default function LiquidacionesPage() {
                                   <CreditCard className="h-3 w-3" /> Abonos
                                 </p>
                                 <p className="text-lg font-bold text-amber-600 tabular-nums">
-                                  {formatCurrency(grupo.totalAbonos)}
+                                  {formatCurrency(grupo.facturas.reduce((s, f) => s + getAbonoValue(f), 0))}
                                 </p>
                               </div>
 
