@@ -19,6 +19,7 @@ export const APP_VIEWS: AppView[] = [
   { key: "/dashboard", label: "Inicio" },
   { key: "/dashboard/ventas", label: "Ventas", hasCrud: true },
   { key: "/dashboard/facturacion", label: "Facturas", hasCrud: true },
+  { key: "/dashboard/liquidaciones", label: "Liquidaciones" },
   { key: "/dashboard/cargue", label: "Cargue" },
   { key: "/dashboard/devoluciones", label: "Devoluciones", hasCrud: true },
   { key: "/dashboard/entregas", label: "Entregas", hasCrud: true },

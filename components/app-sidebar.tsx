@@ -23,6 +23,7 @@ import {
   X,
   ArrowLeftRight,
   ClipboardList,
+  Calculator,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -50,6 +51,7 @@ const navItems = [
   { href: "/dashboard", label: "Inicio", icon: Home },
   { href: "/dashboard/ventas", label: "Ventas", icon: ShoppingCart, adminOnly: true, vendedorOnly: true },
   { href: "/dashboard/facturacion", label: "Facturas", icon: FileText, adminOnly: true },
+  { href: "/dashboard/liquidaciones", label: "Liquidaciones", icon: Calculator, adminOnly: true },
   { href: "/dashboard/devoluciones", label: "Devoluciones", icon: ArrowLeftRight, adminOnly: true },
   { href: "/dashboard/entregas", label: "Entregas", icon: Truck, adminOnly: true, distributorOnly: true },
   { href: "/dashboard/cargue", label: "Cargue", icon: ClipboardList, adminOnly: true },
