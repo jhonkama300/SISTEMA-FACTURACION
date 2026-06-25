@@ -294,8 +294,8 @@ export default function LiquidacionesPage() {
       grupo.facturas.push(f)
       grupo.totalVrFactura += f.vrFactura || 0
       grupo.totalDevoluciones += f.vrDevolucion || 0
-      grupo.totalAbonos += f.abono || 0
-      grupo.totalNeto += (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.abono || 0)
+      grupo.totalAbonos += f.condicionPago === "Credito" ? (f.abono || 0) : 0
+      grupo.totalNeto += (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? (f.abono || 0) : 0)
     }
 
     for (const grupo of gruposMap.values()) {
@@ -340,8 +340,8 @@ export default function LiquidacionesPage() {
       // Recalcular totales del grupo filtrado
       const totalVrFactura = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0), 0)
       const totalDevoluciones = facturasFiltradas.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
-      const totalAbonos = facturasFiltradas.reduce((s, f) => s + getAbonoValue(f), 0)
-      const totalNeto = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0) - (f.vrDevolucion || 0) - getAbonoValue(f), 0)
+      const totalAbonos = facturasFiltradas.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
+      const totalNeto = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
 
       result.push({
         vendedor: g.vendedor,
@@ -505,14 +505,14 @@ export default function LiquidacionesPage() {
             formatCurrency(f.vrFactura || 0),
             f.vrDevolucion ? formatCurrency(f.vrDevolucion) : "—",
             formatCurrency(getAbonoValue(f)),
-            formatCurrency((f.vrFactura || 0) - (f.vrDevolucion || 0)),
+            formatCurrency((f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0)),
           ])
 
           // Day totals row
           const totalVrDia = facturasDelDia.reduce((s, f) => s + (f.vrFactura || 0), 0)
           const totalDevDia = facturasDelDia.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
-          const totalAbonoDia = facturasDelDia.reduce((s, f) => s + getAbonoValue(f), 0)
-          const totalNetoDia = totalVrDia - totalDevDia
+          const totalAbonoDia = facturasDelDia.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
+          const totalNetoDia = totalVrDia - totalDevDia - totalAbonoDia
           tableBody.push([
             { content: "Subtotal día", colSpan: 4, styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
             { content: formatCurrency(totalVrDia), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
@@ -611,14 +611,14 @@ export default function LiquidacionesPage() {
               f.vrFactura || 0,
               f.vrDevolucion || 0,
               getAbonoValue(f),
-              (f.vrFactura || 0) - (f.vrDevolucion || 0),
+              (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0),
             ])
           }
 
           const totalVrDia = facturasDelDia.reduce((s, f) => s + (f.vrFactura || 0), 0)
           const totalDevDia = facturasDelDia.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
-          const totalAbonoDia = facturasDelDia.reduce((s, f) => s + getAbonoValue(f), 0)
-          const totalNetoDia = totalVrDia - totalDevDia
+          const totalAbonoDia = facturasDelDia.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
+          const totalNetoDia = totalVrDia - totalDevDia - totalAbonoDia
           rows.push([
             "Subtotal día", "", "", "", "",
             totalVrDia, totalDevDia, totalAbonoDia, totalNetoDia,
@@ -945,17 +945,21 @@ export default function LiquidacionesPage() {
                                               {factura.vrDevolucion ? formatCurrency(factura.vrDevolucion) : "—"}
                                             </TableCell>
                                             <TableCell className="py-2 px-3 text-right">
-                                              <Input
-                                                type="text"
-                                                inputMode="numeric"
-                                                placeholder="$0"
-                                                value={abonosEdit[factura.id] ?? (factura.abono ? String(factura.abono) : "")}
-                                                onChange={(e) => handleAbonoChange(factura.id, e.target.value)}
-                                                className="h-7 w-24 text-xs font-mono text-right"
-                                              />
+                                              {factura.condicionPago === "Credito" ? (
+                                                <Input
+                                                  type="text"
+                                                  inputMode="numeric"
+                                                  placeholder="$0"
+                                                  value={abonosEdit[factura.id] ?? (factura.abono ? String(factura.abono) : "")}
+                                                  onChange={(e) => handleAbonoChange(factura.id, e.target.value)}
+                                                  className="h-7 w-24 text-xs font-mono text-right"
+                                                />
+                                              ) : (
+                                                <span className="text-xs text-slate-400">—</span>
+                                              )}
                                             </TableCell>
                                             <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">
-                                              {formatCurrency((factura.vrFactura || 0) - (factura.vrDevolucion || 0) - getAbonoValue(factura))}
+                                              {formatCurrency((factura.vrFactura || 0) - (factura.vrDevolucion || 0) - (factura.condicionPago === "Credito" ? getAbonoValue(factura) : 0))}
                                             </TableCell>
                                           </TableRow>
                                         ))}
