@@ -203,11 +203,10 @@ export default function LiquidacionesPage() {
   const scheduleSave = useCallback((key: string) => {
     if (debounceSave.current[key]) clearTimeout(debounceSave.current[key])
     debounceSave.current[key] = setTimeout(async () => {
-      const [vendedor, fecha] = key.split("|")
-      if (!vendedor || !fecha) return
+      if (!key) return
       const gastosViaje = Number(gastosViajeRef.current[key] || "0")
       const descuentoSalud = Number(descuentoSaludRef.current[key] || "0")
-      await saveGastosConfig(vendedor, fecha, gastosViaje, descuentoSalud)
+      await saveGastosConfig(key, "general", gastosViaje, descuentoSalud)
     }, 600)
   }, [saveGastosConfig])
 
@@ -219,10 +218,17 @@ export default function LiquidacionesPage() {
       if (data) {
         const gastos: Record<string, string> = {}
         const salud: Record<string, string> = {}
-        for (const row of data as Array<Record<string, unknown>>) {
-          const key = `${row.vendedor}|${toColombiaDate((row.fecha as string) || "")}`
-          if (row.gastos_viaje) gastos[key] = String(row.gastos_viaje)
-          if (row.descuento_salud) salud[key] = String(row.descuento_salud)
+        const seenVendedor = new Set<string>()
+        // Tomar el registro más reciente de cada vendedor
+        const rows = (data as Array<Record<string, unknown>>).sort(
+          (a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""))
+        )
+        for (const row of rows) {
+          const vendedor = (row.vendedor as string) || ""
+          if (!vendedor || seenVendedor.has(vendedor)) continue
+          seenVendedor.add(vendedor)
+          if (row.gastos_viaje) gastos[vendedor] = String(row.gastos_viaje)
+          if (row.descuento_salud) salud[vendedor] = String(row.descuento_salud)
         }
         setGastosViajeInput(gastos)
         setDescuentoSaludInput(salud)
@@ -377,19 +383,8 @@ export default function LiquidacionesPage() {
   const getDescuentoSalud = (key: string) => Number(descuentoSaludInput[key] || "0")
 
   const getTotalARecibir = (grupo: GrupoLiquidacion) => {
-    let totalGastos = 0
-    let totalSalud = 0
-    const seen = new Set<string>()
-    for (const f of grupo.facturas) {
-      const d = toColombiaDate(f.fecha)
-      const key = `${grupo.vendedor}|${d}`
-      if (!seen.has(key)) {
-        seen.add(key)
-        totalGastos += getGastosViaje(key)
-        totalSalud += getDescuentoSalud(key)
-      }
-    }
-    return grupo.totalNeto - totalGastos - totalSalud
+    const key = grupo.vendedor
+    return grupo.totalNeto - getGastosViaje(key) - getDescuentoSalud(key)
   }
 
   const toggleGroup = (key: string) => {
@@ -872,7 +867,6 @@ export default function LiquidacionesPage() {
                         {isExpanded && (
                           <CardContent className="p-0">
                             {dias.map(([fechaKey, facturasDelDia]) => {
-                              const diaKey = `${grupo.vendedor}|${fechaKey}`
                               const totalVrDia = facturasDelDia.reduce((s, f) => s + (f.vrFactura || 0), 0)
                               const totalDevDia = facturasDelDia.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
                               const totalAbonoDia = facturasDelDia.reduce((s, f) => s + getAbonoValue(f), 0)
@@ -969,32 +963,9 @@ export default function LiquidacionesPage() {
                                     </Table>
                                   </div>
 
-                                  {/* ── Gastos Viaje + Descuento Salud por día ── */}
-                                  <div className="px-4 py-2 bg-slate-50/50 dark:bg-slate-800/20 border-t border-slate-100 dark:border-slate-800">
-                                    <div className="flex flex-wrap items-center gap-4">
-                                      <div className="flex items-center gap-2">
-                                        <Label className="text-xs text-slate-500 whitespace-nowrap">Gastos Viaje:</Label>
-                                        <Input
-                                          type="text"
-                                          inputMode="numeric"
-                                          placeholder="$0"
-                                          value={gastosViajeInput[diaKey] ?? ""}
-                                          onChange={(e) => handleGastosViajeChange(diaKey, e.target.value)}
-                                          className="h-7 text-xs font-mono w-24"
-                                        />
-                                      </div>
-                                      <div className="flex items-center gap-2">
-                                        <Label className="text-xs text-slate-500 whitespace-nowrap">Desc. Salud:</Label>
-                                        <Input
-                                          type="text"
-                                          inputMode="numeric"
-                                          placeholder="$0"
-                                          value={descuentoSaludInput[diaKey] ?? ""}
-                                          onChange={(e) => handleDescuentoSaludChange(diaKey, e.target.value)}
-                                          className="h-7 text-xs font-mono w-24"
-                                        />
-                                      </div>
-                                      <div className="text-xs text-slate-500 ml-auto">
+                                  <div className="px-4 py-1.5 bg-slate-50/50 dark:bg-slate-800/20 border-t border-slate-100 dark:border-slate-800">
+                                    <div className="flex items-center justify-end">
+                                      <div className="text-xs text-slate-500">
                                         Neto día: <strong className="text-slate-800 dark:text-slate-200">{formatCurrency(totalNetoDia)}</strong>
                                       </div>
                                     </div>
@@ -1040,6 +1011,34 @@ export default function LiquidacionesPage() {
                                   <p className="text-lg font-bold text-emerald-600 tabular-nums">
                                     {formatCurrency(grupo.totalNeto)}
                                   </p>
+                                </div>
+                              </div>
+
+                              {/* ── Gastos Viaje + Desc. Salud (general por vendedor) ── */}
+                              <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-3">
+                                <div className="flex flex-wrap items-center gap-4">
+                                  <div className="flex items-center gap-2">
+                                    <Label className="text-xs text-slate-500 whitespace-nowrap">Gastos Viaje:</Label>
+                                    <Input
+                                      type="text"
+                                      inputMode="numeric"
+                                      placeholder="$0"
+                                      value={gastosViajeInput[grupoKey] ?? ""}
+                                      onChange={(e) => handleGastosViajeChange(grupoKey, e.target.value)}
+                                      className="h-8 text-sm font-mono w-28"
+                                    />
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <Label className="text-xs text-slate-500 whitespace-nowrap">Desc. Salud:</Label>
+                                    <Input
+                                      type="text"
+                                      inputMode="numeric"
+                                      placeholder="$0"
+                                      value={descuentoSaludInput[grupoKey] ?? ""}
+                                      onChange={(e) => handleDescuentoSaludChange(grupoKey, e.target.value)}
+                                      className="h-8 text-sm font-mono w-28"
+                                    />
+                                  </div>
                                 </div>
                               </div>
 
