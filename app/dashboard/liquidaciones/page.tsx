@@ -250,6 +250,9 @@ export default function LiquidacionesPage() {
 
   const getAbonoValue = (factura: Factura) => Number(abonosEdit[factura.id] ?? (factura.abono ?? 0))
 
+  const getEffectiveVrFactura = (f: Factura) =>
+    f.vrDevolucion > 0 ? Math.max(f.vrFactura || 0, f.vrDevolucion || 0) : (f.vrFactura || 0)
+
   const scheduleSave = useCallback((key: string) => {
     if (debounceSave.current[key]) clearTimeout(debounceSave.current[key])
     debounceSave.current[key] = setTimeout(async () => {
@@ -404,10 +407,10 @@ export default function LiquidacionesPage() {
 
       const grupo = gruposMap.get(key)!
       grupo.facturas.push(f)
-      grupo.totalVrFactura += f.vrFactura || 0
+      grupo.totalVrFactura += getEffectiveVrFactura(f)
       grupo.totalDevoluciones += f.vrDevolucion || 0
       grupo.totalAbonos += f.condicionPago === "Credito" ? (f.abono || 0) : 0
-      grupo.totalNeto += (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? (f.abono || 0) : 0)
+      grupo.totalNeto += Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? (f.abono || 0) : 0))
     }
 
     for (const grupo of gruposMap.values()) {
@@ -450,10 +453,10 @@ export default function LiquidacionesPage() {
       }
 
       // Recalcular totales del grupo filtrado
-      const totalVrFactura = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0), 0)
+      const totalVrFactura = facturasFiltradas.reduce((s, f) => s + getEffectiveVrFactura(f), 0)
       const totalDevoluciones = facturasFiltradas.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
       const totalAbonos = facturasFiltradas.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
-      const totalNeto = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
+      const totalNeto = facturasFiltradas.reduce((s, f) => s + Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0)), 0)
 
       result.push({
         vendedor: g.vendedor,
@@ -486,10 +489,10 @@ export default function LiquidacionesPage() {
         })
         if (facturasFiltradas.length === 0) continue
       }
-      const totalVrFactura = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0), 0)
+      const totalVrFactura = facturasFiltradas.reduce((s, f) => s + getEffectiveVrFactura(f), 0)
       const totalDevoluciones = facturasFiltradas.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
       const totalAbonos = facturasFiltradas.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
-      const totalNeto = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
+      const totalNeto = facturasFiltradas.reduce((s, f) => s + Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0)), 0)
       result.push({
         vendedor: g.vendedor,
         facturas: facturasFiltradas.sort((a, b) => {
@@ -547,7 +550,7 @@ export default function LiquidacionesPage() {
   }
 
   const getEstadoBadge = (factura: Factura) => {
-    if (factura.devolucionEstado === "Aprobada" && factura.vrDevolucion >= factura.vrFactura) {
+    if (factura.devolucionEstado === "Aprobada" && factura.vrDevolucion >= getEffectiveVrFactura(factura)) {
       return <Badge className="bg-red-600 hover:bg-red-700 text-white border-0 text-[10px]">DEVOLUCION</Badge>
     }
     if (factura.condicionPago === "Credito") {
@@ -698,22 +701,22 @@ export default function LiquidacionesPage() {
             f.poblacion || "—",
             f.nombreCliente || "—",
             f.razonSocial || "—",
-            f.devolucionEstado === "Aprobada" && f.vrDevolucion >= f.vrFactura
+              f.devolucionEstado === "Aprobada" && f.vrDevolucion >= getEffectiveVrFactura(f)
               ? "DEVOLUCION"
               : f.condicionPago === "Credito"
               ? "PENDIENTE"
               : "CONTADO",
-            formatCurrency(f.vrFactura || 0),
+            formatCurrency(getEffectiveVrFactura(f)),
             f.vrDevolucion ? formatCurrency(f.vrDevolucion) : "—",
             formatCurrency(getAbonoValue(f)),
-            formatCurrency((f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0)),
+            formatCurrency(Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0))),
           ])
 
           // Day totals row
-          const totalVrDia = facturasDelDia.reduce((s, f) => s + (f.vrFactura || 0), 0)
+          const totalVrDia = facturasDelDia.reduce((s, f) => s + getEffectiveVrFactura(f), 0)
           const totalDevDia = facturasDelDia.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
           const totalAbonoDia = facturasDelDia.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
-          const totalNetoDia = totalVrDia - totalDevDia - totalAbonoDia
+          const totalNetoDia = Math.max(0, totalVrDia - totalDevDia - totalAbonoDia)
           tableBody.push([
             { content: "Subtotal día", colSpan: 5, styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
             { content: formatCurrency(totalVrDia), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
@@ -766,7 +769,7 @@ export default function LiquidacionesPage() {
         // Créditos
         const creditos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
-          .reduce((s, f) => s + (f.vrFactura || 0), 0)
+          .reduce((s, f) => s + getEffectiveVrFactura(f), 0)
         const creditosDevueltos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
@@ -825,22 +828,22 @@ export default function LiquidacionesPage() {
               f.poblacion || "—",
               f.nombreCliente || "—",
               f.razonSocial || "—",
-              f.devolucionEstado === "Aprobada" && f.vrDevolucion >= f.vrFactura
+            f.devolucionEstado === "Aprobada" && f.vrDevolucion >= getEffectiveVrFactura(f)
                 ? "DEVOLUCION"
                 : f.condicionPago === "Credito"
                 ? "PENDIENTE"
                 : "CONTADO",
-              f.vrFactura || 0,
+              getEffectiveVrFactura(f),
               f.vrDevolucion || 0,
               getAbonoValue(f),
-              (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0),
+              Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0)),
             ])
           }
 
-          const totalVrDia = facturasDelDia.reduce((s, f) => s + (f.vrFactura || 0), 0)
+          const totalVrDia = facturasDelDia.reduce((s, f) => s + getEffectiveVrFactura(f), 0)
           const totalDevDia = facturasDelDia.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
           const totalAbonoDia = facturasDelDia.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
-          const totalNetoDia = totalVrDia - totalDevDia - totalAbonoDia
+          const totalNetoDia = Math.max(0, totalVrDia - totalDevDia - totalAbonoDia)
           rows.push([
             "Subtotal día", "", "", "", "",
             totalVrDia, totalDevDia, totalAbonoDia, totalNetoDia,
@@ -862,7 +865,7 @@ export default function LiquidacionesPage() {
         rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
         const creditos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
-          .reduce((s, f) => s + (f.vrFactura || 0), 0)
+          .reduce((s, f) => s + getEffectiveVrFactura(f), 0)
         const creditosDevueltos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
@@ -1279,10 +1282,10 @@ export default function LiquidacionesPage() {
                         {isExpanded && (
                           <CardContent className="p-0">
                             {dias.map(([fechaKey, facturasDelDia]) => {
-                              const totalVrDia = facturasDelDia.reduce((s, f) => s + (f.vrFactura || 0), 0)
+                              const totalVrDia = facturasDelDia.reduce((s, f) => s + getEffectiveVrFactura(f), 0)
                               const totalDevDia = facturasDelDia.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
                               const totalAbonoDia = facturasDelDia.reduce((s, f) => s + getAbonoValue(f), 0)
-                              const totalNetoDia = totalVrDia - totalDevDia
+const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
 
                               return (
                                 <div key={fechaKey} className="border-b border-slate-200 dark:border-slate-700 last:border-b-0">
@@ -1368,7 +1371,7 @@ export default function LiquidacionesPage() {
                                               {getEstadoBadge(factura)}
                                             </TableCell>
                                             <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums">
-                                              {formatCurrency(factura.vrFactura || 0)}
+                                              {formatCurrency(getEffectiveVrFactura(factura))}
                                             </TableCell>
                                             <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums text-red-600">
                                               {factura.vrDevolucion ? formatCurrency(factura.vrDevolucion) : "—"}
@@ -1388,7 +1391,7 @@ export default function LiquidacionesPage() {
                                               )}
                                             </TableCell>
                                             <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums font-bold text-slate-900 dark:text-white">
-                                              {formatCurrency((factura.vrFactura || 0) - (factura.vrDevolucion || 0) - (factura.condicionPago === "Credito" ? getAbonoValue(factura) : 0))}
+                                              {formatCurrency(Math.max(0, getEffectiveVrFactura(factura) - (factura.vrDevolucion || 0) - (factura.condicionPago === "Credito" ? getAbonoValue(factura) : 0)))}
                                             </TableCell>
                                           </TableRow>
                                         ))}
@@ -1489,7 +1492,7 @@ export default function LiquidacionesPage() {
                               {(() => {
                                 const creditos = grupo.facturas
                                   .filter((f) => f.condicionPago === "Credito")
-                                  .reduce((s, f) => s + (f.vrFactura || 0), 0)
+                                  .reduce((s, f) => s + getEffectiveVrFactura(f), 0)
                                 const creditosDevueltos = grupo.facturas
                                   .filter((f) => f.condicionPago === "Credito")
                                   .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
@@ -1506,7 +1509,7 @@ export default function LiquidacionesPage() {
                                         </span>
                                         <span className="text-slate-400">|</span>
                                         <span className="text-slate-600">
-                                          Por Cobrar: <strong className="text-blue-600">{formatCurrency(creditos - creditosDevueltos)}</strong>
+                                          Por Cobrar: <strong className="text-blue-600">{formatCurrency(Math.max(0, creditos - creditosDevueltos))}</strong>
                                         </span>
                                       </div>
                                     </div>
