@@ -107,6 +107,7 @@ interface Producto {
   precio_venta_opcion2?: number | null
   precio_venta_opcion3?: number | null
   precio_venta_opcion4?: number | null
+  porcentaje_comision?: number
   porcentaje: number
   estado: "disponible" | "bajo" | "agotado"
   imagen: string
@@ -244,6 +245,7 @@ export default function InventarioPage() {
   const [formPrecioVentaOpcion2, setFormPrecioVentaOpcion2] = useState("")
   const [formPrecioVentaOpcion3, setFormPrecioVentaOpcion3] = useState("")
   const [formPrecioVentaOpcion4, setFormPrecioVentaOpcion4] = useState("")
+const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
 
   const handleGenerateBarcode = useCallback(() => {
     const existing = new Set(
@@ -325,6 +327,7 @@ export default function InventarioPage() {
           precio_venta_opcion2: precioVentaOpcion2,
           precio_venta_opcion3: precioVentaOpcion3,
           precio_venta_opcion4: precioVentaOpcion4,
+          porcentaje_comision: Number(p.porcentaje_comision || 0),
           porcentaje,
           estado,
           imagen,
@@ -519,6 +522,7 @@ export default function InventarioPage() {
     setFormPrecioVentaOpcion2("")
     setFormPrecioVentaOpcion3("")
     setFormPrecioVentaOpcion4("")
+    setFormPorcentajeComision("")
     setImages([])
     setImageUrl("")
     setOriginalImageUrl("")
@@ -605,6 +609,7 @@ export default function InventarioPage() {
         precio_venta_opcion2: parseOptionalPrice(formPrecioVentaOpcion2),
         precio_venta_opcion3: parseOptionalPrice(formPrecioVentaOpcion3),
         precio_venta_opcion4: parseOptionalPrice(formPrecioVentaOpcion4),
+        porcentaje_comision: Number.parseFloat(formPorcentajeComision) || 0,
         imagen,
       }
       // Only include foreign keys if they have a real value
@@ -659,7 +664,7 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, formPrecioVentaOpcion4, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
+  }, [formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, formPrecioVentaOpcion4, formPorcentajeComision, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile])
 
   const confirmEditProduct = useCallback(async () => {
     let uploadedImageUrl = ""
@@ -693,6 +698,7 @@ export default function InventarioPage() {
         precio_venta_opcion2: parseOptionalPrice(formPrecioVentaOpcion2),
         precio_venta_opcion3: parseOptionalPrice(formPrecioVentaOpcion3),
         precio_venta_opcion4: parseOptionalPrice(formPrecioVentaOpcion4),
+        porcentaje_comision: Number.parseFloat(formPorcentajeComision) || 0,
         imagen,
       }
       if (formCategoriaId !== "default") payload.categoria_id = formCategoriaId
@@ -744,7 +750,7 @@ export default function InventarioPage() {
         variant: "destructive"
       })
     }
-  }, [selectedProduct, formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, formPrecioVentaOpcion4, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
+  }, [selectedProduct, formCodigo, formCodigoBarras, formNombre, formDescripcion, formCategoriaId, formProveedorId, formStock, formPrecioCompra, formPrecioVenta, formPrecioVentaOpcion1, formPrecioVentaOpcion2, formPrecioVentaOpcion3, formPrecioVentaOpcion4, formPorcentajeComision, parseOptionalPrice, toast, resetProductForm, uploadPendingProductImageIfNeeded, pendingImageFile, originalImageUrl])
 
   const openEditDialog = useCallback((producto: Producto) => {
     setSelectedProduct(producto)
@@ -761,6 +767,7 @@ export default function InventarioPage() {
     setFormPrecioVentaOpcion2((producto.precio_venta_opcion2 || 0) > 0 ? String(producto.precio_venta_opcion2) : "")
     setFormPrecioVentaOpcion3((producto.precio_venta_opcion3 || 0) > 0 ? String(producto.precio_venta_opcion3) : "")
     setFormPrecioVentaOpcion4((producto.precio_venta_opcion4 || 0) > 0 ? String(producto.precio_venta_opcion4) : "")
+    setFormPorcentajeComision(producto.porcentaje_comision != null ? String(producto.porcentaje_comision) : "")
     // Store original image URL for tracking changes
     const img = producto.imagen || ""
     setImageUrl(img)
@@ -1645,6 +1652,20 @@ export default function InventarioPage() {
                     </div>
 
                     <div className="space-y-2">
+                      <Label htmlFor="porcentajeComision">% Comisión</Label>
+                      <Input
+                        id="porcentajeComision"
+                        type="number"
+                        value={formPorcentajeComision}
+                        onChange={(e) => setFormPorcentajeComision(e.target.value)}
+                        placeholder="Ej: 5"
+                        step="0.1"
+                        min="0"
+                        max="100"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
                       <Label>Imagen del Producto</Label>
                       <div className="flex items-center gap-4">
                         {images.length > 0 && (
@@ -1891,6 +1912,20 @@ export default function InventarioPage() {
                           />
                         </div>
                       </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="edit-porcentajeComision">% Comisión</Label>
+                      <Input
+                        id="edit-porcentajeComision"
+                        type="number"
+                        value={formPorcentajeComision}
+                        onChange={(e) => setFormPorcentajeComision(e.target.value)}
+                        placeholder="Ej: 5"
+                        step="0.1"
+                        min="0"
+                        max="100"
+                      />
                     </div>
 
                     <div className="space-y-2">

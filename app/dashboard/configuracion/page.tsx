@@ -480,8 +480,9 @@ export default function ConfiguracionPage() {
           "precio_venta_opcion3",
           "precio_venta_opcion4",
           "stock_minimo",
+          "porcentaje_comision",
         ],
-        example: ["PROD-001", "Producto Ejemplo", "Descripcion del producto", "Categoria 1", "Proveedor SAS", "100", "5000", "8000", "2500", "3500", "3200", "2800", "10"],
+        example: ["PROD-001", "Producto Ejemplo", "Descripcion del producto", "Categoria 1", "Proveedor SAS", "100", "5000", "8000", "2500", "3500", "3200", "2800", "10", "5"],
       },
       proveedores: {
         headers: ["nombre", "empresa", "nit", "telefono", "email", "direccion", "contacto", "categoria", "codigo"],
@@ -547,7 +548,7 @@ export default function ConfiguracionPage() {
       ]
       const fieldExtractors: Record<string, (r: any) => any[]> = {
         clientes: (r) => [r.nombre || "", r.negocio || "", r.direccion || "", r.telefono || "", r.nit || "", r.poblacion || "", r.vendedor || "", r.codigo || ""],
-        productos: (r) => [r.codigo || "", r.nombre || "", r.descripcion || "", r.categoria || "", r.proveedor || "", r.stock ?? 0, r.precio_compra ?? 0, r.precio_venta ?? 0, r.precio_venta_opcion1 ?? "", r.precio_venta_opcion2 ?? "", r.precio_venta_opcion3 ?? "", r.precio_venta_opcion4 ?? "", r.stock_minimo ?? 10],
+        productos: (r) => [r.codigo || "", r.nombre || "", r.descripcion || "", r.categoria || "", r.proveedor || "", r.stock ?? 0, r.precio_compra ?? 0, r.precio_venta ?? 0, r.precio_venta_opcion1 ?? "", r.precio_venta_opcion2 ?? "", r.precio_venta_opcion3 ?? "", r.precio_venta_opcion4 ?? "", r.stock_minimo ?? 10, r.porcentaje_comision ?? ""],
         proveedores: (r) => [r.nombre || "", r.empresa || "", r.nit || "", r.telefono || "", r.email || "", r.direccion || "", r.contacto || "", r.categoria || "", r.codigo || ""],
         categorias: (r) => [r.nombre || "", r.descripcion || "", r.color || ""],
       }
@@ -868,13 +869,16 @@ export default function ConfiguracionPage() {
               precio_venta_opcion3: Number(row.precio_venta_opcion3) > 0 ? Number(row.precio_venta_opcion3) : null,
               precio_venta_opcion4: Number(row.precio_venta_opcion4) > 0 ? Number(row.precio_venta_opcion4) : null,
               stock_minimo: Number(row.stock_minimo) || 10,
+              porcentaje_comision: (row.porcentaje_comision || "").toString().trim() !== ""
+                ? Number(row.porcentaje_comision) || 0
+                : undefined,
             }
             if (existente) {
               const changes: any = {}
-              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo"] as const) {
+              for (const k of ["codigo", "nombre", "descripcion", "categoria", "categoria_id", "proveedor", "stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo", "porcentaje_comision"] as const) {
                 const hasValue = record[k] !== undefined && record[k] !== null && record[k] !== ""
                 if (!hasValue) continue
-                const isPriceField = ["stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo"].includes(k)
+                const isPriceField = ["stock", "precio_compra", "precio_venta", "precio_venta_opcion1", "precio_venta_opcion2", "precio_venta_opcion3", "precio_venta_opcion4", "stock_minimo", "porcentaje_comision"].includes(k)
                 if (isPriceField) {
                   if ((row[k] || "").toString().trim() !== "") changes[k] = record[k]
                 } else {

@@ -42,13 +42,23 @@ import {
   FileDown,
   FileSpreadsheet,
   ChevronLeft,
+  Percent,
+  Eye,
+  X,
 } from "lucide-react"
-import { getInsforge, nowISO } from "@/lib/insforge"
+import { getInsforge, nowISO, selectAll } from "@/lib/insforge"
+import { generateFacturaPdfBlob } from "@/lib/factura-pdf"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 import * as XLSX from "xlsx"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 
 interface ProductoFactura {
   nombre?: string
@@ -73,6 +83,7 @@ interface Factura {
   vendedor: string
   anulada: boolean
   clienteId: string
+  ventaId: string
   telefono: string
   productos: ProductoFactura[]
   subtotal: number
@@ -97,12 +108,29 @@ interface GrupoLiquidacion {
   totalNeto: number
 }
 
-const formatCurrency = (value: number) =>
-  new Intl.NumberFormat("es-CO", {
-    style: "currency",
-    currency: "COP",
-    maximumFractionDigits: 0,
-  }).format(value)
+interface ComisionRow {
+  vendedor: string
+  noFactura: string
+  fecha: string
+  codigo: string
+  nombre: string
+  cantidad: number
+  vrCosto: number
+  totalCosto: number
+  vrVenta: number
+  totalVenta: number
+  pctComision: number
+  comision: number
+  utilidad: number
+  precioTier: string
+}
+
+const currencyFormatter = new Intl.NumberFormat("es-CO", {
+  style: "currency",
+  currency: "COP",
+  maximumFractionDigits: 0,
+})
+const formatCurrency = (value: number) => currencyFormatter.format(value)
 
 const ITEMS_PER_PAGE = 10
 
@@ -138,6 +166,7 @@ function formatColombiaDate(fecha: string): string {
 
 const TABS = [
   { key: "relacion-facturas", label: "Relación Facturas", icon: FileText },
+  { key: "comisiones", label: "Comisiones", icon: Percent },
 ]
 
 export default function LiquidacionesPage() {
@@ -158,6 +187,27 @@ export default function LiquidacionesPage() {
 
   const [currentPage, setCurrentPage] = useState(1)
   const [exporting, setExporting] = useState<"pdf" | "xlsx" | null>(null)
+  const [productosCostos, setProductosCostos] = useState<Record<string, number>>({})
+  const [productosPrecios, setProductosPrecios] = useState<Record<string, { base: number; p1: number; p2: number; p3: number; p4: number }>>({})
+  const [productosPorcentajes, setProductosPorcentajes] = useState<Record<string, number>>({})
+  const [ventasEntregadas, setVentasEntregadas] = useState<Set<string>>(new Set())
+  const [comFilterVendedor, setComFilterVendedor] = useState("todos")
+  const [comFilterDesde, setComFilterDesde] = useState("")
+  const [comFilterHasta, setComFilterHasta] = useState("")
+  const [comExporting, setComExporting] = useState<"pdf" | "xlsx" | null>(null)
+  const [comExpandedVendedores, setComExpandedVendedores] = useState<Set<string>>(new Set())
+  const [comPagePorVendedor, setComPagePorVendedor] = useState<Record<string, number>>({})
+  const COM_ITEMS_PER_PAGE = 20
+  const toggleComVendedor = (v: string) => {
+    setComExpandedVendedores((prev) => {
+      const next = new Set(prev)
+      if (next.has(v)) next.delete(v); else next.add(v)
+      return next
+    })
+  }
+  const [previewFactura, setPreviewFactura] = useState<Factura | null>(null)
+  const [previewFacturaUrl, setPreviewFacturaUrl] = useState("")
+  const [previewFacturaLoading, setPreviewFacturaLoading] = useState(false)
 
   // ── Persistencia de Gastos Viaje y Desc. Salud ──
   const gastosViajeRef = useRef(gastosViajeInput)
@@ -210,31 +260,92 @@ export default function LiquidacionesPage() {
     }, 600)
   }, [saveGastosConfig])
 
-  // Cargar valores existentes al montar
-  useEffect(() => {
-    ;(async () => {
-      const insforge = getInsforge()
-      const { data } = await insforge.database.from("liquidaciones_gastos").select()
-      if (data) {
-        const gastos: Record<string, string> = {}
-        const salud: Record<string, string> = {}
-        const seenVendedor = new Set<string>()
-        // Tomar el registro más reciente de cada vendedor
-        const rows = (data as Array<Record<string, unknown>>).sort(
-          (a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""))
-        )
-        for (const row of rows) {
-          const vendedor = (row.vendedor as string) || ""
-          if (!vendedor || seenVendedor.has(vendedor)) continue
-          seenVendedor.add(vendedor)
-          if (row.gastos_viaje) gastos[vendedor] = String(row.gastos_viaje)
-          if (row.descuento_salud) salud[vendedor] = String(row.descuento_salud)
-        }
-        setGastosViajeInput(gastos)
-        setDescuentoSaludInput(salud)
+  // ── Cargar liquidaciones_gastos (realtime) ──
+  const loadGastos = useCallback(async () => {
+    const insforge = getInsforge()
+    const { data } = await insforge.database.from("liquidaciones_gastos").select()
+    if (data) {
+      const gastos: Record<string, string> = {}
+      const salud: Record<string, string> = {}
+      const seenVendedor = new Set<string>()
+      const rows = (data as Array<Record<string, unknown>>).sort(
+        (a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""))
+      )
+      for (const row of rows) {
+        const vendedor = (row.vendedor as string) || ""
+        if (!vendedor || seenVendedor.has(vendedor)) continue
+        seenVendedor.add(vendedor)
+        if (row.gastos_viaje) gastos[vendedor] = String(row.gastos_viaje)
+        if (row.descuento_salud) salud[vendedor] = String(row.descuento_salud)
       }
-    })()
+      return { gastos, salud }
+    }
+    return { gastos: {} as Record<string, string>, salud: {} as Record<string, string> }
   }, [])
+  const { data: gastosData } = useRealtimeData(loadGastos, ["liquidaciones_gastos"])
+  useEffect(() => {
+    if (gastosData) {
+      setGastosViajeInput(gastosData.gastos)
+      setDescuentoSaludInput(gastosData.salud)
+    }
+  }, [gastosData])
+
+  // ── Cargar productos (costos, precios, % comisión) con realtime ──
+  const loadProductos = useCallback(async () => {
+    const data = await selectAll<Record<string, unknown>>("productos", {
+      columns: "codigo, precio_compra, precio_venta, precio_venta_opcion1, precio_venta_opcion2, precio_venta_opcion3, precio_venta_opcion4, porcentaje_comision"
+    })
+    if (data) {
+      const costos: Record<string, number> = {}
+      const precios: Record<string, { base: number; p1: number; p2: number; p3: number; p4: number }> = {}
+      const porcentajes: Record<string, number> = {}
+      for (const row of data) {
+        const codigo = String(row.codigo || "").trim()
+        if (!codigo) continue
+        costos[codigo] = Number(row.precio_compra || 0)
+        precios[codigo] = {
+          base: Number(row.precio_venta || 0),
+          p1: Number(row.precio_venta_opcion1 || 0),
+          p2: Number(row.precio_venta_opcion2 || 0),
+          p3: Number(row.precio_venta_opcion3 || 0),
+          p4: Number(row.precio_venta_opcion4 || 0),
+        }
+        porcentajes[codigo] = Number(row.porcentaje_comision || 0)
+      }
+      return { costos, precios, porcentajes }
+    }
+    return { costos: {} as Record<string, number>, precios: {} as Record<string, { base: number; p1: number; p2: number; p3: number; p4: number }>, porcentajes: {} as Record<string, number> }
+  }, [])
+  const { data: productosData } = useRealtimeData(loadProductos, ["productos"])
+  useEffect(() => {
+    if (productosData) {
+      setProductosCostos(productosData.costos)
+      setProductosPrecios(productosData.precios)
+      setProductosPorcentajes(productosData.porcentajes)
+    }
+  }, [productosData])
+
+  // ── Cargar entregas (con realtime) para saber qué facturas están entregadas ──
+  const loadEntregas = useCallback(async () => {
+    const insforge = getInsforge()
+    const { data } = await insforge.database.from("entregas").select("venta_id, estado")
+    const set = new Set<string>()
+    if (data) {
+      for (const row of data as Array<Record<string, unknown>>) {
+        if (row.estado === "Entregada" || row.estado === "Devuelta") {
+          const v = row.venta_id as string
+          if (v) set.add(v)
+        }
+      }
+    }
+    return set
+  }, [])
+  const { data: entregasData } = useRealtimeData(loadEntregas, ["entregas"])
+  useEffect(() => {
+    if (entregasData) {
+      setVentasEntregadas(entregasData)
+    }
+  }, [entregasData])
 
   const loadLiquidacionesData = useCallback(async () => {
     const insforge = getInsforge()
@@ -257,6 +368,7 @@ export default function LiquidacionesPage() {
       vendedor: (row.vendedor as string) || "",
       anulada: Boolean(row.anulada || false),
       clienteId: (row.cliente_id as string) || "",
+      ventaId: (row.venta_id as string) || "",
       telefono: (row.telefono as string) || "",
       productos: (row.productos as Record<string, unknown>[]) || [],
       subtotal: Number(row.subtotal || 0),
@@ -359,6 +471,41 @@ export default function LiquidacionesPage() {
     return result
   }, [grupos, searchText, filterVendedor, filterDesde, filterHasta, abonosEdit])
 
+  const comGruposFiltrados = useMemo(() => {
+    if (!grupos) return []
+    const result: GrupoLiquidacion[] = []
+    for (const g of grupos) {
+      if (comFilterVendedor !== "todos" && g.vendedor !== comFilterVendedor) continue
+      let facturasFiltradas = g.facturas
+      if (comFilterDesde || comFilterHasta) {
+        facturasFiltradas = g.facturas.filter((f) => {
+          const d = toColombiaDate(f.fecha)
+          if (comFilterDesde && d < comFilterDesde) return false
+          if (comFilterHasta && d > comFilterHasta) return false
+          return true
+        })
+        if (facturasFiltradas.length === 0) continue
+      }
+      const totalVrFactura = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0), 0)
+      const totalDevoluciones = facturasFiltradas.reduce((s, f) => s + (f.vrDevolucion || 0), 0)
+      const totalAbonos = facturasFiltradas.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
+      const totalNeto = facturasFiltradas.reduce((s, f) => s + (f.vrFactura || 0) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
+      result.push({
+        vendedor: g.vendedor,
+        facturas: facturasFiltradas.sort((a, b) => {
+          const dc = toColombiaDate(a.fecha).localeCompare(toColombiaDate(b.fecha))
+          if (dc !== 0) return dc
+          return a.noFactura.localeCompare(b.noFactura)
+        }),
+        totalVrFactura,
+        totalDevoluciones,
+        totalAbonos,
+        totalNeto,
+      })
+    }
+    return result
+  }, [grupos, comFilterVendedor, comFilterDesde, comFilterHasta])
+
   // Extract unique vendedores
   useEffect(() => {
     if (grupos) {
@@ -419,6 +566,60 @@ export default function LiquidacionesPage() {
   const endIndex = startIndex + ITEMS_PER_PAGE
   const gruposPaginados = gruposFiltrados.slice(startIndex, endIndex)
 
+  // ── Comisiones ──
+  const comisionRows = useMemo(() => {
+    const rows: ComisionRow[] = []
+    for (const grupo of comGruposFiltrados) {
+      for (const f of grupo.facturas) {
+        if (!ventasEntregadas.has(f.ventaId)) continue
+        const productos = (f.productos || []) as ProductoFactura[]
+        for (const p of productos) {
+          const codigo = String(p.codigo || "").trim()
+          const codigoKey = productosCostos[codigo] !== undefined ? codigo
+            : (/^\d+$/.test(codigo) ? String(parseInt(codigo, 10)) : codigo)
+          const cantidad = p.cantidad || 0
+          const vrVenta = p.precioUnitario || 0
+          const totalVenta = p.total || (cantidad * vrVenta)
+          const vrCosto = codigoKey ? (productosCostos[codigoKey] || 0) : 0
+          const totalCosto = cantidad * vrCosto
+          const pctProducto = codigoKey ? (productosPorcentajes[codigoKey] || 0) : 0
+          const pctEfectivo = pctProducto > 0 ? pctProducto : 0
+          const comision = totalVenta * (pctEfectivo / 100)
+          const utilidad = totalVenta - totalCosto - comision
+          // Detectar qué precio de venta se usó
+          const precios = codigoKey ? productosPrecios[codigoKey] : undefined
+          let precioTier = "—"
+          if (precios) {
+            const pv = Math.round(vrVenta)
+            if (pv === Math.round(precios.base)) precioTier = "Base"
+            else if (pv === Math.round(precios.p1)) precioTier = "P1"
+            else if (pv === Math.round(precios.p2)) precioTier = "P2"
+            else if (pv === Math.round(precios.p3)) precioTier = "P3"
+            else if (pv === Math.round(precios.p4)) precioTier = "P4"
+            else precioTier = "Aleatorio"
+          }
+          rows.push({
+            vendedor: grupo.vendedor,
+            noFactura: f.noFactura,
+            fecha: f.fecha,
+            codigo,
+            nombre: p.nombre || "",
+            cantidad,
+            vrCosto,
+            totalCosto,
+            vrVenta,
+            totalVenta,
+            pctComision: pctEfectivo,
+            comision,
+            utilidad,
+            precioTier,
+          })
+        }
+      }
+    }
+    return rows.sort((a, b) => a.vendedor.localeCompare(b.vendedor) || a.codigo.localeCompare(b.codigo))
+  }, [comGruposFiltrados, productosCostos, productosPrecios, productosPorcentajes, ventasEntregadas])
+
   // ── Export PDF ──
   const exportPDF = useCallback(async () => {
     if (!gruposFiltrados.length) return
@@ -441,7 +642,6 @@ export default function LiquidacionesPage() {
       if (filterVendedor !== "todos") filterParts.push(`Vendedor: ${filterVendedor}`)
       if (filterDesde) filterParts.push(`Desde: ${filterDesde}`)
       if (filterHasta) filterParts.push(`Hasta: ${filterHasta}`)
-      if (searchText) filterParts.push(`Buscar: ${searchText}`)
       if (filterParts.length) doc.text(filterParts.join("  |  "), pageW / 2, yOffset, { align: "center" })
       yOffset += 7
 
@@ -475,7 +675,7 @@ export default function LiquidacionesPage() {
         doc.setFont(undefined, "normal")
         doc.setFontSize(7)
 
-        const tableHead = ["No. Factura", "Población", "Cliente", "Estado", "Vr. Factura", "Vr. Devolución", "Abono", "Neto"]
+        const tableHead = ["No. Factura", "Población", "Cliente", "Razón Social", "Estado", "Vr. Factura", "Vr. Devolución", "Abono", "Neto"]
 
         for (const [fechaKey, facturasDelDia] of dias) {
           if (yOffset > pageH - 45) {
@@ -497,6 +697,7 @@ export default function LiquidacionesPage() {
             f.noFactura || "—",
             f.poblacion || "—",
             f.nombreCliente || "—",
+            f.razonSocial || "—",
             f.devolucionEstado === "Aprobada" && f.vrDevolucion >= f.vrFactura
               ? "DEVOLUCION"
               : f.condicionPago === "Credito"
@@ -514,7 +715,7 @@ export default function LiquidacionesPage() {
           const totalAbonoDia = facturasDelDia.reduce((s, f) => s + (f.condicionPago === "Credito" ? getAbonoValue(f) : 0), 0)
           const totalNetoDia = totalVrDia - totalDevDia - totalAbonoDia
           tableBody.push([
-            { content: "Subtotal día", colSpan: 4, styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
+            { content: "Subtotal día", colSpan: 5, styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
             { content: formatCurrency(totalVrDia), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
             { content: formatCurrency(totalDevDia), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
             { content: formatCurrency(totalAbonoDia), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
@@ -529,13 +730,14 @@ export default function LiquidacionesPage() {
             headStyles: { fillColor: [59, 130, 246], textColor: 255, fontStyle: "bold", fontSize: 7 },
             columnStyles: {
               0: { cellWidth: 22 },
-              1: { cellWidth: 20 },
-              2: { cellWidth: 35 },
-              3: { cellWidth: 18, halign: "center" },
-              4: { cellWidth: 28, halign: "right" },
-              5: { cellWidth: 28, halign: "right" },
-              6: { cellWidth: 28, halign: "right" },
-              7: { cellWidth: 28, halign: "right" },
+              1: { cellWidth: 16 },
+              2: { cellWidth: 28 },
+              3: { cellWidth: 28 },
+              4: { cellWidth: 16, halign: "center" },
+              5: { cellWidth: 24, halign: "right" },
+              6: { cellWidth: 24, halign: "right" },
+              7: { cellWidth: 22, halign: "right" },
+              8: { cellWidth: 24, halign: "right" },
             },
             margin: { left: 14, right: 14 },
           })
@@ -544,16 +746,36 @@ export default function LiquidacionesPage() {
         }
 
         // Grand total for seller
-        if (yOffset > pageH - 20) {
+        if (yOffset > pageH - 50) {
           doc.addPage()
           yOffset = 15
         }
         doc.setFontSize(8)
         doc.setFont(undefined, "bold")
         doc.text(`Total ${grupo.vendedor}: Neto ${formatCurrency(grupo.totalNeto)}`, 14, yOffset)
-        yOffset += 8
+        yOffset += 5
+        const gKey = grupo.vendedor
+        const gastos = Number(gastosViajeInput[gKey] || "0")
+        const salud = Number(descuentoSaludInput[gKey] || "0")
+        const totalARecibir = grupo.totalNeto - gastos - salud
         doc.setFont(undefined, "normal")
         doc.setFontSize(7)
+        doc.text(`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`, 14, yOffset)
+        yOffset += 5
+
+        // Créditos
+        const creditos = grupo.facturas
+          .filter((f) => f.condicionPago === "Credito")
+          .reduce((s, f) => s + (f.vrFactura || 0), 0)
+        const creditosDevueltos = grupo.facturas
+          .filter((f) => f.condicionPago === "Credito")
+          .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
+        if (creditos > 0) {
+          doc.text(`Créditos: ${formatCurrency(creditos)}  |  Dev. Créditos: ${formatCurrency(creditosDevueltos)}`, 14, yOffset)
+          yOffset += 5
+        }
+
+        yOffset += 3
       }
 
       doc.save(`liquidaciones_${new Date().toISOString().slice(0, 10)}.pdf`)
@@ -563,7 +785,7 @@ export default function LiquidacionesPage() {
     } finally {
       setExporting(null)
     }
-  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, searchText, toast])
+  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, toast])
 
   // ── Export XLSX ──
   const exportXLSX = useCallback(() => {
@@ -633,6 +855,20 @@ export default function LiquidacionesPage() {
           grupo.totalAbonos,
           grupo.totalNeto,
         ])
+        const gKey = grupo.vendedor
+        const gastos = Number(gastosViajeInput[gKey] || "0")
+        const salud = Number(descuentoSaludInput[gKey] || "0")
+        const totalARecibir = grupo.totalNeto - gastos - salud
+        rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
+        const creditos = grupo.facturas
+          .filter((f) => f.condicionPago === "Credito")
+          .reduce((s, f) => s + (f.vrFactura || 0), 0)
+        const creditosDevueltos = grupo.facturas
+          .filter((f) => f.condicionPago === "Credito")
+          .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
+        if (creditos > 0) {
+          rows.push(["Creditos: " + formatCurrency(creditos) + "  |  Dev. Creditos: " + formatCurrency(creditosDevueltos)])
+        }
         rows.push([])
       }
 
@@ -650,7 +886,197 @@ export default function LiquidacionesPage() {
     } finally {
       setExporting(null)
     }
-  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, toast])
+  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, toast])
+
+  // ── Export Comisiones PDF ──
+  const exportComisionesPDF = useCallback(async () => {
+    if (!comisionRows.length) return
+    setComExporting("pdf")
+    try {
+      const doc = new jsPDF({ orientation: "landscape" })
+      const pageW = doc.internal.pageSize.getWidth()
+
+      let yOffset = 15
+      doc.setFontSize(16)
+      doc.text("Comisiones", pageW / 2, yOffset, { align: "center" })
+      yOffset += 8
+
+      doc.setFontSize(9)
+      doc.setTextColor(100)
+      const filterParts: string[] = []
+      if (comFilterVendedor !== "todos") filterParts.push(`Vendedor: ${comFilterVendedor}`)
+      if (comFilterDesde) filterParts.push(`Desde: ${comFilterDesde}`)
+      if (comFilterHasta) filterParts.push(`Hasta: ${comFilterHasta}`)
+      if (filterParts.length) doc.text(filterParts.join("  |  "), pageW / 2, yOffset, { align: "center" })
+      yOffset += 7
+      doc.setTextColor(0)
+
+      const rowsPorVendedor: Record<string, ComisionRow[]> = {}
+      for (const row of comisionRows) {
+        if (!rowsPorVendedor[row.vendedor]) rowsPorVendedor[row.vendedor] = []
+        rowsPorVendedor[row.vendedor].push(row)
+      }
+
+      const tableHead = ["Referencia", "Descripción", "Cant", "Vr. Costo", "Total Costo", "Vr. Venta", "Total Venta", "%", "Comisión", "Utilidad"]
+
+      for (const [vendedor, rows] of Object.entries(rowsPorVendedor)) {
+        const pageH = doc.internal.pageSize.getHeight()
+        if (yOffset > pageH - 50) {
+          doc.addPage()
+          yOffset = 15
+        }
+
+        doc.setFontSize(12)
+        doc.setFont(undefined, "bold")
+        doc.text(vendedor, 14, yOffset)
+        yOffset += 6
+        doc.setFont(undefined, "normal")
+        doc.setFontSize(7)
+
+        const tableBody = rows.map((r) => [
+          r.codigo || "—",
+          r.nombre || "—",
+          r.cantidad,
+          { content: formatCurrency(r.vrCosto), styles: { halign: "right" } } as any,
+          { content: formatCurrency(r.totalCosto), styles: { halign: "right" } } as any,
+          { content: formatCurrency(r.vrVenta), styles: { halign: "right" } } as any,
+          { content: formatCurrency(r.totalVenta), styles: { halign: "right" } } as any,
+          `${r.pctComision}%`,
+          { content: formatCurrency(r.comision), styles: { halign: "right" } } as any,
+          { content: formatCurrency(r.utilidad), styles: { halign: "right" } } as any,
+        ])
+
+        const totalVenta = rows.reduce((s, r) => s + r.totalVenta, 0)
+        const totalCosto = rows.reduce((s, r) => s + r.totalCosto, 0)
+        const totalComision = rows.reduce((s, r) => s + r.comision, 0)
+        const totalUtilidad = rows.reduce((s, r) => s + r.utilidad, 0)
+
+        tableBody.push([
+          { content: "Total", colSpan: 2, styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6 } } as any,
+          { content: rows.reduce((s, r) => s + r.cantidad, 0), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6, halign: "center" } } as any,
+          { content: "", styles: { fillColor: [240, 240, 240] } } as any,
+          { content: formatCurrency(totalCosto), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6, halign: "right" } } as any,
+          { content: "", styles: { fillColor: [240, 240, 240] } } as any,
+          { content: formatCurrency(totalVenta), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6, halign: "right" } } as any,
+          { content: "—", styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6, halign: "center" } } as any,
+          { content: formatCurrency(totalComision), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6, halign: "right" } } as any,
+          { content: formatCurrency(totalUtilidad), styles: { fontStyle: "bold", fillColor: [240, 240, 240], fontSize: 6, halign: "right" } } as any,
+        ])
+
+        autoTable(doc, {
+          startY: yOffset,
+          head: [tableHead],
+          body: tableBody,
+          styles: { fontSize: 7, cellPadding: 2 },
+          headStyles: { fillColor: [59, 130, 246], textColor: 255, fontStyle: "bold", fontSize: 7 },
+          columnStyles: {
+            0: { cellWidth: 20 },
+            1: { cellWidth: 50 },
+            2: { cellWidth: 12, halign: "center" },
+            3: { cellWidth: 22, halign: "right" },
+            4: { cellWidth: 24, halign: "right" },
+            5: { cellWidth: 22, halign: "right" },
+            6: { cellWidth: 24, halign: "right" },
+            7: { cellWidth: 12, halign: "center" },
+            8: { cellWidth: 22, halign: "right" },
+            9: { cellWidth: 24, halign: "right" },
+          },
+          margin: { left: 14, right: 14 },
+        })
+
+        yOffset = (doc as any).lastAutoTable.finalY + 5
+      }
+
+      const pageH = doc.internal.pageSize.getHeight()
+      if (yOffset > pageH - 30) {
+        doc.addPage()
+        yOffset = 15
+      }
+      doc.setFontSize(10)
+      doc.setFont(undefined, "bold")
+      doc.text(
+        `Totales generales — Ventas: ${formatCurrency(comisionRows.reduce((s, r) => s + r.totalVenta, 0))}  |  Costos: ${formatCurrency(comisionRows.reduce((s, r) => s + r.totalCosto, 0))}  |  Comisiones: ${formatCurrency(comisionRows.reduce((s, r) => s + r.comision, 0))}  |  Utilidad: ${formatCurrency(comisionRows.reduce((s, r) => s + r.utilidad, 0))}`,
+        14, yOffset
+      )
+
+      doc.save(`comisiones_${new Date().toISOString().slice(0, 10)}.pdf`)
+      toast({ title: "PDF exportado", description: "Comisiones exportadas correctamente" })
+    } catch (err) {
+      toast({ title: "Error al exportar PDF", description: "Intenta de nuevo", variant: "destructive" })
+    } finally {
+      setComExporting(null)
+    }
+  }, [comisionRows, comFilterVendedor, comFilterDesde, comFilterHasta, toast])
+
+  // ── Export Comisiones XLSX ──
+  const exportComisionesXLSX = useCallback(() => {
+    if (!comisionRows.length) return
+    setComExporting("xlsx")
+    try {
+      const data: (string | number)[][] = []
+      data.push(["Comisiones"])
+      const filterParts: string[] = []
+      if (comFilterVendedor !== "todos") filterParts.push(`Vendedor: ${comFilterVendedor}`)
+      if (comFilterDesde) filterParts.push(`Desde: ${comFilterDesde}`)
+      if (comFilterHasta) filterParts.push(`Hasta: ${comFilterHasta}`)
+      if (filterParts.length) data.push([filterParts.join("  |  ")])
+      data.push([])
+
+      const rowsPorVendedor: Record<string, ComisionRow[]> = {}
+      for (const row of comisionRows) {
+        if (!rowsPorVendedor[row.vendedor]) rowsPorVendedor[row.vendedor] = []
+        rowsPorVendedor[row.vendedor].push(row)
+      }
+
+      for (const [vendedor, rows] of Object.entries(rowsPorVendedor)) {
+        data.push([vendedor])
+        data.push(["Referencia", "Descripción", "Cantidad", "Vr. Costo", "Total Costo", "Vr. Venta", "Total Venta", "% Comisión", "Comisión", "Utilidad"])
+        for (const r of rows) {
+          data.push([
+            r.codigo || "—",
+            r.nombre || "—",
+            r.cantidad,
+            r.vrCosto,
+            r.totalCosto,
+            r.vrVenta,
+            r.totalVenta,
+          `${r.pctComision}%`,
+            r.comision,
+            r.utilidad,
+          ])
+        }
+        const totalVenta = rows.reduce((s, r) => s + r.totalVenta, 0)
+        const totalCosto = rows.reduce((s, r) => s + r.totalCosto, 0)
+        const totalComision = rows.reduce((s, r) => s + r.comision, 0)
+        const totalUtilidad = rows.reduce((s, r) => s + r.utilidad, 0)
+        data.push([
+          "Total", "", rows.reduce((s, r) => s + r.cantidad, 0), "",
+          totalCosto, "", totalVenta, "—", totalComision, totalUtilidad,
+        ])
+        data.push([])
+      }
+
+      const allVenta = comisionRows.reduce((s, r) => s + r.totalVenta, 0)
+      const allCosto = comisionRows.reduce((s, r) => s + r.totalCosto, 0)
+      const allComision = comisionRows.reduce((s, r) => s + r.comision, 0)
+      const allUtilidad = comisionRows.reduce((s, r) => s + r.utilidad, 0)
+      data.push(["Totales generales", "", "", "", allCosto, "", allVenta, "—", allComision, allUtilidad])
+
+      const wb = XLSX.utils.book_new()
+      const ws = XLSX.utils.aoa_to_sheet(data)
+      ws["!cols"] = [
+        { wch: 18 }, { wch: 40 }, { wch: 10 }, { wch: 14 },
+        { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 14 },
+      ]
+      XLSX.utils.book_append_sheet(wb, ws, "Comisiones")
+      XLSX.writeFile(wb, `comisiones_${new Date().toISOString().slice(0, 10)}.xlsx`)
+      toast({ title: "Excel exportado", description: "Comisiones exportadas correctamente" })
+    } catch (err) {
+      toast({ title: "Error al exportar Excel", description: "Intenta de nuevo", variant: "destructive" })
+    } finally {
+      setComExporting(null)
+    }
+  }, [comisionRows, comFilterVendedor, comFilterDesde, comFilterHasta, toast])
 
   return (
     <ProtectedRoute>
@@ -678,7 +1104,7 @@ export default function LiquidacionesPage() {
               <button
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key)}
-                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px ${
+                className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium transition-all border-b-2 -mb-px cursor-pointer ${
                   activeTab === tab.key
                     ? "border-blue-600 text-blue-600 dark:border-blue-400 dark:text-blue-400"
                     : "border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300"
@@ -696,24 +1122,11 @@ export default function LiquidacionesPage() {
             {/* ── Filters ── */}
             <Card>
               <CardContent className="p-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <Label className="text-xs text-transparent select-none mb-1 block"> </Label>
-                    <div className="relative">
-                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                      <Input
-                        placeholder="Buscar vendedor..."
-                        value={searchText}
-                        onChange={(e) => setSearchText(e.target.value)}
-                        className="pl-8 h-9 text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <Label className="text-xs text-transparent select-none mb-1 block"> </Label>
+                    <Label className="text-xs text-slate-500 mb-1 block">Vendedor</Label>
                     <Select value={filterVendedor} onValueChange={setFilterVendedor}>
-                      <SelectTrigger className="h-9 text-sm">
+                      <SelectTrigger className="h-9 text-sm cursor-pointer">
                         <SelectValue placeholder="Todos los vendedores" />
                       </SelectTrigger>
                       <SelectContent>
@@ -731,7 +1144,7 @@ export default function LiquidacionesPage() {
                       type="date"
                       value={filterDesde}
                       onChange={(e) => setFilterDesde(e.target.value)}
-                      className="h-9 text-sm"
+                      className="h-9 text-sm cursor-pointer"
                     />
                   </div>
 
@@ -741,7 +1154,7 @@ export default function LiquidacionesPage() {
                       type="date"
                       value={filterHasta}
                       onChange={(e) => setFilterHasta(e.target.value)}
-                      className="h-9 text-sm"
+                      className="h-9 text-sm cursor-pointer"
                     />
                   </div>
                 </div>
@@ -778,7 +1191,6 @@ export default function LiquidacionesPage() {
                       variant="ghost"
                       size="sm"
                       onClick={() => {
-                        setSearchText("")
                         setFilterVendedor("todos")
                         setFilterDesde("")
                         setFilterHasta("")
@@ -920,8 +1332,25 @@ export default function LiquidacionesPage() {
                                             <TableCell className="py-2 px-3 text-xs text-center text-slate-500 font-mono">
                                               {idx + 1}
                                             </TableCell>
-                                            <TableCell className="py-2 px-3 text-xs font-mono text-blue-600 font-medium">
-                                              {factura.noFactura || "—"}
+                                            <TableCell className="py-2 px-3 text-xs font-mono">
+                                              <button
+                                                onClick={async () => {
+                                                  if (previewFacturaUrl) { URL.revokeObjectURL(previewFacturaUrl); setPreviewFacturaUrl("") }
+                                                  setPreviewFactura(factura)
+                                                  setPreviewFacturaLoading(true)
+                                                  try {
+                                                    const blob = await generateFacturaPdfBlob(factura)
+                                                    setPreviewFacturaUrl(URL.createObjectURL(blob))
+                                                  } catch {
+                                                    toast({ title: "Error al generar vista previa", variant: "destructive" })
+                                                  } finally {
+                                                    setPreviewFacturaLoading(false)
+                                                  }
+                                                }}
+                                                className="text-blue-600 hover:text-blue-800 hover:underline underline-offset-2 transition-colors cursor-pointer"
+                                              >
+                                                {factura.noFactura || "—"}
+                                              </button>
                                             </TableCell>
                                             <TableCell className="py-2 px-3 text-xs">
                                               <span className="flex items-center gap-1">
@@ -1155,6 +1584,392 @@ export default function LiquidacionesPage() {
             </>
             )}
           </>
+        )}
+
+        {activeTab === "comisiones" && (
+          <div className="space-y-4">
+            {/* ── Comisiones Filters ── */}
+            <Card>
+              <CardContent className="p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <Label className="text-xs text-slate-500 mb-1 block">Vendedor</Label>
+                    <Select value={comFilterVendedor} onValueChange={setComFilterVendedor}>
+                      <SelectTrigger className="h-9 text-sm cursor-pointer">
+                        <SelectValue placeholder="Todos los vendedores" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="todos">Todos los vendedores</SelectItem>
+                        {vendedoresLista.map((v) => (
+                          <SelectItem key={v} value={v}>{v}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label className="text-xs text-slate-500 mb-1 block">Desde</Label>
+                    <Input
+                      type="date"
+                      value={comFilterDesde}
+                      onChange={(e) => setComFilterDesde(e.target.value)}
+                      className="h-9 text-sm cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <Label className="text-xs text-slate-500 mb-1 block">Hasta</Label>
+                    <Input
+                      type="date"
+                      value={comFilterHasta}
+                      onChange={(e) => setComFilterHasta(e.target.value)}
+                      className="h-9 text-sm cursor-pointer"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <div className="text-xs text-slate-400">
+                    {comisionRows.length > 0 && (
+                      <span>{comisionRows.length} línea{comisionRows.length !== 1 ? "s" : ""} · {new Set(comisionRows.map(r => r.vendedor)).size} vendedor{new Set(comisionRows.map(r => r.vendedor)).size !== 1 ? "es" : ""}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={exportComisionesPDF}
+                      disabled={comExporting === "pdf" || !comisionRows.length}
+                      className="h-8 text-xs gap-1.5"
+                    >
+                      {comExporting === "pdf" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5 text-red-500" />}
+                      PDF
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={exportComisionesXLSX}
+                      disabled={comExporting === "xlsx" || !comisionRows.length}
+                      className="h-8 text-xs gap-1.5"
+                    >
+                      {comExporting === "xlsx" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />}
+                      Excel
+                    </Button>
+                    <div className="w-px h-5 bg-slate-200 dark:bg-slate-700" />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setComFilterVendedor("todos")
+                        setComFilterDesde("")
+                        setComFilterHasta("")
+                      }}
+                      className="h-8 text-xs text-slate-500 hover:text-slate-900"
+                    >
+                      Limpiar filtros
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* ── Tabla de comisiones ── */}
+            {comisionRows.length === 0 ? (
+              <Card>
+                <CardContent className="p-12 text-center text-slate-500">
+                  No hay datos de comisiones para mostrar
+                </CardContent>
+              </Card>
+            ) : (
+              (() => {
+                const rowsPorVendedor: Record<string, ComisionRow[]> = {}
+                for (const row of comisionRows) {
+                  if (!rowsPorVendedor[row.vendedor]) rowsPorVendedor[row.vendedor] = []
+                  rowsPorVendedor[row.vendedor].push(row)
+                }
+
+                return (
+                  <div className="space-y-6">
+                    {Object.entries(rowsPorVendedor).map(([vendedor, rows]) => {
+                      const totalVenta = rows.reduce((s, r) => s + r.totalVenta, 0)
+                      const totalCosto = rows.reduce((s, r) => s + r.totalCosto, 0)
+                      const totalComision = rows.reduce((s, r) => s + r.comision, 0)
+                      const totalUtilidad = rows.reduce((s, r) => s + r.utilidad, 0)
+                      const comPage = comPagePorVendedor[vendedor] || 1
+                      const comTotalPages = Math.ceil(rows.length / COM_ITEMS_PER_PAGE)
+                      const comStartIdx = (comPage - 1) * COM_ITEMS_PER_PAGE
+                      const comEndIdx = Math.min(comStartIdx + COM_ITEMS_PER_PAGE, rows.length)
+                      const paginatedRows = rows.slice(comStartIdx, comEndIdx)
+                      const setComPage = (p: number) => setComPagePorVendedor((prev) => ({ ...prev, [vendedor]: p }))
+
+                      return (
+                        <Card key={vendedor} className="overflow-hidden border-t-4 border-t-emerald-500">
+                          <div className="sticky top-0 z-10">
+                            <button
+                              type="button"
+                              onClick={() => toggleComVendedor(vendedor)}
+                              className="w-full text-left"
+                            >
+                              <CardHeader className="bg-gradient-to-r from-emerald-50 to-white dark:from-emerald-950/20 dark:to-slate-900 py-3 px-4 hover:brightness-95 dark:hover:brightness-110 transition-all cursor-pointer">
+                                <div className="flex items-center gap-3">
+                                  {comExpandedVendedores.has(vendedor)
+                                    ? <ChevronDown className="h-4 w-4 text-emerald-500 shrink-0" />
+                                    : <ChevronRight className="h-4 w-4 text-emerald-500 shrink-0" />
+                                  }
+                                  <User className="h-5 w-5 text-emerald-600 shrink-0" />
+                                  <CardTitle className="text-base font-bold text-slate-900 dark:text-white">
+                                    {vendedor}
+                                  </CardTitle>
+                                  <span className="text-xs text-slate-400 ml-auto">
+                                    {rows.length} producto{rows.length !== 1 ? "s" : ""} · Venta: {formatCurrency(totalVenta)} · Comisión: {formatCurrency(totalComision)} · Utilidad: {formatCurrency(totalUtilidad)}
+                                  </span>
+                                </div>
+                              </CardHeader>
+                            </button>
+                          </div>
+                          {comExpandedVendedores.has(vendedor) && (
+                          <CardContent className="p-0">
+                            {/* ── Totales por vendedor ── */}
+                            <div className="border-b border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/40">
+                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                                <div>
+                                  <span className="text-slate-500">Total Venta:</span>
+                                  <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalVenta)}</p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Total Costo:</span>
+                                  <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalCosto)}</p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Comisión:</span>
+                                  <p className="font-bold text-amber-600 tabular-nums">{formatCurrency(totalComision)}</p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Utilidad:</span>
+                                  <p className="font-bold text-emerald-600 tabular-nums">{formatCurrency(totalUtilidad)}</p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Margen:</span>
+                                  <p className="font-bold text-blue-600 tabular-nums">{totalVenta > 0 ? ((totalUtilidad / totalVenta) * 100).toFixed(1) : "0.0"}%</p>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* ── Tabla ── */}
+                            <div className="overflow-x-auto">
+                              <Table>
+                                <TableHeader>
+                                  <TableRow className="bg-slate-100 dark:bg-slate-800">
+                                    <TableHead className="font-bold text-xs py-2 px-3 w-10">#</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3">Factura</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3">Referencia</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-center">Cant</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3">Descripción</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-center w-12">PV</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-right">Vr. Costo</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-right">Total Costo</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-right">Vr. Venta</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-right">Total Venta</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-right">% Comisión</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-right">Comisión</TableHead>
+                                    <TableHead className="font-bold text-xs py-2 px-3 text-right">Utilidad</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {paginatedRows.map((row, idx) => {
+                                    const globalIdx = comStartIdx + idx
+                                    return (
+                                    <TableRow key={`${row.noFactura}-${row.codigo}-${globalIdx}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                                      <TableCell className="py-2 px-3 text-xs text-center text-slate-500 font-mono">{globalIdx + 1}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs font-mono text-slate-600">
+                                        <button
+                                          onClick={async () => {
+                                            if (previewFacturaUrl) { URL.revokeObjectURL(previewFacturaUrl); setPreviewFacturaUrl("") }
+                                            for (const g of grupos || []) {
+                                              const f = g.facturas.find(fa => fa.noFactura === row.noFactura)
+                                              if (f) {
+                                                setPreviewFactura(f)
+                                                setPreviewFacturaLoading(true)
+                                                try {
+                                                  const blob = await generateFacturaPdfBlob(f)
+                                                  setPreviewFacturaUrl(URL.createObjectURL(blob))
+                                                } catch {
+                                                  toast({ title: "Error al generar vista previa", variant: "destructive" })
+                                                } finally {
+                                                  setPreviewFacturaLoading(false)
+                                                }
+                                                break
+                                              }
+                                            }
+                                          }}
+                                          className="text-blue-600 hover:text-blue-800 hover:underline underline-offset-2 transition-colors cursor-pointer"
+                                        >
+                                          {row.noFactura || "—"}
+                                        </button>
+                                      </TableCell>
+                                      <TableCell className="py-2 px-3 text-xs font-mono text-blue-600 font-medium">{row.codigo || "—"}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-center font-mono">{row.cantidad}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs max-w-[200px] truncate">{row.nombre || "—"}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-center font-mono">
+                                        {row.precioTier !== "—" ? (
+                                          <span className={`inline-flex items-center justify-center w-14 h-5 rounded text-[10px] font-bold ${
+                                            row.precioTier === "Base"
+                                              ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300"
+                                              : row.precioTier === "Aleatorio"
+                                              ? "bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300"
+                                              : "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
+                                          }`}>
+                                            {row.precioTier}
+                                          </span>
+                                        ) : (
+                                          <span className="text-slate-300">—</span>
+                                        )}
+                                      </TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums">{formatCurrency(row.vrCosto)}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums">{formatCurrency(row.totalCosto)}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums">{formatCurrency(row.vrVenta)}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums font-medium">{formatCurrency(row.totalVenta)}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums">{row.pctComision}%</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums text-amber-600 font-medium">{formatCurrency(row.comision)}</TableCell>
+                                      <TableCell className="py-2 px-3 text-xs text-right font-mono tabular-nums font-bold text-emerald-600">{formatCurrency(row.utilidad)}</TableCell>
+                                    </TableRow>
+                                  )})}
+                                </TableBody>
+                              </Table>
+                            </div>
+
+                            {/* ── Paginación ── */}
+                            {comTotalPages > 1 && (
+                              <div className="flex items-center justify-between px-4 py-2 border-t border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                                <span className="text-xs text-slate-500">
+                                  Mostrando {comStartIdx + 1}–{comEndIdx} de {rows.length}
+                                </span>
+                                <div className="flex items-center gap-1">
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 text-xs"
+                                    disabled={comPage <= 1}
+                                    onClick={() => setComPage(comPage - 1)}
+                                  >
+                                    <ChevronLeft className="h-3 w-3" />
+                                    Anterior
+                                  </Button>
+                                  <span className="text-xs text-slate-500 px-2">
+                                    {comPage} / {comTotalPages}
+                                  </span>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-7 text-xs"
+                                    disabled={comPage >= comTotalPages}
+                                    onClick={() => setComPage(comPage + 1)}
+                                  >
+                                    Siguiente
+                                    <ChevronRight className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* ── Totales por vendedor (abajo) ── */}
+                            <div className="border-t border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/40">
+                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                                <div>
+                                  <span className="text-slate-500">Total Venta:</span>
+                                  <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalVenta)}</p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Total Costo:</span>
+                                  <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalCosto)}</p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Comisión:</span>
+                                  <p className="font-bold text-amber-600 tabular-nums">{formatCurrency(totalComision)}</p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Utilidad:</span>
+                                  <p className="font-bold text-emerald-600 tabular-nums">{formatCurrency(totalUtilidad)}</p>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500">Margen:</span>
+                                  <p className="font-bold text-blue-600 tabular-nums">{totalVenta > 0 ? ((totalUtilidad / totalVenta) * 100).toFixed(1) : "0.0"}%</p>
+                                </div>
+                              </div>
+                            </div>
+                          </CardContent>
+                          )}
+                        </Card>
+                      )
+                    })}
+
+                    {/* ── Totales generales ── */}
+                    <Card className="bg-gradient-to-r from-emerald-50 to-blue-50 dark:from-emerald-950/10 dark:to-blue-950/10">
+                      <CardContent className="p-4">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+                          <div>
+                            <span className="text-xs text-slate-500">Total Ventas</span>
+                            <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.totalVenta, 0))}</p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-slate-500">Total Costos</span>
+                            <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.totalCosto, 0))}</p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-slate-500">Total Comisiones</span>
+                            <p className="text-lg font-bold text-amber-600 tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.comision, 0))}</p>
+                          </div>
+                          <div>
+                            <span className="text-xs text-slate-500">Total Utilidad</span>
+                            <p className="text-lg font-bold text-emerald-600 tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.utilidad, 0))}</p>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+                )
+              })()
+            )}
+
+            {/* ── Preview Factura ── */}
+            <Dialog open={!!previewFactura} onOpenChange={(open) => { if (!open) { setPreviewFactura(null); if (previewFacturaUrl) { URL.revokeObjectURL(previewFacturaUrl); setPreviewFacturaUrl("") } } }}>
+              <DialogContent className="max-w-6xl max-h-[90vh] h-[90vh] flex flex-col">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-base">
+                    <FileText className="h-4 w-4 text-blue-600" />
+                    Factura {previewFactura?.noFactura}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="ml-auto h-7 text-xs gap-1"
+                      onClick={() => previewFacturaUrl && window.open(previewFacturaUrl, "_blank")}
+                      disabled={!previewFacturaUrl}
+                    >
+                      <Eye className="h-3 w-3" />
+                      Abrir en nueva pestaña
+                    </Button>
+                  </DialogTitle>
+                </DialogHeader>
+                <div className="flex-1 min-h-0 rounded-lg overflow-hidden bg-muted/20">
+                  {previewFacturaLoading ? (
+                    <div className="flex items-center justify-center h-full">
+                      <div className="flex flex-col items-center gap-3">
+                        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+                        <span className="text-sm text-slate-500">Generando vista previa...</span>
+                      </div>
+                    </div>
+                  ) : previewFacturaUrl ? (
+                    <embed
+                      src={previewFacturaUrl + "#toolbar=1&navpanes=0&scrollbar=1&zoom=page-fit"}
+                      type="application/pdf"
+                      className="h-full w-full"
+                    />
+                  ) : (
+                    <div className="flex items-center justify-center h-full text-sm text-slate-400">
+                      No se pudo generar la vista previa.
+                    </div>
+                  )}
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
         )}
       </div>
     </ProtectedRoute>
