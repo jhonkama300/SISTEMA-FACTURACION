@@ -182,6 +182,7 @@ export default function LiquidacionesPage() {
   const [gastosViajeInput, setGastosViajeInput] = useState<Record<string, string>>({})
   const [descuentoSaludInput, setDescuentoSaludInput] = useState<Record<string, string>>({})
   const [descuentoVendedorInput, setDescuentoVendedorInput] = useState<Record<string, string>>({})
+  const [efectivoRecibidoInput, setEfectivoRecibidoInput] = useState<Record<string, string>>({})
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
   const [abonosEdit, setAbonosEdit] = useState<Record<string, string>>({})
   const debounceAbono = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
@@ -217,9 +218,11 @@ export default function LiquidacionesPage() {
   descuentoSaludRef.current = descuentoSaludInput
   const descuentoVendedorRef = useRef(descuentoVendedorInput)
   descuentoVendedorRef.current = descuentoVendedorInput
+  const efectivoRecibidoRef = useRef(efectivoRecibidoInput)
+  efectivoRecibidoRef.current = efectivoRecibidoInput
   const debounceSave = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
-  const saveGastosConfig = useCallback(async (vendedor: string, fecha: string, gastosViaje: number, descuentoSalud: number, descuentoVendedor: number) => {
+  const saveGastosConfig = useCallback(async (vendedor: string, fecha: string, gastosViaje: number, descuentoSalud: number, descuentoVendedor: number, efectivoRecibido: number) => {
     try {
       const insforge = getInsforge()
       const { error } = await insforge.database.rpc("upsert_liquidaciones_gastos", {
@@ -228,6 +231,7 @@ export default function LiquidacionesPage() {
         p_gastos_viaje: gastosViaje,
         p_descuento_salud: descuentoSalud,
         p_descuento_vendedor: descuentoVendedor,
+        p_efectivo_recibido: efectivoRecibido,
       })
       if (error) {
         const errObj = error as any
@@ -264,7 +268,8 @@ export default function LiquidacionesPage() {
       const gastosViaje = Number(gastosViajeRef.current[key] || "0")
       const descuentoSalud = Number(descuentoSaludRef.current[key] || "0")
       const descuentoVendedor = Number(descuentoVendedorRef.current[key] || "0")
-      await saveGastosConfig(key, "general", gastosViaje, descuentoSalud, descuentoVendedor)
+      const efectivoRecibido = Number(efectivoRecibidoRef.current[key] || "0")
+      await saveGastosConfig(key, "general", gastosViaje, descuentoSalud, descuentoVendedor, efectivoRecibido)
     }, 600)
   }, [saveGastosConfig])
 
@@ -276,6 +281,7 @@ export default function LiquidacionesPage() {
       const gastos: Record<string, string> = {}
       const salud: Record<string, string> = {}
       const descuentoVend: Record<string, string> = {}
+      const efectivo: Record<string, string> = {}
       const seenVendedor = new Set<string>()
       const rows = (data as Array<Record<string, unknown>>).sort(
         (a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""))
@@ -287,10 +293,11 @@ export default function LiquidacionesPage() {
         if (row.gastos_viaje) gastos[vendedor] = String(row.gastos_viaje)
         if (row.descuento_salud) salud[vendedor] = String(row.descuento_salud)
         if (row.descuento_vendedor) descuentoVend[vendedor] = String(row.descuento_vendedor)
+        if (row.efectivo_recibido) efectivo[vendedor] = String(row.efectivo_recibido)
       }
-      return { gastos, salud, descuentoVendedor: descuentoVend }
+      return { gastos, salud, descuentoVendedor: descuentoVend, efectivoRecibido: efectivo }
     }
-    return { gastos: {} as Record<string, string>, salud: {} as Record<string, string>, descuentoVendedor: {} as Record<string, string> }
+    return { gastos: {} as Record<string, string>, salud: {} as Record<string, string>, descuentoVendedor: {} as Record<string, string>, efectivoRecibido: {} as Record<string, string> }
   }, [])
   const { data: gastosData } = useRealtimeData(loadGastos, ["liquidaciones_gastos"])
   useEffect(() => {
@@ -298,6 +305,7 @@ export default function LiquidacionesPage() {
       setGastosViajeInput(gastosData.gastos)
       setDescuentoSaludInput(gastosData.salud)
       setDescuentoVendedorInput(gastosData.descuentoVendedor)
+      setEfectivoRecibidoInput(gastosData.efectivoRecibido)
     }
   }, [gastosData])
 
@@ -543,13 +551,20 @@ export default function LiquidacionesPage() {
     scheduleSave(key)
   }
 
+  const handleEfectivoRecibidoChange = (key: string, value: string) => {
+    const cleaned = value.replace(/[^0-9]/g, "")
+    setEfectivoRecibidoInput((prev) => ({ ...prev, [key]: cleaned }))
+    scheduleSave(key)
+  }
+
   const getGastosViaje = (key: string) => Number(gastosViajeInput[key] || "0")
   const getDescuentoSalud = (key: string) => Number(descuentoSaludInput[key] || "0")
   const getDescuentoVendedor = (key: string) => Number(descuentoVendedorInput[key] || "0")
+  const getEfectivoRecibido = (key: string) => Number(efectivoRecibidoInput[key] || "0")
 
   const getTotalARecibir = (grupo: GrupoLiquidacion) => {
     const key = grupo.vendedor
-    return grupo.totalNeto - getGastosViaje(key) - getDescuentoSalud(key) - getDescuentoVendedor(key)
+    return grupo.totalNeto - getGastosViaje(key) - getDescuentoSalud(key) - getDescuentoVendedor(key) - getEfectivoRecibido(key)
   }
 
   const toggleGroup = (key: string) => {
@@ -776,10 +791,11 @@ export default function LiquidacionesPage() {
         const gastos = Number(gastosViajeInput[gKey] || "0")
         const salud = Number(descuentoSaludInput[gKey] || "0")
         const descVendedor = Number(descuentoVendedorInput[gKey] || "0")
-        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor
+        const efectivo = Number(efectivoRecibidoInput[gKey] || "0")
+        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor - efectivo
         doc.setFont(undefined, "normal")
         doc.setFontSize(7)
-        doc.text(`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`, 14, yOffset)
+        doc.text(`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Efectivo Recibido: ${formatCurrency(efectivo)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`, 14, yOffset)
         yOffset += 5
 
         // Créditos
@@ -804,7 +820,7 @@ export default function LiquidacionesPage() {
     } finally {
       setExporting(null)
     }
-  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, descuentoVendedorInput, toast])
+  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, descuentoVendedorInput, efectivoRecibidoInput, toast])
 
   // ── Export XLSX ──
   const exportXLSX = useCallback(() => {
@@ -878,8 +894,9 @@ export default function LiquidacionesPage() {
         const gastos = Number(gastosViajeInput[gKey] || "0")
         const salud = Number(descuentoSaludInput[gKey] || "0")
         const descVendedor = Number(descuentoVendedorInput[gKey] || "0")
-        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor
-        rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
+        const efectivo = Number(efectivoRecibidoInput[gKey] || "0")
+        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor - efectivo
+        rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Efectivo Recibido: ${formatCurrency(efectivo)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
         const creditos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + getEffectiveVrFactura(f), 0)
@@ -906,7 +923,7 @@ export default function LiquidacionesPage() {
     } finally {
       setExporting(null)
     }
-  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, descuentoVendedorInput, toast])
+  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, descuentoVendedorInput, efectivoRecibidoInput, toast])
 
   // ── Export Comisiones PDF ──
   const exportComisionesPDF = useCallback(async () => {
@@ -1487,7 +1504,7 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
                                 </div>
                               </div>
 
-                               {/* ── Gastos Viaje + Desc. Salud + Desc. Vendedor ── */}
+                               {/* ── Gastos Viaje + Desc. Salud + Desc. Vendedor + Efectivo Recibido ── */}
                                <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-3">
                                  <div className="flex flex-wrap items-center gap-4">
                                    <div className="flex items-center gap-2">
@@ -1520,6 +1537,17 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
                                        placeholder="$0"
                                        value={descuentoVendedorInput[grupoKey] ?? ""}
                                        onChange={(e) => handleDescuentoVendedorChange(grupoKey, e.target.value)}
+                                       className="h-8 text-sm font-mono w-28"
+                                     />
+                                   </div>
+                                   <div className="flex items-center gap-2">
+                                     <Label className="text-xs text-slate-500 whitespace-nowrap">Efectivo Recibido:</Label>
+                                     <Input
+                                       type="text"
+                                       inputMode="numeric"
+                                       placeholder="$0"
+                                       value={efectivoRecibidoInput[grupoKey] ?? ""}
+                                       onChange={(e) => handleEfectivoRecibidoChange(grupoKey, e.target.value)}
                                        className="h-8 text-sm font-mono w-28"
                                      />
                                    </div>
