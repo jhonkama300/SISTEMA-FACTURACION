@@ -181,6 +181,7 @@ export default function LiquidacionesPage() {
   const [vendedoresLista, setVendedoresLista] = useState<string[]>([])
   const [gastosViajeInput, setGastosViajeInput] = useState<Record<string, string>>({})
   const [descuentoSaludInput, setDescuentoSaludInput] = useState<Record<string, string>>({})
+  const [descuentoVendedorInput, setDescuentoVendedorInput] = useState<Record<string, string>>({})
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
   const [abonosEdit, setAbonosEdit] = useState<Record<string, string>>({})
   const debounceAbono = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
@@ -214,9 +215,11 @@ export default function LiquidacionesPage() {
   gastosViajeRef.current = gastosViajeInput
   const descuentoSaludRef = useRef(descuentoSaludInput)
   descuentoSaludRef.current = descuentoSaludInput
+  const descuentoVendedorRef = useRef(descuentoVendedorInput)
+  descuentoVendedorRef.current = descuentoVendedorInput
   const debounceSave = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
-  const saveGastosConfig = useCallback(async (vendedor: string, fecha: string, gastosViaje: number, descuentoSalud: number) => {
+  const saveGastosConfig = useCallback(async (vendedor: string, fecha: string, gastosViaje: number, descuentoSalud: number, descuentoVendedor: number) => {
     try {
       const insforge = getInsforge()
       const { error } = await insforge.database.rpc("upsert_liquidaciones_gastos", {
@@ -224,6 +227,7 @@ export default function LiquidacionesPage() {
         p_fecha: fecha,
         p_gastos_viaje: gastosViaje,
         p_descuento_salud: descuentoSalud,
+        p_descuento_vendedor: descuentoVendedor,
       })
       if (error) {
         const errObj = error as any
@@ -259,7 +263,8 @@ export default function LiquidacionesPage() {
       if (!key) return
       const gastosViaje = Number(gastosViajeRef.current[key] || "0")
       const descuentoSalud = Number(descuentoSaludRef.current[key] || "0")
-      await saveGastosConfig(key, "general", gastosViaje, descuentoSalud)
+      const descuentoVendedor = Number(descuentoVendedorRef.current[key] || "0")
+      await saveGastosConfig(key, "general", gastosViaje, descuentoSalud, descuentoVendedor)
     }, 600)
   }, [saveGastosConfig])
 
@@ -270,6 +275,7 @@ export default function LiquidacionesPage() {
     if (data) {
       const gastos: Record<string, string> = {}
       const salud: Record<string, string> = {}
+      const descuentoVend: Record<string, string> = {}
       const seenVendedor = new Set<string>()
       const rows = (data as Array<Record<string, unknown>>).sort(
         (a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""))
@@ -280,16 +286,18 @@ export default function LiquidacionesPage() {
         seenVendedor.add(vendedor)
         if (row.gastos_viaje) gastos[vendedor] = String(row.gastos_viaje)
         if (row.descuento_salud) salud[vendedor] = String(row.descuento_salud)
+        if (row.descuento_vendedor) descuentoVend[vendedor] = String(row.descuento_vendedor)
       }
-      return { gastos, salud }
+      return { gastos, salud, descuentoVendedor: descuentoVend }
     }
-    return { gastos: {} as Record<string, string>, salud: {} as Record<string, string> }
+    return { gastos: {} as Record<string, string>, salud: {} as Record<string, string>, descuentoVendedor: {} as Record<string, string> }
   }, [])
   const { data: gastosData } = useRealtimeData(loadGastos, ["liquidaciones_gastos"])
   useEffect(() => {
     if (gastosData) {
       setGastosViajeInput(gastosData.gastos)
       setDescuentoSaludInput(gastosData.salud)
+      setDescuentoVendedorInput(gastosData.descuentoVendedor)
     }
   }, [gastosData])
 
@@ -529,12 +537,19 @@ export default function LiquidacionesPage() {
     scheduleSave(key)
   }
 
+  const handleDescuentoVendedorChange = (key: string, value: string) => {
+    const cleaned = value.replace(/[^0-9]/g, "")
+    setDescuentoVendedorInput((prev) => ({ ...prev, [key]: cleaned }))
+    scheduleSave(key)
+  }
+
   const getGastosViaje = (key: string) => Number(gastosViajeInput[key] || "0")
   const getDescuentoSalud = (key: string) => Number(descuentoSaludInput[key] || "0")
+  const getDescuentoVendedor = (key: string) => Number(descuentoVendedorInput[key] || "0")
 
   const getTotalARecibir = (grupo: GrupoLiquidacion) => {
     const key = grupo.vendedor
-    return grupo.totalNeto - getGastosViaje(key) - getDescuentoSalud(key)
+    return grupo.totalNeto - getGastosViaje(key) - getDescuentoSalud(key) - getDescuentoVendedor(key)
   }
 
   const toggleGroup = (key: string) => {
@@ -760,10 +775,11 @@ export default function LiquidacionesPage() {
         const gKey = grupo.vendedor
         const gastos = Number(gastosViajeInput[gKey] || "0")
         const salud = Number(descuentoSaludInput[gKey] || "0")
-        const totalARecibir = grupo.totalNeto - gastos - salud
+        const descVendedor = Number(descuentoVendedorInput[gKey] || "0")
+        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor
         doc.setFont(undefined, "normal")
         doc.setFontSize(7)
-        doc.text(`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`, 14, yOffset)
+        doc.text(`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`, 14, yOffset)
         yOffset += 5
 
         // Créditos
@@ -788,7 +804,7 @@ export default function LiquidacionesPage() {
     } finally {
       setExporting(null)
     }
-  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, toast])
+  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, descuentoVendedorInput, toast])
 
   // ── Export XLSX ──
   const exportXLSX = useCallback(() => {
@@ -861,8 +877,9 @@ export default function LiquidacionesPage() {
         const gKey = grupo.vendedor
         const gastos = Number(gastosViajeInput[gKey] || "0")
         const salud = Number(descuentoSaludInput[gKey] || "0")
-        const totalARecibir = grupo.totalNeto - gastos - salud
-        rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
+        const descVendedor = Number(descuentoVendedorInput[gKey] || "0")
+        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor
+        rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
         const creditos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + getEffectiveVrFactura(f), 0)
@@ -889,7 +906,7 @@ export default function LiquidacionesPage() {
     } finally {
       setExporting(null)
     }
-  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, toast])
+  }, [gruposFiltrados, filterVendedor, filterDesde, filterHasta, gastosViajeInput, descuentoSaludInput, descuentoVendedorInput, toast])
 
   // ── Export Comisiones PDF ──
   const exportComisionesPDF = useCallback(async () => {
@@ -988,6 +1005,19 @@ export default function LiquidacionesPage() {
         })
 
         yOffset = (doc as any).lastAutoTable.finalY + 5
+
+        const descSalud = getDescuentoSalud(vendedor)
+        const descVendedor = getDescuentoVendedor(vendedor)
+        if (descSalud > 0 || descVendedor > 0) {
+          doc.setFontSize(7)
+          doc.setFont(undefined, "normal")
+          let descLine = ""
+          if (descSalud > 0) descLine += `Desc. Salud: -${formatCurrency(descSalud)}  `
+          if (descVendedor > 0) descLine += `Desc. Vendedor: -${formatCurrency(descVendedor)}  `
+          descLine += `Comisión Neta: ${formatCurrency(totalComision - descSalud - descVendedor)}`
+          doc.text(descLine, 14, yOffset)
+          yOffset += 5
+        }
       }
 
       const pageH = doc.internal.pageSize.getHeight()
@@ -1009,7 +1039,7 @@ export default function LiquidacionesPage() {
     } finally {
       setComExporting(null)
     }
-  }, [comisionRows, comFilterVendedor, comFilterDesde, comFilterHasta, toast])
+  }, [comisionRows, comFilterVendedor, comFilterDesde, comFilterHasta, descuentoSaludInput, descuentoVendedorInput, toast])
 
   // ── Export Comisiones XLSX ──
   const exportComisionesXLSX = useCallback(() => {
@@ -1056,6 +1086,13 @@ export default function LiquidacionesPage() {
           "Total", "", rows.reduce((s, r) => s + r.cantidad, 0), "",
           totalCosto, "", totalVenta, "—", totalComision, totalUtilidad,
         ])
+        const descSalud = getDescuentoSalud(vendedor)
+        const descVendedor = getDescuentoVendedor(vendedor)
+        if (descSalud > 0 || descVendedor > 0) {
+          if (descSalud > 0) data.push(["", "", "", "", "", "", "", "Desc. Salud", `-${descSalud}`, `-${descSalud}`])
+          if (descVendedor > 0) data.push(["", "", "", "", "", "", "", "Desc. Vendedor", `-${descVendedor}`, `-${descVendedor}`])
+          data.push(["", "", "", "", "", "", "", "Comisión Neta", totalComision - descSalud - descVendedor, totalUtilidad])
+        }
         data.push([])
       }
 
@@ -1079,7 +1116,7 @@ export default function LiquidacionesPage() {
     } finally {
       setComExporting(null)
     }
-  }, [comisionRows, comFilterVendedor, comFilterDesde, comFilterHasta, toast])
+  }, [comisionRows, comFilterVendedor, comFilterDesde, comFilterHasta, descuentoSaludInput, descuentoVendedorInput, toast])
 
   return (
     <ProtectedRoute>
@@ -1450,33 +1487,44 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
                                 </div>
                               </div>
 
-                              {/* ── Gastos Viaje + Desc. Salud (general por vendedor) ── */}
-                              <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-3">
-                                <div className="flex flex-wrap items-center gap-4">
-                                  <div className="flex items-center gap-2">
-                                    <Label className="text-xs text-slate-500 whitespace-nowrap">Gastos Viaje:</Label>
-                                    <Input
-                                      type="text"
-                                      inputMode="numeric"
-                                      placeholder="$0"
-                                      value={gastosViajeInput[grupoKey] ?? ""}
-                                      onChange={(e) => handleGastosViajeChange(grupoKey, e.target.value)}
-                                      className="h-8 text-sm font-mono w-28"
-                                    />
-                                  </div>
-                                  <div className="flex items-center gap-2">
-                                    <Label className="text-xs text-slate-500 whitespace-nowrap">Desc. Salud:</Label>
-                                    <Input
-                                      type="text"
-                                      inputMode="numeric"
-                                      placeholder="$0"
-                                      value={descuentoSaludInput[grupoKey] ?? ""}
-                                      onChange={(e) => handleDescuentoSaludChange(grupoKey, e.target.value)}
-                                      className="h-8 text-sm font-mono w-28"
-                                    />
-                                  </div>
-                                </div>
-                              </div>
+                               {/* ── Gastos Viaje + Desc. Salud + Desc. Vendedor ── */}
+                               <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-3">
+                                 <div className="flex flex-wrap items-center gap-4">
+                                   <div className="flex items-center gap-2">
+                                     <Label className="text-xs text-slate-500 whitespace-nowrap">Gastos Viaje:</Label>
+                                     <Input
+                                       type="text"
+                                       inputMode="numeric"
+                                       placeholder="$0"
+                                       value={gastosViajeInput[grupoKey] ?? ""}
+                                       onChange={(e) => handleGastosViajeChange(grupoKey, e.target.value)}
+                                       className="h-8 text-sm font-mono w-28"
+                                     />
+                                   </div>
+                                   <div className="flex items-center gap-2">
+                                     <Label className="text-xs text-slate-500 whitespace-nowrap">Desc. Salud:</Label>
+                                     <Input
+                                       type="text"
+                                       inputMode="numeric"
+                                       placeholder="$0"
+                                       value={descuentoSaludInput[grupoKey] ?? ""}
+                                       onChange={(e) => handleDescuentoSaludChange(grupoKey, e.target.value)}
+                                       className="h-8 text-sm font-mono w-28"
+                                     />
+                                   </div>
+                                   <div className="flex items-center gap-2">
+                                     <Label className="text-xs text-slate-500 whitespace-nowrap">Desc. Vendedor:</Label>
+                                     <Input
+                                       type="text"
+                                       inputMode="numeric"
+                                       placeholder="$0"
+                                       value={descuentoVendedorInput[grupoKey] ?? ""}
+                                       onChange={(e) => handleDescuentoVendedorChange(grupoKey, e.target.value)}
+                                       className="h-8 text-sm font-mono w-28"
+                                     />
+                                   </div>
+                                 </div>
+                               </div>
 
                               {/* ── Total a Recibir ── */}
                               <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-3">
@@ -1720,40 +1768,71 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
                                   <CardTitle className="text-base font-bold text-slate-900 dark:text-white">
                                     {vendedor}
                                   </CardTitle>
-                                  <span className="text-xs text-slate-400 ml-auto">
-                                    {rows.length} producto{rows.length !== 1 ? "s" : ""} · Venta: {formatCurrency(totalVenta)} · Comisión: {formatCurrency(totalComision)} · Utilidad: {formatCurrency(totalUtilidad)}
-                                  </span>
+                                   <span className="text-xs text-slate-400 ml-auto">
+                                     {rows.length} producto{rows.length !== 1 ? "s" : ""} · Venta: {formatCurrency(totalVenta)} · Comisión: {formatCurrency(totalComision - getDescuentoSalud(vendedor) - getDescuentoVendedor(vendedor))} · Utilidad: {formatCurrency(totalUtilidad)}
+                                   </span>
                                 </div>
                               </CardHeader>
                             </button>
                           </div>
                           {comExpandedVendedores.has(vendedor) && (
                           <CardContent className="p-0">
-                            {/* ── Totales por vendedor ── */}
-                            <div className="border-b border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/40">
-                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-                                <div>
-                                  <span className="text-slate-500">Total Venta:</span>
-                                  <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalVenta)}</p>
+                              {/* ── Totales por vendedor ── */}
+                              <div className="border-b border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/40">
+                                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                                  <div>
+                                    <span className="text-slate-500">Total Venta:</span>
+                                    <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalVenta)}</p>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500">Total Costo:</span>
+                                    <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalCosto)}</p>
+                                  </div>
+                                  <div>
+                                   <span className="text-slate-500">Comisión:</span>
+                                   {(() => {
+                                     const descSalud = getDescuentoSalud(vendedor)
+                                     const descVendedor = getDescuentoVendedor(vendedor)
+                                     const comNeta = totalComision - descSalud - descVendedor
+                                     return (
+                                       <p className="font-bold text-amber-600 tabular-nums">
+                                         {formatCurrency(comNeta)}
+                                         {(descSalud > 0 || descVendedor > 0) && (
+                                           <span className="block text-[10px] font-normal text-slate-400">Bruto: {formatCurrency(totalComision)}</span>
+                                         )}
+                                       </p>
+                                     )
+                                   })()}
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500">Utilidad:</span>
+                                    <p className="font-bold text-emerald-600 tabular-nums">{formatCurrency(totalUtilidad)}</p>
+                                  </div>
+                                  <div>
+                                    <span className="text-slate-500">Margen:</span>
+                                    <p className="font-bold text-blue-600 tabular-nums">{totalVenta > 0 ? ((totalUtilidad / totalVenta) * 100).toFixed(1) : "0.0"}%</p>
+                                  </div>
                                 </div>
-                                <div>
-                                  <span className="text-slate-500">Total Costo:</span>
-                                  <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalCosto)}</p>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500">Comisión:</span>
-                                  <p className="font-bold text-amber-600 tabular-nums">{formatCurrency(totalComision)}</p>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500">Utilidad:</span>
-                                  <p className="font-bold text-emerald-600 tabular-nums">{formatCurrency(totalUtilidad)}</p>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500">Margen:</span>
-                                  <p className="font-bold text-blue-600 tabular-nums">{totalVenta > 0 ? ((totalUtilidad / totalVenta) * 100).toFixed(1) : "0.0"}%</p>
-                                </div>
-                              </div>
-                            </div>
+                                {(() => {
+                                 const descSalud = getDescuentoSalud(vendedor)
+                                 const descVendedor = getDescuentoVendedor(vendedor)
+                                 const comisionNeta = totalComision - descSalud - descVendedor
+                                 if (descSalud > 0 || descVendedor > 0) {
+                                   return (
+                                     <div className="flex flex-wrap items-center gap-4 mt-2 pt-2 border-t border-slate-200 dark:border-slate-700 text-xs">
+                                       {descSalud > 0 && (
+                                         <span className="text-slate-500">Desc. Salud: <strong className="text-red-600">-{formatCurrency(descSalud)}</strong></span>
+                                       )}
+                                       {descVendedor > 0 && (
+                                         <span className="text-slate-500">Desc. Vendedor: <strong className="text-red-600">-{formatCurrency(descVendedor)}</strong></span>
+                                       )}
+                                       <span className="text-slate-500">Comisión Neta: <strong className="text-emerald-600">{formatCurrency(comisionNeta)}</strong></span>
+                                     </div>
+                                   )
+                                 }
+                                 return null
+                               })()}
+                             </div>
 
                             {/* ── Tabla ── */}
                             <div className="overflow-x-auto">
@@ -1872,66 +1951,121 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
                               </div>
                             )}
 
-                            {/* ── Totales por vendedor (abajo) ── */}
-                            <div className="border-t border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/40">
-                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-                                <div>
-                                  <span className="text-slate-500">Total Venta:</span>
-                                  <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalVenta)}</p>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500">Total Costo:</span>
-                                  <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalCosto)}</p>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500">Comisión:</span>
-                                  <p className="font-bold text-amber-600 tabular-nums">{formatCurrency(totalComision)}</p>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500">Utilidad:</span>
-                                  <p className="font-bold text-emerald-600 tabular-nums">{formatCurrency(totalUtilidad)}</p>
-                                </div>
-                                <div>
-                                  <span className="text-slate-500">Margen:</span>
-                                  <p className="font-bold text-blue-600 tabular-nums">{totalVenta > 0 ? ((totalUtilidad / totalVenta) * 100).toFixed(1) : "0.0"}%</p>
-                                </div>
-                              </div>
-                            </div>
+                             {/* ── Totales por vendedor (abajo) ── */}
+                             <div className="border-t border-slate-200 dark:border-slate-700 p-3 bg-slate-50 dark:bg-slate-800/40">
+                               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+                                 <div>
+                                   <span className="text-slate-500">Total Venta:</span>
+                                   <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalVenta)}</p>
+                                 </div>
+                                 <div>
+                                   <span className="text-slate-500">Total Costo:</span>
+                                   <p className="font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(totalCosto)}</p>
+                                 </div>
+                                 <div>
+                                   <span className="text-slate-500">Comisión:</span>
+                                   {(() => {
+                                     const descSalud = getDescuentoSalud(vendedor)
+                                     const descVendedor = getDescuentoVendedor(vendedor)
+                                     const comNeta = totalComision - descSalud - descVendedor
+                                     return (
+                                       <p className="font-bold text-amber-600 tabular-nums">
+                                         {formatCurrency(comNeta)}
+                                         {(descSalud > 0 || descVendedor > 0) && (
+                                           <span className="block text-[10px] font-normal text-slate-400">Bruto: {formatCurrency(totalComision)}</span>
+                                         )}
+                                       </p>
+                                     )
+                                   })()}
+                                 </div>
+                                 <div>
+                                   <span className="text-slate-500">Utilidad:</span>
+                                   <p className="font-bold text-emerald-600 tabular-nums">{formatCurrency(totalUtilidad)}</p>
+                                 </div>
+                                 <div>
+                                   <span className="text-slate-500">Margen:</span>
+                                   <p className="font-bold text-blue-600 tabular-nums">{totalVenta > 0 ? ((totalUtilidad / totalVenta) * 100).toFixed(1) : "0.0"}%</p>
+                                 </div>
+                               </div>
+                               {/* ── Descuentos + Comisión Neta ── */}
+                               <div className="flex flex-wrap items-center gap-4 mt-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                                 <div className="flex items-center gap-2">
+                                   <Label className="text-xs text-slate-500 whitespace-nowrap">Desc. Salud:</Label>
+                                   <Input
+                                     type="text"
+                                     inputMode="numeric"
+                                     placeholder="$0"
+                                     value={descuentoSaludInput[vendedor] ?? ""}
+                                     onChange={(e) => handleDescuentoSaludChange(vendedor, e.target.value)}
+                                     className="h-7 text-xs font-mono w-24"
+                                   />
+                                 </div>
+                                 <div className="flex items-center gap-2">
+                                   <Label className="text-xs text-slate-500 whitespace-nowrap">Desc. Vendedor:</Label>
+                                   <Input
+                                     type="text"
+                                     inputMode="numeric"
+                                     placeholder="$0"
+                                     value={descuentoVendedorInput[vendedor] ?? ""}
+                                     onChange={(e) => handleDescuentoVendedorChange(vendedor, e.target.value)}
+                                     className="h-7 text-xs font-mono w-24"
+                                   />
+                                 </div>
+                                 {(() => {
+                                   const descSalud = getDescuentoSalud(vendedor)
+                                   const descVendedor = getDescuentoVendedor(vendedor)
+                                   if (descSalud > 0 || descVendedor > 0) {
+                                     return (
+                                       <>
+                                         <span className="text-slate-300">|</span>
+                                         <span className="text-xs text-slate-500">
+                                           Comisión Neta: <strong className="text-emerald-600">{formatCurrency(totalComision - descSalud - descVendedor)}</strong>
+                                         </span>
+                                       </>
+                                     )
+                                   }
+                                   return null
+                                 })()}
+                               </div>
+                             </div>
                           </CardContent>
                           )}
                         </Card>
                       )
                     })}
 
-                    {/* ── Totales generales ── */}
-                    <Card className="bg-gradient-to-r from-emerald-50 to-blue-50 dark:from-emerald-950/10 dark:to-blue-950/10">
-                      <CardContent className="p-4">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
-                          <div>
-                            <span className="text-xs text-slate-500">Total Ventas</span>
-                            <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.totalVenta, 0))}</p>
-                          </div>
-                          <div>
-                            <span className="text-xs text-slate-500">Total Costos</span>
-                            <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.totalCosto, 0))}</p>
-                          </div>
-                          <div>
-                            <span className="text-xs text-slate-500">Total Comisiones</span>
-                            <p className="text-lg font-bold text-amber-600 tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.comision, 0))}</p>
-                          </div>
-                          <div>
-                            <span className="text-xs text-slate-500">Total Utilidad</span>
-                            <p className="text-lg font-bold text-emerald-600 tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.utilidad, 0))}</p>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
+                      {/* ── Totales generales ── */}
+                        <Card className="bg-gradient-to-r from-emerald-50 to-blue-50 dark:from-emerald-950/10 dark:to-blue-950/10">
+                          <CardContent className="p-4">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+                              <div>
+                                <span className="text-xs text-slate-500">Total Ventas</span>
+                                <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.totalVenta, 0))}</p>
+                              </div>
+                              <div>
+                                <span className="text-xs text-slate-500">Total Costos</span>
+                                <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.totalCosto, 0))}</p>
+                              </div>
+                              <div>
+                                <span className="text-xs text-slate-500">Total Comisiones</span>
+                                <p className="text-lg font-bold text-amber-600 tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.comision, 0))}</p>
+                              </div>
+                              <div>
+                                <span className="text-xs text-slate-500">Total Utilidad</span>
+                                <p className="text-lg font-bold text-emerald-600 tabular-nums">{formatCurrency(comisionRows.reduce((s, r) => s + r.utilidad, 0))}</p>
+                              </div>
+                            </div>
+                          </CardContent>
+                        </Card>
                   </div>
                 )
               })()
             )}
 
-            {/* ── Preview Factura ── */}
+           </div>
+         )}
+ 
+         {/* ── Preview Factura ── */}
             <Dialog open={!!previewFactura} onOpenChange={(open) => { if (!open) { setPreviewFactura(null); if (previewFacturaUrl) { URL.revokeObjectURL(previewFacturaUrl); setPreviewFacturaUrl("") } } }}>
               <DialogContent className="max-w-6xl max-h-[90vh] h-[90vh] flex flex-col">
                 <DialogHeader>
@@ -1972,8 +2106,6 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
                 </div>
               </DialogContent>
             </Dialog>
-          </div>
-        )}
       </div>
     </ProtectedRoute>
   )
