@@ -251,7 +251,7 @@ export default function LiquidacionesPage() {
   const getAbonoValue = (factura: Factura) => Number(abonosEdit[factura.id] ?? (factura.abono ?? 0))
 
   const getEffectiveVrFactura = (f: Factura) =>
-    f.vrDevolucion > 0 ? Math.max(f.vrFactura || 0, f.vrDevolucion || 0) : (f.vrFactura || 0)
+    f.vrDevolucion > 0 ? (f.vrFactura || 0) + (f.vrDevolucion || 0) : (f.vrFactura || 0)
 
   const scheduleSave = useCallback((key: string) => {
     if (debounceSave.current[key]) clearTimeout(debounceSave.current[key])
