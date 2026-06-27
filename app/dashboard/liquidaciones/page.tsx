@@ -613,8 +613,10 @@ export default function LiquidacionesPage() {
           const cantidad = p.cantidad || 0
           const vrVenta = p.precioUnitario || 0
           const rawTotalVenta = p.total || (cantidad * vrVenta)
-          const gralDiscountRatio = f.subtotal > 0 ? (f.vrFactura || 0) / f.subtotal : 1
+          const netoVenta = Math.max(0, (f.vrFactura || 0) - (f.vrDevolucion || 0))
+          const gralDiscountRatio = f.subtotal > 0 ? netoVenta / f.subtotal : 1
           const totalVenta = rawTotalVenta * gralDiscountRatio
+          if (totalVenta <= 0) continue
           const vrCosto = codigoKey ? (productosCostos[codigoKey] || 0) : 0
           const totalCosto = cantidad * vrCosto
           const pctProducto = codigoKey ? (productosPorcentajes[codigoKey] || 0) : 0
