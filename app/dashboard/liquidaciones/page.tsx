@@ -605,6 +605,7 @@ export default function LiquidacionesPage() {
     for (const grupo of comGruposFiltrados) {
       for (const f of grupo.facturas) {
         if (!ventasEntregadas.has(f.ventaId)) continue
+        if ((f.vrDevolucion || 0) >= (f.vrFactura || 0)) continue
         const productos = (f.productos || []) as ProductoFactura[]
         for (const p of productos) {
           const codigo = String(p.codigo || "").trim()
@@ -612,11 +613,7 @@ export default function LiquidacionesPage() {
             : (/^\d+$/.test(codigo) ? String(parseInt(codigo, 10)) : codigo)
           const cantidad = p.cantidad || 0
           const vrVenta = p.precioUnitario || 0
-          const rawTotalVenta = p.total || (cantidad * vrVenta)
-          const netoVenta = Math.max(0, (f.vrFactura || 0) - (f.vrDevolucion || 0))
-          const gralDiscountRatio = f.subtotal > 0 ? netoVenta / f.subtotal : 1
-          const totalVenta = rawTotalVenta * gralDiscountRatio
-          if (totalVenta <= 0) continue
+          const totalVenta = p.total || (cantidad * vrVenta)
           const vrCosto = codigoKey ? (productosCostos[codigoKey] || 0) : 0
           const totalCosto = cantidad * vrCosto
           const pctProducto = codigoKey ? (productosPorcentajes[codigoKey] || 0) : 0
