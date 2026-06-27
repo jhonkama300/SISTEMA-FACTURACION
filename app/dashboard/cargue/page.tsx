@@ -91,6 +91,24 @@ function formatDate(dateStr: string) {
   return d.toLocaleDateString("es-CO", { day: "2-digit", month: "2-digit", year: "numeric" })
 }
 
+function toColombiaDate(isoDate: string): string {
+  if (!isoDate || isoDate === "sin-fecha") return isoDate
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate
+  const date = new Date(isoDate)
+  if (isNaN(date.getTime())) return isoDate.split("T")[0] || isoDate
+  const formatter = new Intl.DateTimeFormat("es-CO", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+  const parts = formatter.formatToParts(date)
+  const year = parts.find((p) => p.type === "year")!.value
+  const month = parts.find((p) => p.type === "month")!.value
+  const day = parts.find((p) => p.type === "day")!.value
+  return `${year}-${month}-${day}`
+}
+
 export default function CarguePage() {
   const { toast } = useToast()
   const [vendedores, setVendedores] = useState<string[]>([])
@@ -158,15 +176,15 @@ export default function CarguePage() {
         if (!matchSearch) return false
       }
       if (filterDesde || filterHasta) {
-        const fechaF = f.fecha ? new Date(f.fecha) : null
-        if (!fechaF) return false
+        const d = f.fecha ? toColombiaDate(f.fecha) : ""
+        if (!d) return false
         if (filterDesde) {
-          const desde = new Date(filterDesde.getFullYear(), filterDesde.getMonth(), filterDesde.getDate())
-          if (fechaF < desde) return false
+          const strDesde = filterDesde.toISOString().slice(0, 10)
+          if (d < strDesde) return false
         }
         if (filterHasta) {
-          const hasta = new Date(filterHasta.getFullYear(), filterHasta.getMonth(), filterHasta.getDate(), 23, 59, 59, 999)
-          if (fechaF > hasta) return false
+          const strHasta = filterHasta.toISOString().slice(0, 10)
+          if (d > strHasta) return false
         }
       }
       return true
