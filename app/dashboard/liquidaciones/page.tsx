@@ -276,7 +276,7 @@ export default function LiquidacionesPage() {
   // ── Cargar liquidaciones_gastos (realtime) ──
   const loadGastos = useCallback(async () => {
     const insforge = getInsforge()
-    const { data } = await insforge.database.from("liquidaciones_gastos").select()
+    const { data } = await insforge.database.from("liquidaciones_gastos").select().limit(10000000)
     if (data) {
       const gastos: Record<string, string> = {}
       const salud: Record<string, string> = {}
@@ -312,7 +312,7 @@ export default function LiquidacionesPage() {
   // ── Cargar productos (costos, precios, % comisión) con realtime ──
   const loadProductos = useCallback(async () => {
     const data = await selectAll<Record<string, unknown>>("productos", {
-      columns: "codigo, precio_compra, precio_venta, precio_venta_opcion1, precio_venta_opcion2, precio_venta_opcion3, precio_venta_opcion4, porcentaje_comision"
+      columns: "codigo, precio_compra, precio_venta, precio_venta_opcion1, precio_venta_opcion2, precio_venta_opcion3, precio_venta_opcion4, porcentaje_comision, nombre"
     })
     if (data) {
       const costos: Record<string, number> = {}
@@ -371,8 +371,9 @@ export default function LiquidacionesPage() {
 
     const { data: facturasData } = await insforge.database
       .from("facturas")
-      .select()
+      .select("id,no_factura,fecha,nombre_cliente,razon_social,poblacion,direccion,vr_factura,total,vendedor,anulada,cliente_id,productos,descuento_global,descuento_total,created_at")
       .eq("anulada", false)
+      .limit(10000000)
 
     const mappedFacturas: Factura[] = (facturasData || []).map((row: Record<string, unknown>) => ({
       id: row.id as string,

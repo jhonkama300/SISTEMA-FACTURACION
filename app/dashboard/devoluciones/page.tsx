@@ -131,7 +131,7 @@ export default function DevolucionesPage() {
 
   const loadDevolucionesData = useCallback(async () => {
     const insforge = getInsforge()
-    const { data } = await insforge.database.from("devoluciones").select()
+    const { data } = await insforge.database.from("devoluciones").select().limit(10000000)
 
     // Fetch facturas to resolve factura_id -> no_factura for old records
     const { data: facturasData } = await insforge.database

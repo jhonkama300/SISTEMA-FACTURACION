@@ -128,9 +128,9 @@ export default function ComprasPage() {
     const insforge = getInsforge()
     const [{ data: proveedoresData }, { data: productosData }, { data: comprasData, error: comprasError }] =
       await Promise.all([
-        insforge.database.from("proveedores").select(),
-        insforge.database.from("productos").select(),
-        insforge.database.from("compras").select().order("created_at", { ascending: false }),
+        insforge.database.from("proveedores").select().limit(10000000),
+        insforge.database.from("productos").select("id,codigo,nombre,precio_compra").limit(10000000),
+        insforge.database.from("compras").select().order("created_at", { ascending: false }).limit(10000000),
       ])
 
     const proveedores: Proveedor[] = ((proveedoresData || []) as any[]).map(d => ({

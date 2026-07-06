@@ -334,7 +334,7 @@ export default function VentasPage() {
         .from("clientes")
         .select()
         .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
-        .limit(50)
+        .limit(10000000)
 
       if (isVendedor && user?.id) {
         query = query.eq("vendedor_id", user.id)
@@ -373,7 +373,7 @@ export default function VentasPage() {
       .from("clientes")
       .select()
       .order("created_at", { ascending: false })
-      .limit(50)
+      .limit(10000000)
 
     if (isVendedor && user?.id) {
       clientesQuery = clientesQuery.eq("vendedor_id", user.id)
@@ -479,7 +479,7 @@ export default function VentasPage() {
           .from("productos")
           .select("id,codigo,codigo_barras,nombre,precio_venta,precio_venta_opcion1,precio_venta_opcion2,precio_venta_opcion3,precio_venta_opcion4,stock,categoria")
           .or(`codigo.ilike.%${search}%,nombre.ilike.%${search}%,codigo_barras.ilike.%${search}%`)
-          .limit(50)
+          .limit(10000000)
         if (lastProductoSearchRef.current !== search) return
         const mapped = (data as any[] || []).map(d => ({
           id: d.id,

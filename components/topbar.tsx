@@ -252,7 +252,7 @@ export function Topbar() {
         .from("notificaciones")
         .select()
         .order("created_at", { ascending: false })
-        .limit(200)
+        .limit(10000000)
       data = (res as any)?.data
       error = (res as any)?.error
     } catch (e) {
@@ -268,7 +268,7 @@ export function Topbar() {
             .from("notificaciones")
             .select()
             .order("created_at", { ascending: false })
-            .limit(200)
+            .limit(10000000)
           data = (retry as any)?.data
           error = (retry as any)?.error
         } catch (e) {
@@ -327,7 +327,7 @@ export function Topbar() {
   // Polling fallback — catches any realtime misses
   useEffect(() => {
     if (!user) return
-    const interval = setInterval(() => void refetch(), 30_000)
+    const interval = setInterval(() => void refetch(), 60_000)
     return () => clearInterval(interval)
   }, [user, refetch])
 

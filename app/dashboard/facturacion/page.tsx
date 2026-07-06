@@ -311,7 +311,7 @@ export default function FacturacionPage() {
     const insforge = getInsforge()
     ;(async () => {
       const [prods, usuarios] = await Promise.all([
-        insforge.database.from("productos").select("id,codigo,nombre,precio_venta,precio").limit(200),
+        insforge.database.from("productos").select("id,codigo,nombre,precio_venta,precio").limit(10000000),
         insforge.database.from("usuarios").select("id,nombre,rol"),
       ])
       if (prods?.data) setProductosInventario(prods.data as any[])
@@ -329,7 +329,7 @@ export default function FacturacionPage() {
   useEffect(() => {
     const insforge = getInsforge()
     const isVendedor = user?.rol === "Vendedor"
-    let query = insforge.database.from("clientes").select().order("created_at", { ascending: false }).limit(50)
+    let query = insforge.database.from("clientes").select().order("created_at", { ascending: false }).limit(10000000)
     if (isVendedor && user?.id) query = query.eq("vendedor_id", user.id) as any
     query.then(({ data }) => {
       if (data) setEditClientesIniciales(data as any[])
@@ -348,7 +348,7 @@ export default function FacturacionPage() {
         .from("clientes")
         .select()
         .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
-        .limit(50)
+        .limit(10000000)
       if (isVendedor && user?.id) query = query.eq("vendedor_id", user.id)
       const { data } = await query
       const mapped = (data as any[] || []).map(d => ({

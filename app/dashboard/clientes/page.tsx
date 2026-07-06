@@ -144,7 +144,7 @@ export default function ClientesPage() {
       offset += pageSize
     }
 
-    const { data: usuariosData } = await insforge.database.from("usuarios").select()
+    const { data: usuariosData } = await insforge.database.from("usuarios").select("id,nombre,rol").limit(10000000)
 
     const vendedoresData = (usuariosData as any[] || [])
       .filter(u => u.rol === "Vendedor")

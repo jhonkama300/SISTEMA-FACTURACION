@@ -72,23 +72,8 @@ interface DateRange {
 }
 
 async function fetchAllFrom<T = any>(table: string, orderField = "id"): Promise<T[]> {
-  const { getInsforge } = await import("@/lib/insforge")
-  const insforge = getInsforge()
-  const all: T[] = []
-  let offset = 0
-  const pageSize = 1000
-  while (true) {
-    const { data } = await insforge.database
-      .from(table)
-      .select()
-      .order(orderField, { ascending: false })
-      .range(offset, offset + pageSize - 1)
-    if (!data || (data as T[]).length === 0) break
-    all.push(...(data as T[]))
-    if ((data as T[]).length < pageSize) break
-    offset += pageSize
-  }
-  return all
+  const { selectAll } = await import("@/lib/insforge")
+  return selectAll<T>(table, { order: { column: orderField, ascending: false } })
 }
 
 interface Venta {
@@ -500,41 +485,42 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const [facturasRows, comprasRows, productosRows, entregasRows, clientesRows, gastosRows] =
-          await Promise.all([
-            fetchAllFrom<any>("facturas", "fecha"),
-            fetchAllFrom<any>("compras", "fecha"),
-            fetchAllFrom<any>("productos", "codigo"),
-            fetchAllFrom<any>("entregas", "fecha_creacion"),
-            fetchAllFrom<any>("clientes", "created_at"),
-            fetchAllFrom<any>("gastos", "fecha"),
-          ])
+        const start = dateRange.start.toISOString()
+        const end = dateRange.end.toISOString()
+        const insforge = getInsforge()
 
-        const facturasFiltradas = facturasRows.filter((r: any) => !r.anulada && isWithinRange(r.fecha, dateRange.start, dateRange.end))
-        const comprasFiltradas: Compra[] = comprasRows.map((row: any) => ({
+        const [
+          { data: facturasRows },
+          { data: comprasRows },
+          { data: productosRows },
+          { data: entregasRows },
+          { data: clientesRows },
+          { data: gastosRows },
+        ] = await Promise.all([
+          insforge.database.from("facturas").select("vr_factura,total,anulada").eq("anulada", false).gte("fecha", start).lte("fecha", end),
+          insforge.database.from("compras").select("total,numero_compra,proveedor_nombre,fecha,estado").gte("fecha", start).lte("fecha", end),
+          insforge.database.from("productos").select("stock"),
+          insforge.database.from("entregas").select("id,estado").eq("estado", "Pendiente"),
+          insforge.database.from("clientes").select("id"),
+          insforge.database.from("gastos").select("valor").gte("fecha", start).lte("fecha", end),
+        ])
+
+        const tv = (facturasRows || []).reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
+
+        const comprasFiltradas: Compra[] = (comprasRows || []).map((row: any) => ({
           id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
           totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
         }))
-        const entregasPend = entregasRows.filter((r: any) => r.estado === "Pendiente")
+        const tc = comprasFiltradas.reduce((s, d) => s + safeNumber(d.totalCompra), 0)
 
-        const tv = facturasFiltradas.reduce(
-          (s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0
-        )
-
-        const tc = comprasFiltradas
-          .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
-          .reduce((s, d) => s + safeNumber(d.totalCompra), 0)
-
-        const tgastos = gastosRows
-          .filter((g: any) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
-          .reduce((s: number, g: any) => s + safeNumber(g.valor), 0)
+        const tgastos = (gastosRows || []).reduce((s: number, g: any) => s + safeNumber(g.valor), 0)
 
         setVentasMes(tv)
         setComprasMes(tc)
         setGananciasMes(tv - tc - tgastos)
-        setInventarioTotal(productosRows.length)
-        setEntregasPendientes(entregasPend.length)
-        setClientesTotales(clientesRows.length)
+        setInventarioTotal((productosRows || []).length)
+        setEntregasPendientes((entregasRows || []).length)
+        setClientesTotales((clientesRows || []).length)
       } catch (err) {
         console.error("[Reportes] Dashboard KPIs error:", err)
         toast({ title: "Error", description: "No se pudieron cargar los KPIs.", variant: "destructive" })
@@ -551,14 +537,20 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const rows = await fetchAllFrom<any>("facturas", "fecha")
-        const ventas: Venta[] = rows
-          .filter((row: any) => !row.anulada && isWithinRange(row.fecha, dateRange.start, dateRange.end))
-          .map((row: any) => ({
-            id: row.id, noFactura: row.no_factura, nombreCliente: row.nombre_cliente,
-            vendedor: row.vendedor, vrFactura: safeNumber(row.vr_factura),
-            total: safeNumber(row.total), fecha: getFieldDateString(row.fecha)
-          }))
+        const insforge = getInsforge()
+        const start = dateRange.start.toISOString()
+        const end = dateRange.end.toISOString()
+        const { data: rows } = await insforge.database
+          .from("facturas")
+          .select("id,no_factura,nombre_cliente,vendedor,vr_factura,total,fecha")
+          .eq("anulada", false)
+          .gte("fecha", start)
+          .lte("fecha", end)
+        const ventas: Venta[] = (rows || []).map((row: any) => ({
+          id: row.id, noFactura: row.no_factura, nombreCliente: row.nombre_cliente,
+          vendedor: row.vendedor, vrFactura: safeNumber(row.vr_factura),
+          total: safeNumber(row.total), fecha: getFieldDateString(row.fecha)
+        }))
         setVentasData(ventas)
       } catch (err) {
         console.error("[Reportes] Ventas error:", err)
@@ -575,13 +567,18 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const rows = await fetchAllFrom<any>("compras", "fecha")
-        const compras: Compra[] = rows
-          .map((row: any) => ({
-            id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
-            totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
-          }))
-          .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
+        const insforge = getInsforge()
+        const start = dateRange.start.toISOString()
+        const end = dateRange.end.toISOString()
+        const { data: rows } = await insforge.database
+          .from("compras")
+          .select("id,numero_compra,proveedor_nombre,total,fecha,estado")
+          .gte("fecha", start)
+          .lte("fecha", end)
+        const compras: Compra[] = (rows || []).map((row: any) => ({
+          id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
+          totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
+        }))
 
         setComprasData(compras)
 
@@ -613,22 +610,18 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const [facRows, compRows, gastosRows] = await Promise.all([
-          fetchAllFrom<any>("facturas", "fecha"),
-          fetchAllFrom<any>("compras", "fecha"),
-          fetchAllFrom<any>("gastos", "fecha"),
+        const insforge = getInsforge()
+        const start = dateRange.start.toISOString()
+        const end = dateRange.end.toISOString()
+        const [{ data: facRows }, { data: compRows }, { data: gastosRows }] = await Promise.all([
+          insforge.database.from("facturas").select("vr_factura,total").eq("anulada", false).gte("fecha", start).lte("fecha", end),
+          insforge.database.from("compras").select("total").gte("fecha", start).lte("fecha", end),
+          insforge.database.from("gastos").select("valor").gte("fecha", start).lte("fecha", end),
         ])
 
-        const facturasRows = facRows.filter((r: any) => !r.anulada && isWithinRange(r.fecha, dateRange.start, dateRange.end))
-        const tv = facturasRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
-        const tc = compRows
-          .map((row: any) => ({ total: safeNumber(row.total), fecha: row.fecha }))
-          .filter((c) => isWithinRange(c.fecha, dateRange.start, dateRange.end))
-          .reduce((s, d) => s + safeNumber(d.total), 0)
-
-        const tgastos = gastosRows
-          .filter((g: any) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
-          .reduce((s: number, g: any) => s + safeNumber(g.valor), 0)
+        const tv = (facRows || []).reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
+        const tc = (compRows || []).reduce((s: number, r: any) => s + safeNumber(r.total), 0)
+        const tgastos = (gastosRows || []).reduce((s: number, r: any) => s + safeNumber(r.valor), 0)
 
         const gan = tv - tc - tgastos
         setTotalGanancias(gan)
@@ -654,19 +647,22 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const rows = await fetchAllFrom<any>("gastos", "fecha")
-        const gastosRows: Gasto[] = rows
-          .map((row: any) => {
-            return {
-              id: row.id, nombre: row.nombre, descripcion: row.descripcion, categoria: row.categoria,
-              fecha: row.fecha, valor: safeNumber(row.valor), proveedor: row.proveedor,
-              proveedorId: row.proveedor_id ?? null, numeroComprobante: row.numero_comprobante,
-              estadoPago: row.estado_pago, montoPagado: safeNumber(row.monto_pagado),
-              saldoPendiente: safeNumber(row.saldo_pendiente), historialPagos: row.historial_pagos || [],
-              createdBy: row.created_by, createdAt: row.created_at,
-            }
-          })
-          .filter((g) => isWithinRange(g.fecha, dateRange.start, dateRange.end))
+        const insforge = getInsforge()
+        const start = dateRange.start.toISOString()
+        const end = dateRange.end.toISOString()
+        const { data: rows } = await insforge.database
+          .from("gastos")
+          .select("id,nombre,descripcion,categoria,fecha,valor,proveedor,proveedor_id,numero_comprobante,estado_pago,monto_pagado,saldo_pendiente,historial_pagos,created_by,created_at")
+          .gte("fecha", start)
+          .lte("fecha", end)
+        const gastosRows: Gasto[] = (rows || []).map((row: any) => ({
+          id: row.id, nombre: row.nombre, descripcion: row.descripcion, categoria: row.categoria,
+          fecha: row.fecha, valor: safeNumber(row.valor), proveedor: row.proveedor,
+          proveedorId: row.proveedor_id ?? null, numeroComprobante: row.numero_comprobante,
+          estadoPago: row.estado_pago, montoPagado: safeNumber(row.monto_pagado),
+          saldoPendiente: safeNumber(row.saldo_pendiente), historialPagos: row.historial_pagos || [],
+          createdBy: row.created_by, createdAt: row.created_at,
+        }))
 
         setGastosData(gastosRows)
 
@@ -698,8 +694,12 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const rows = await fetchAllFrom<any>("clientes", "created_at")
-        const clientes: Cliente[] = rows.map((row: any) => ({
+        const insforge = getInsforge()
+        const { data: rows } = await insforge.database
+          .from("clientes")
+          .select("id,nombre,telefono,celular,poblacion,negocio,nit,vendedor,estado")
+          .limit(10000000)
+        const clientes: Cliente[] = (rows || []).map((row: any) => ({
           id: row.id, nombre: row.nombre, telefono: row.telefono, celular: row.celular,
           poblacion: row.poblacion, negocio: row.negocio, nit: row.nit,
           vendedor: row.vendedor, estado: row.estado
@@ -729,11 +729,17 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const facturasRows = await fetchAllFrom<any>("facturas", "fecha")
+        const insforge = getInsforge()
+        const start = dateRange.start.toISOString()
+        const end = dateRange.end.toISOString()
+        const { data: facturasRows } = await insforge.database
+          .from("facturas")
+          .select("productos")
+          .eq("anulada", false)
+          .gte("fecha", start)
+          .lte("fecha", end)
         const prodMap: Record<string, ProductoBestSeller> = {}
-        ;facturasRows.forEach((row: any) => {
-          if (row.anulada) return
-          if (!isWithinRange(row.fecha, dateRange.start, dateRange.end)) return
+        ;(facturasRows || []).forEach((row: any) => {
           ;(row.productos || row.items || []).forEach((p: any) => {
             const key = p.codigo || p.referencia || p.nombre
             if (!key) return
@@ -761,13 +767,13 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const [prodRows, catRes] = await Promise.all([
-          fetchAllFrom<any>("productos", "codigo"),
+        const [{ data: prodRows }, catRes] = await Promise.all([
+          insforge.database.from("productos").select("categoria_id,stock").limit(10000000),
           insforge.database.from("categorias").select("id,nombre"),
         ])
         const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
         const stockPorCat: Record<string, number> = {}
-        ;prodRows.forEach((row: any) => {
+        ;(prodRows || []).forEach((row: any) => {
           const catNombre = catMap.get(row.categoria_id) || "Sin categoría"
           stockPorCat[catNombre] = (stockPorCat[catNombre] || 0) + safeNumber(row.stock)
         })
@@ -790,12 +796,12 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const [prodRows, catRes] = await Promise.all([
-          fetchAllFrom<any>("productos", "codigo"),
+        const [{ data: prodRows }, catRes] = await Promise.all([
+          insforge.database.from("productos").select("id,codigo,nombre,categoria_id,stock,stock_minimo,precio_venta,precio,precio_compra,costo").limit(10000000),
           insforge.database.from("categorias").select("id,nombre"),
         ])
         const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
-        const productos: Producto[] = prodRows.map((row: any) => {
+        const productos: Producto[] = (prodRows || []).map((row: any) => {
           return {
             id: row.id, codigo: row.codigo, nombre: row.nombre,
             categoria: catMap.get(row.categoria_id) || "Sin categoría",
@@ -832,13 +838,17 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const rows = await fetchAllFrom<any>("entregas", "fecha_creacion")
+        const insforge = getInsforge()
+        const { data: rows } = await insforge.database.from("entregas").select().limit(10000000)
 
         // Fetch all devoluciones to link with entregas
-        const devRows = await fetchAllFrom<any>("devoluciones", "fecha_creacion")
+        const { data: devRows } = await insforge.database
+          .from("devoluciones")
+          .select("consecutivo,total,productos,entrega_id,factura_id")
+          .limit(10000000)
         const devByEntregaId = new Map<string, { consecutivo: string; total: number; productos: { nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[] }[]>()
         const devByFacturaId = new Map<string, { consecutivo: string; total: number }[]>()
-        for (const d of devRows) {
+        for (const d of (devRows || [])) {
           const devItem = {
             consecutivo: d.consecutivo,
             total: safeNumber(d.total),
@@ -862,15 +872,18 @@ export default function ReportesPage() {
         }
 
         // Build vendedor lookup from facturas
-        const facturaRows = await fetchAllFrom<any>("facturas", "fecha")
+        const { data: facturaRows } = await insforge.database
+          .from("facturas")
+          .select("venta_id,vendedor")
+          .limit(10000000)
         const vendedorByVentaId = new Map<string, string>()
-        for (const f of facturaRows) {
+        for (const f of (facturaRows || [])) {
           if (f.venta_id && f.vendedor) {
             vendedorByVentaId.set(f.venta_id as string, f.vendedor as string)
           }
         }
 
-        let entregasData: Entrega[] = rows.map((row: any) => {
+        let entregasData: Entrega[] = (rows || []).map((row: any) => {
           const fechaFuente = row.fecha_entrega || row.fecha_actualizacion || row.fecha || row.fecha_creacion
           const prods = (row.productos || []) as any[]
           const cantidadProductos = prods.reduce((s: number, p: any) => s + Number(p.cantidad || 0), 0)
@@ -925,34 +938,42 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const rows = await fetchAllFrom<any>("devoluciones", "fecha_creacion")
+        const insforge = getInsforge()
+        const start = dateRange.start.toISOString()
+        const end = dateRange.end.toISOString()
+        const { data: rows } = await insforge.database
+          .from("devoluciones")
+          .select("id,consecutivo,no_factura,cliente_nombre,vendedor,entrega_id,productos,total,motivo,estado,creada_por,fecha_creacion,stock_restaurado,aprobada_por,motivo_rechazo")
+          .gte("fecha_creacion", start)
+          .lte("fecha_creacion", end)
 
         // Fetch entregas to get distribuidor
-        const entregasRows = await fetchAllFrom<any>("entregas", "fecha_creacion")
+        const { data: entregasRows } = await insforge.database
+          .from("entregas")
+          .select("id,distribuidor_nombre")
+          .limit(10000000)
         const entregaDistribuidor = new Map<string, string>()
-        for (const e of entregasRows) {
+        for (const e of (entregasRows || [])) {
           if (e.distribuidor_nombre) entregaDistribuidor.set(e.id, e.distribuidor_nombre)
         }
 
-        const mapped: DevolucionReporte[] = rows
-          .map((row: any) => ({
-            id: row.id,
-            consecutivo: row.consecutivo || "",
-            noFactura: row.no_factura || "",
-            clienteNombre: row.cliente_nombre || "",
-            vendedor: row.vendedor || "",
-            distribuidor: row.entrega_id ? (entregaDistribuidor.get(row.entrega_id as string) || undefined) : undefined,
-            productos: (row.productos as DevolucionProductoReporte[]) || [],
-            total: safeNumber(row.total),
-            motivo: row.motivo || "",
-            estado: row.estado || "Pendiente",
-            creadaPor: row.creada_por || "",
-            fechaCreacion: row.fecha_creacion || "",
-            stockRestaurado: Boolean(row.stock_restaurado),
-            aprobadaPor: row.aprobada_por || undefined,
-            motivoRechazo: row.motivo_rechazo || undefined,
-          }))
-          .filter((d) => isWithinRange(d.fechaCreacion, dateRange.start, dateRange.end))
+        const mapped: DevolucionReporte[] = (rows || []).map((row: any) => ({
+          id: row.id,
+          consecutivo: row.consecutivo || "",
+          noFactura: row.no_factura || "",
+          clienteNombre: row.cliente_nombre || "",
+          vendedor: row.vendedor || "",
+          distribuidor: row.entrega_id ? (entregaDistribuidor.get(row.entrega_id as string) || undefined) : undefined,
+          productos: (row.productos as DevolucionProductoReporte[]) || [],
+          total: safeNumber(row.total),
+          motivo: row.motivo || "",
+          estado: row.estado || "Pendiente",
+          creadaPor: row.creada_por || "",
+          fechaCreacion: row.fecha_creacion || "",
+          stockRestaurado: Boolean(row.stock_restaurado),
+          aprobadaPor: row.aprobada_por || undefined,
+          motivoRechazo: row.motivo_rechazo || undefined,
+        }))
         setDevolucionesData(mapped)
       } catch (err) {
         console.error("[Reportes] Devoluciones error:", err)
@@ -974,13 +995,25 @@ export default function ReportesPage() {
         const anteriorEnd = new Date(dateRange.end)
         anteriorEnd.setMonth(anteriorEnd.getMonth() - 1)
 
-        const allFacturas = await fetchAllFrom<any>("facturas", "fecha")
+        const insforge = getInsforge()
+        // Fetch both periods with server-side filters in parallel
+        const [{ data: actualRows }, { data: anteriorRows }] = await Promise.all([
+          insforge.database
+            .from("facturas")
+            .select("vr_factura,total")
+            .eq("anulada", false)
+            .gte("fecha", dateRange.start.toISOString())
+            .lte("fecha", dateRange.end.toISOString()),
+          insforge.database
+            .from("facturas")
+            .select("vr_factura,total")
+            .eq("anulada", false)
+            .gte("fecha", anteriorStart.toISOString())
+            .lte("fecha", anteriorEnd.toISOString()),
+        ])
 
-        const actualRows = allFacturas.filter((r: any) => !r.anulada && isWithinRange(r.fecha, dateRange.start, dateRange.end))
-        const anteriorRows = allFacturas.filter((r: any) => !r.anulada && isWithinRange(r.fecha, anteriorStart, anteriorEnd))
-
-        const actual = actualRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
-        const anterior = anteriorRows.reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
+        const actual = (actualRows || []).reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
+        const anterior = (anteriorRows || []).reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
 
         setComparativaVentas(actual)
         setComparativaAnterior(anterior)

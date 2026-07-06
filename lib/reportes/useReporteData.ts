@@ -1,7 +1,6 @@
 // Hook para cargar datos de reportes desde InsForge
 
 import { getInsforge } from "@/lib/insforge"
-import { formatDate, isDateInRange } from "./formatData"
 
 export interface ReportData {
   ventasMes: number
@@ -42,14 +41,15 @@ export const useReporteData = () => {
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
       const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString()
 
-      const { data } = await insforge.database.from("facturas").select()
+      const { data } = await insforge.database
+        .from("facturas")
+        .select("vr_factura,total")
+        .eq("anulada", false)
+        .gte("fecha", startOfMonth)
+        .lte("fecha", endOfMonth)
       let total = 0
       ;(data || []).forEach((d: Record<string, unknown>) => {
-        const fecha = d.fecha as string
-        const anulada = Boolean(d.anulada)
-        if (!anulada && fecha && fecha >= startOfMonth && fecha <= endOfMonth) {
-          total += Number(d.vr_factura || d.total || 0)
-        }
+        total += Number(d.vr_factura || d.total || 0)
       })
       return total
     } catch (error) {
@@ -66,14 +66,15 @@ export const useReporteData = () => {
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
       const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString()
 
-      const { data } = await insforge.database.from("compras").select()
+      const { data } = await insforge.database
+        .from("compras")
+        .select("total_compra,total")
+        .eq("estado", "Recibida")
+        .gte("fecha", startOfMonth)
+        .lte("fecha", endOfMonth)
       let total = 0
       ;(data || []).forEach((d: Record<string, unknown>) => {
-        const fecha = d.fecha as string
-        const estado = d.estado as string
-        if (estado === "Recibida" && fecha && fecha >= startOfMonth && fecha <= endOfMonth) {
-          total += Number(d.total_compra || d.total || 0)
-        }
+        total += Number(d.total_compra || d.total || 0)
       })
       return total
     } catch (error) {
@@ -86,7 +87,7 @@ export const useReporteData = () => {
   const getInventarioTotal = async (): Promise<number> => {
     try {
       const insforge = getInsforge()
-      const { data } = await insforge.database.from("productos").select()
+      const { data } = await insforge.database.from("productos").select("stock")
       let total = 0
       ;(data || []).forEach((d: Record<string, unknown>) => {
         total += Number(d.stock || 0)
@@ -102,7 +103,7 @@ export const useReporteData = () => {
   const getEntregasPendientes = async (): Promise<number> => {
     try {
       const insforge = getInsforge()
-      const { data } = await insforge.database.from("entregas").select().eq("estado", "Pendiente")
+      const { data } = await insforge.database.from("entregas").select("id").eq("estado", "Pendiente")
       return (data || []).length
     } catch (error) {
       console.error("Error getEntregasPendientes:", error)
@@ -114,13 +115,16 @@ export const useReporteData = () => {
   const getProductosMasVendidos = async (startDate: Date, endDate: Date): Promise<ProductoVendido[]> => {
     try {
       const insforge = getInsforge()
-      const { data } = await insforge.database.from("facturas").select()
+      const { data } = await insforge.database
+        .from("facturas")
+        .select("fecha,anulada,productos")
+        .eq("anulada", false)
+        .gte("fecha", startDate.toISOString())
+        .lte("fecha", endDate.toISOString())
       const productos: Record<string, ProductoVendido> = {}
 
       ;(data || []).forEach((factura: Record<string, unknown>) => {
-        const fecha = factura.fecha as string
-        const anulada = Boolean(factura.anulada)
-        if (!anulada && fecha && isDateInRange(fecha, startDate, endDate) && factura.productos) {
+        if (factura.productos) {
           const productosArr = factura.productos as Record<string, unknown>[]
           productosArr.forEach((p: Record<string, unknown>) => {
             const key = (p.codigo || p.referencia) as string
@@ -153,20 +157,21 @@ export const useReporteData = () => {
   const getVentasPorVendedor = async (startDate: Date, endDate: Date): Promise<VentaPorVendedor[]> => {
     try {
       const insforge = getInsforge()
-      const { data } = await insforge.database.from("facturas").select()
+      const { data } = await insforge.database
+        .from("facturas")
+        .select("fecha,anulada,vendedor,vr_factura,total")
+        .eq("anulada", false)
+        .gte("fecha", startDate.toISOString())
+        .lte("fecha", endDate.toISOString())
       const vendedores: Record<string, VentaPorVendedor> = {}
 
       ;(data || []).forEach((factura: Record<string, unknown>) => {
-        const fecha = factura.fecha as string
-        const anulada = Boolean(factura.anulada)
-        if (!anulada && fecha && isDateInRange(fecha, startDate, endDate)) {
           const vendedor = (factura.vendedor as string) || "Sin vendedor"
           if (!vendedores[vendedor]) {
             vendedores[vendedor] = { vendedor, total: 0, cantidad: 0 }
           }
           vendedores[vendedor].total += Number(factura.vr_factura || factura.total || 0)
           vendedores[vendedor].cantidad += 1
-        }
       })
 
       return Object.values(vendedores).sort((a, b) => b.total - a.total)
@@ -180,7 +185,7 @@ export const useReporteData = () => {
   const getProductosBajoStock = async (): Promise<ProductoInventario[]> => {
     try {
       const insforge = getInsforge()
-      const { data } = await insforge.database.from("productos").select()
+      const { data } = await insforge.database.from("productos").select("nombre,codigo,stock,precio_venta,stock_minimo,categoria")
       const productos: ProductoInventario[] = []
 
       ;(data || []).forEach((d: Record<string, unknown>) => {
@@ -210,7 +215,7 @@ export const useReporteData = () => {
   const getValorInventario = async (): Promise<number> => {
     try {
       const insforge = getInsforge()
-      const { data } = await insforge.database.from("productos").select()
+      const { data } = await insforge.database.from("productos").select("stock,precio_venta")
       let total = 0
 
       ;(data || []).forEach((d: Record<string, unknown>) => {

@@ -726,7 +726,7 @@ export default function EntregasPage() {
   const loadEntregasData = useCallback(async (): Promise<Entrega[]> => {
     if (!user?.id) return []
     const insforge = getInsforge()
-    const { data: entregasData } = await insforge.database.from("entregas").select()
+    const { data: entregasData } = await insforge.database.from("entregas").select().limit(10000000)
     let entregasList: Entrega[] = (entregasData || []).map((d: Record<string, unknown>) => {
       const rawProductos = (d.productos as any[]) || []
       const productos = rawProductos.map((p: any) => ({

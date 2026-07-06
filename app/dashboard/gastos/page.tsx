@@ -201,7 +201,7 @@ export default function GastosPage() {
     const proveedoresList = (proveedoresData || []).map((p: Record<string, unknown>) => ({ id: p.id as string, nombre: p.nombre as string }))
 
     // Load gastos
-    const { data: gastosData } = await insforge.database.from("gastos").select()
+    const { data: gastosData } = await insforge.database.from("gastos").select().limit(10000000)
     const gastosList = (gastosData || []).map((row: Record<string, unknown>) => {
       const historialPagos = (row.historial_pagos as Record<string, unknown>[]) || []
       const parsedHistorial = historialPagos.map((pago: Record<string, unknown>) => ({

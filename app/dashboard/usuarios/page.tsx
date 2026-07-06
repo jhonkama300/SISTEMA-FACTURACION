@@ -145,7 +145,7 @@ export default function UsuariosPage() {
 
   const loadUsuariosData = useCallback(async () => {
     const insforge = getInsforge()
-    const { data, error } = await insforge.database.from("usuarios").select()
+    const { data, error } = await insforge.database.from("usuarios").select().limit(10000000)
     if (error) {
       console.error("Error loading users:", error)
       toast({ title: "Error", description: "Error al cargar los usuarios", variant: "destructive" })
