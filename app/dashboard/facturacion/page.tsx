@@ -6,7 +6,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { getInsforge, generateId, nowISO, getNextConsecutivo } from "@/lib/insforge"
+import { getInsforge, generateId, nowISO, getNextConsecutivo, selectAll } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
@@ -221,9 +221,7 @@ export default function FacturacionPage() {
   const [detalleDevProductos, setDetalleDevProductos] = useState<{ nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[]>([])
 
   const loadFacturasData = useCallback(async () => {
-    const insforge = getInsforge()
-
-    const { data: facturasData } = await insforge.database.from("facturas").select()
+    const facturasData = await selectAll("facturas")
     const mappedFacturas = (facturasData || []).map((row: Record<string, unknown>) => ({
       id: row.id as string,
       ventaId: (row.venta_id as string) || "",
@@ -267,7 +265,7 @@ export default function FacturacionPage() {
       return bDate - aDate
     })
 
-    const { data: entregasData } = await insforge.database.from("entregas").select("venta_id")
+    const entregasData = await selectAll("entregas", { columns: "venta_id" })
     const ids = new Set<string>()
     ;(entregasData || []).forEach((row: Record<string, unknown>) => {
       const v = row.venta_id as string
@@ -278,17 +276,6 @@ export default function FacturacionPage() {
   }, [])
 
   const { data: realtimeData, loading, refetch } = useRealtimeData(loadFacturasData, ["facturas", "entregas"])
-
-  // Polling silencioso cada 8s (sin mostrar loading) como respaldo del realtime
-  const silentRefresh = useCallback(async () => {
-    const data = await loadFacturasData()
-    setFacturas(data.facturas)
-    setVentasConEntrega(data.ventasConEntrega)
-  }, [loadFacturasData])
-  useEffect(() => {
-    const interval = setInterval(silentRefresh, 8000)
-    return () => clearInterval(interval)
-  }, [silentRefresh])
 
   useEffect(() => {
     if (realtimeData) {
@@ -324,8 +311,8 @@ export default function FacturacionPage() {
     const insforge = getInsforge()
     ;(async () => {
       const [prods, usuarios] = await Promise.all([
-        insforge.database.from("productos").select().limit(10000),
-        insforge.database.from("usuarios").select(),
+        insforge.database.from("productos").select("id,codigo,nombre,precio_venta,precio").limit(200),
+        insforge.database.from("usuarios").select("id,nombre,rol"),
       ])
       if (prods?.data) setProductosInventario(prods.data as any[])
       if (usuarios?.data) {
