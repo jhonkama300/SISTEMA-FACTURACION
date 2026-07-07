@@ -867,9 +867,9 @@ export default function VentasPage() {
           (async () => {
             for (let attempt = 0; attempt < 20; attempt++) {
               if (attempt > 0) {
-                const base = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
-                const num = parseInt(base.replace("ENT-", "")) + attempt + Math.floor(Math.random() * 3)
-                consecutivoEntrega = `ENT-${String(num).padStart(3, "0")}`
+                const ts = Date.now().toString(36).toUpperCase()
+                const rand = Math.random().toString(36).substring(2, 5).toUpperCase()
+                consecutivoEntrega = `ENT-${ts}${rand}`
               }
               const { error } = await insforge.database.from("entregas").insert({
                 consecutivo: consecutivoEntrega,

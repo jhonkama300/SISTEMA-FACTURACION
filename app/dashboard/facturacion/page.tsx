@@ -886,11 +886,16 @@ export default function FacturacionPage() {
         }
       }
 
+      const base = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
       let consecutivo = ""
       for (let attempt = 0; attempt < 20; attempt++) {
-        const base = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
-        const num = parseInt(base.replace("ENT-", "")) + attempt + Math.floor(Math.random() * 3)
-        consecutivo = `ENT-${String(num).padStart(3, "0")}`
+        if (attempt === 0) {
+          consecutivo = base
+        } else {
+          const ts = Date.now().toString(36).toUpperCase()
+          const rand = Math.random().toString(36).substring(2, 5).toUpperCase()
+          consecutivo = `ENT-${ts}${rand}`
+        }
         const { error } = await insforge.database.from("entregas").insert({
           consecutivo,
           venta_id: facturaParaEntrega.ventaId || "",
