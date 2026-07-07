@@ -2,7 +2,7 @@
 
 import { ProtectedRoute } from "@/components/protected-route"
 import { useState, useEffect, useCallback, useMemo } from "react"
-import { getInsforge } from "@/lib/insforge"
+import { selectAll } from "@/lib/insforge"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Button } from "@/components/ui/button"
@@ -136,9 +136,8 @@ export default function CarguePage() {
   }, [])
 
   const loadFacturas = useCallback(async (): Promise<Factura[]> => {
-    const insforge = getInsforge()
-    const { data } = await insforge.database.from("facturas").select()
-    return ((data || []) as any[])
+    const data = await selectAll<any>("facturas")
+    return (data || [])
       .map((row) => ({
         id: row.id as string,
         noFactura: (row.no_factura as string) || "",
