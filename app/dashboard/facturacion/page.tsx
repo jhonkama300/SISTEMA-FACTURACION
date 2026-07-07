@@ -912,7 +912,6 @@ export default function FacturacionPage() {
         no_factura: facturaParaEntrega.noFactura,
       })
       if (entregaError) throw new Error(String((entregaError as any)?.message || entregaError))
-      }
 
       insforge.realtime.publish("entregas", "INSERT_entregas", { table: "entregas" }).catch(() => {})
 
