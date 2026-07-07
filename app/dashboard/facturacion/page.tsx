@@ -886,38 +886,40 @@ export default function FacturacionPage() {
         }
       }
 
-      const { data: ultimaEnt } = await insforge.database
-        .from("entregas")
-        .select("consecutivo")
-        .order("consecutivo", { ascending: false })
-        .limit(1)
-      const ultimoEnt = parseInt((ultimaEnt?.[0] as any)?.consecutivo?.replace("ENT-", "") || "0")
-      const consecutivo = `ENT-${String(ultimoEnt + 1).padStart(3, "0")}`
-
-      const { error: entregaError } = await insforge.database.from("entregas").insert({
-        consecutivo,
-        venta_id: facturaParaEntrega.ventaId || "",
-        cliente_id: facturaParaEntrega.clienteId || "",
-        cliente_nombre: facturaParaEntrega.nombreCliente || "Cliente Mostrador",
-        cliente_poblacion: facturaParaEntrega.poblacion || "",
-        cliente_direccion: facturaParaEntrega.direccion || "",
-        cliente_telefono: telefono,
-        cliente_negocio: facturaParaEntrega.razonSocial || "",
-        productos: (facturaParaEntrega.productos || []).map((p) => ({
-          nombre: p.nombre || p.descripcion || "",
-          codigo: p.codigo || p.referencia || "",
-          cantidad: p.cantidad || 1,
-          precioUnitario: p.vrVenta || p.precio || 0,
-          subtotal: p.total || 0,
-        })),
-        total: facturaParaEntrega.vrFactura || facturaParaEntrega.total || 0,
-        estado: "Pendiente",
-        fecha_creacion: nowISO(),
-        distribuidor_id: distribuidorSeleccionado,
-        distribuidor_nombre: dist?.nombre || "No asignado",
-        no_factura: facturaParaEntrega.noFactura,
-      })
-      if (entregaError) throw new Error(String((entregaError as any)?.message || entregaError))
+      let consecutivo = ""
+      for (let attempt = 0; attempt < 5; attempt++) {
+        consecutivo = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
+        const { error } = await insforge.database.from("entregas").insert({
+          consecutivo,
+          venta_id: facturaParaEntrega.ventaId || "",
+          cliente_id: facturaParaEntrega.clienteId || "",
+          cliente_nombre: facturaParaEntrega.nombreCliente || "Cliente Mostrador",
+          cliente_poblacion: facturaParaEntrega.poblacion || "",
+          cliente_direccion: facturaParaEntrega.direccion || "",
+          cliente_telefono: telefono,
+          cliente_negocio: facturaParaEntrega.razonSocial || "",
+          productos: (facturaParaEntrega.productos || []).map((p) => ({
+            nombre: p.nombre || p.descripcion || "",
+            codigo: p.codigo || p.referencia || "",
+            cantidad: p.cantidad || 1,
+            precioUnitario: p.vrVenta || p.precio || 0,
+            subtotal: p.total || 0,
+          })),
+          total: facturaParaEntrega.vrFactura || facturaParaEntrega.total || 0,
+          estado: "Pendiente",
+          fecha_creacion: nowISO(),
+          distribuidor_id: distribuidorSeleccionado,
+          distribuidor_nombre: dist?.nombre || "No asignado",
+          no_factura: facturaParaEntrega.noFactura,
+        })
+        if (!error) break
+        if (String(error).includes("unique constraint") || String(error).includes("duplicate key")) {
+          if (attempt === 4) throw new Error(String((error as any)?.message || error))
+          await new Promise(r => setTimeout(r, 100))
+          continue
+        }
+        throw new Error(String((error as any)?.message || error))
+      }
 
       insforge.realtime.publish("entregas", "INSERT_entregas", { table: "entregas" }).catch(() => {})
 

@@ -63,7 +63,7 @@ import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { getInsforge, selectAll } from "@/lib/insforge"
+import { getInsforge, selectAll, getNextConsecutivo } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
@@ -750,13 +750,7 @@ export default function VentasPage() {
       // Obtener siguiente consecutivo de entrega (si hay distribuidor)
       let consecutivoEntrega = ""
       if (distribuidorSeleccionado && clienteSeleccionado) {
-        const { data: ultimaEnt } = await insforge.database
-          .from("entregas")
-          .select("consecutivo")
-          .order("consecutivo", { ascending: false })
-          .limit(1)
-        const ultimoEnt = parseInt((ultimaEnt?.[0] as any)?.consecutivo?.replace("ENT-", "") || "0")
-        consecutivoEntrega = `ENT-${String(ultimoEnt + 1).padStart(3, "0")}`
+        consecutivoEntrega = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
       }
 
       // 1. Insertar venta (necesitamos el ID para factura y entrega)
@@ -870,25 +864,36 @@ export default function VentasPage() {
           descuentoPorcentaje: item.descuentoPorcentaje || 0,
         }))
         pendientes.push(
-          insforge.database.from("entregas").insert({
-            consecutivo: consecutivoEntrega,
-            venta_id: ventaId,
-            no_factura: noFactura,
-            cliente_id: clienteSeleccionado.id,
-            cliente_nombre: clienteSeleccionado.nombre,
-            cliente_poblacion: clienteSeleccionado.poblacion,
-            cliente_direccion: clienteSeleccionado.direccion,
-            cliente_telefono: clienteSeleccionado.telefono,
-            cliente_negocio: clienteSeleccionado.negocio,
-            productos: productosList,
-            total,
-            estado: "Pendiente",
-            fecha_creacion: fechaISO,
-            distribuidor_id: distribuidorSeleccionado,
-            distribuidor_nombre: distribuidorData?.nombre || "No asignado",
-          }).then(() => {
+          (async () => {
+            for (let attempt = 0; attempt < 5; attempt++) {
+              if (attempt > 0) consecutivoEntrega = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
+              const { error } = await insforge.database.from("entregas").insert({
+                consecutivo: consecutivoEntrega,
+                venta_id: ventaId,
+                no_factura: noFactura,
+                cliente_id: clienteSeleccionado.id,
+                cliente_nombre: clienteSeleccionado.nombre,
+                cliente_poblacion: clienteSeleccionado.poblacion,
+                cliente_direccion: clienteSeleccionado.direccion,
+                cliente_telefono: clienteSeleccionado.telefono,
+                cliente_negocio: clienteSeleccionado.negocio,
+                productos: productosList,
+                total,
+                estado: "Pendiente",
+                fecha_creacion: fechaISO,
+                distribuidor_id: distribuidorSeleccionado,
+                distribuidor_nombre: distribuidorData?.nombre || "No asignado",
+              })
+              if (!error) break
+              if (String(error).includes("unique constraint") || String(error).includes("duplicate key")) {
+                if (attempt === 4) throw new Error(String((error as any)?.message || error))
+                await new Promise(r => setTimeout(r, 100))
+                continue
+              }
+              throw new Error(String((error as any)?.message || error))
+            }
             void notif.entregaCreada(consecutivoEntrega, clienteSeleccionado.nombre)
-          })
+          })()
         )
       }
 
