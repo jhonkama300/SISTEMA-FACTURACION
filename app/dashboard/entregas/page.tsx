@@ -57,7 +57,7 @@ import {
   Loader2,
   RotateCcw,
 } from "lucide-react"
-import { getInsforge, nowISO, getNextConsecutivo } from "@/lib/insforge"
+import { getInsforge, nowISO, getNextConsecutivo, selectAll } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
@@ -741,7 +741,7 @@ export default function EntregasPage() {
   const loadEntregasData = useCallback(async (): Promise<Entrega[]> => {
     if (!user?.id) return []
     const insforge = getInsforge()
-    const { data: entregasData } = await insforge.database.from("entregas").select().limit(10000000)
+    const entregasData = await selectAll<Record<string, unknown>>("entregas")
     let entregasList: Entrega[] = (entregasData || []).map((d: Record<string, unknown>) => {
       const rawProductos = (d.productos as any[]) || []
       const productos = rawProductos.map((p: any) => ({

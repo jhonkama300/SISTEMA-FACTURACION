@@ -839,7 +839,7 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const { data: rows } = await insforge.database.from("entregas").select().limit(10000000)
+        const rows = await fetchAllFrom<Record<string, unknown>>("entregas", "consecutivo")
 
         // Fetch all devoluciones to link with entregas
         const { data: devRows } = await insforge.database
