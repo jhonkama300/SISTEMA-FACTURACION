@@ -887,8 +887,10 @@ export default function FacturacionPage() {
       }
 
       let consecutivo = ""
-      for (let attempt = 0; attempt < 5; attempt++) {
-        consecutivo = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const base = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
+        const num = parseInt(base.replace("ENT-", "")) + attempt + Math.floor(Math.random() * 3)
+        consecutivo = `ENT-${String(num).padStart(3, "0")}`
         const { error } = await insforge.database.from("entregas").insert({
           consecutivo,
           venta_id: facturaParaEntrega.ventaId || "",
@@ -913,12 +915,9 @@ export default function FacturacionPage() {
           no_factura: facturaParaEntrega.noFactura,
         })
         if (!error) break
-        if (String(error).includes("unique constraint") || String(error).includes("duplicate key")) {
-          if (attempt === 4) throw new Error(String((error as any)?.message || error))
-          await new Promise(r => setTimeout(r, 100))
-          continue
-        }
-        throw new Error(String((error as any)?.message || error))
+        const errMsg = String((error as any)?.message || error)
+        if (attempt === 19) throw new Error(errMsg)
+        await new Promise(r => setTimeout(r, 50))
       }
 
       insforge.realtime.publish("entregas", "INSERT_entregas", { table: "entregas" }).catch(() => {})
