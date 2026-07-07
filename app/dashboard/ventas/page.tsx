@@ -864,37 +864,25 @@ export default function VentasPage() {
           descuentoPorcentaje: item.descuentoPorcentaje || 0,
         }))
         pendientes.push(
-          (async () => {
-            for (let attempt = 0; attempt < 20; attempt++) {
-              if (attempt > 0) {
-                const ts = Date.now().toString(36).toUpperCase()
-                const rand = Math.random().toString(36).substring(2, 5).toUpperCase()
-                consecutivoEntrega = `ENT-${ts}${rand}`
-              }
-              const { error } = await insforge.database.from("entregas").insert({
-                consecutivo: consecutivoEntrega,
-                venta_id: ventaId,
-                no_factura: noFactura,
-                cliente_id: clienteSeleccionado.id,
-                cliente_nombre: clienteSeleccionado.nombre,
-                cliente_poblacion: clienteSeleccionado.poblacion,
-                cliente_direccion: clienteSeleccionado.direccion,
-                cliente_telefono: clienteSeleccionado.telefono,
-                cliente_negocio: clienteSeleccionado.negocio,
-                productos: productosList,
-                total,
-                estado: "Pendiente",
-                fecha_creacion: fechaISO,
-                distribuidor_id: distribuidorSeleccionado,
-                distribuidor_nombre: distribuidorData?.nombre || "No asignado",
-              })
-              if (!error) break
-              const errMsg = String((error as any)?.message || error)
-              if (attempt === 19) throw new Error(errMsg)
-              await new Promise(r => setTimeout(r, 50))
-            }
+          insforge.database.from("entregas").insert({
+            consecutivo: consecutivoEntrega,
+            venta_id: ventaId,
+            no_factura: noFactura,
+            cliente_id: clienteSeleccionado.id,
+            cliente_nombre: clienteSeleccionado.nombre,
+            cliente_poblacion: clienteSeleccionado.poblacion,
+            cliente_direccion: clienteSeleccionado.direccion,
+            cliente_telefono: clienteSeleccionado.telefono,
+            cliente_negocio: clienteSeleccionado.negocio,
+            productos: productosList,
+            total,
+            estado: "Pendiente",
+            fecha_creacion: fechaISO,
+            distribuidor_id: distribuidorSeleccionado,
+            distribuidor_nombre: distribuidorData?.nombre || "No asignado",
+          }).then(() => {
             void notif.entregaCreada(consecutivoEntrega, clienteSeleccionado.nombre)
-          })()
+          })
         )
       }
 
