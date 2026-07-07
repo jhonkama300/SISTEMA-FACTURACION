@@ -2,7 +2,7 @@
 
 import { ProtectedRoute } from "@/components/protected-route"
 import { useState, useEffect, useCallback, useMemo } from "react"
-import { selectAll } from "@/lib/insforge"
+import { getInsforge, selectAll } from "@/lib/insforge"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Button } from "@/components/ui/button"
