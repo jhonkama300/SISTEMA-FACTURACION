@@ -8,7 +8,7 @@ import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 import React, { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
-import { getInsforge, uploadToStorage, deleteFromStorage } from "@/lib/insforge"
+import { getInsforge, uploadToStorage, deleteFromStorage, selectAll } from "@/lib/insforge"
 import { AuthedImage } from "@/components/authed-image"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
@@ -269,12 +269,13 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
     try {
       const insforge = getInsforge()
 
-      const [productosData, categoriasData, proveedoresData, configData] = await Promise.all([
-        insforge.database.from("productos").select().order("codigo", { ascending: true }).limit(10000000),
-        insforge.database.from("categorias").select().order("nombre", { ascending: true }).limit(10000000),
-        insforge.database.from("proveedores").select().order("empresa", { ascending: true }).limit(10000000),
+      const [productosData, categoriasData, proveedoresData, configResult] = await Promise.all([
+        selectAll("productos", { order: { column: "codigo", ascending: true } }),
+        selectAll("categorias", { order: { column: "nombre", ascending: true } }),
+        selectAll("proveedores", { order: { column: "empresa", ascending: true } }),
         insforge.database.from("configuracion").select(),
       ])
+      const configData = configResult.data || []
 
       // Load stock config from configuracion table
       let loadedStockBajo = 10

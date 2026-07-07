@@ -1,10 +1,11 @@
 "use client"
 
 import { ProtectedRoute } from "@/components/protected-route"
-import { useState, useCallback, useEffect } from "react"
+import { useState, useCallback, useEffect, useMemo } from "react"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { PaginationControls } from "@/components/ui/pagination-controls"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
@@ -124,6 +125,8 @@ export default function DevolucionesPage() {
   const [filterEstado, setFilterEstado] = useState("all")
   const [filterDistribuidor, setFilterDistribuidor] = useState("todos")
   const [filterVendedor, setFilterVendedor] = useState("todos")
+  const [paginaActual, setPaginaActual] = useState(1)
+  const ITEMS_POR_PAGINA = 20
 
   // Detail dialog
   const [detailOpen, setDetailOpen] = useState(false)
@@ -234,6 +237,18 @@ export default function DevolucionesPage() {
     const matchVendedor = filterVendedor === "todos" || (d.vendedor || "") === filterVendedor
     return matchSearch && matchEstado && matchDistribuidor && matchVendedor
   })
+
+  // Reset page when filters change
+  useEffect(() => {
+    setPaginaActual(1)
+  }, [searchText, filterEstado, filterDistribuidor, filterVendedor, devoluciones])
+
+  const paginatedDevoluciones = useMemo(() => {
+    const start = (paginaActual - 1) * ITEMS_POR_PAGINA
+    return filtradas.slice(start, start + ITEMS_POR_PAGINA)
+  }, [filtradas, paginaActual])
+
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / ITEMS_POR_PAGINA))
 
   const totalValor = devoluciones.filter((d) => d.estado !== "Rechazada").reduce((s, d) => s + d.total, 0)
 
@@ -377,7 +392,7 @@ export default function DevolucionesPage() {
                   </TableHeader>
 
                   <TableBody>
-                    {filtradas.map((dev) => {
+                    {paginatedDevoluciones.map((dev) => {
                       const EstadoIcon = estadoIcons[dev.estado] || Clock
                       return (
                         <TableRow
@@ -452,6 +467,17 @@ export default function DevolucionesPage() {
                     })}
                   </TableBody>
                 </Table>
+              </div>
+            )}
+            {!loading && filtradas.length > 0 && (
+              <div className="px-4 py-2 border-t border-slate-200 dark:border-slate-700">
+                <PaginationControls
+                  currentPage={paginaActual}
+                  totalPages={totalPaginas}
+                  totalItems={filtradas.length}
+                  pageSize={ITEMS_POR_PAGINA}
+                  onPageChange={setPaginaActual}
+                />
               </div>
             )}
           </CardContent>

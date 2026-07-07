@@ -1,8 +1,9 @@
 "use client"
 
 import { notif } from "@/lib/notifications"
-import React, { useState, useEffect, useCallback } from "react"
+import React, { useState, useEffect, useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
+import { PaginationControls } from "@/components/ui/pagination-controls"
 import { Input } from "@/components/ui/input"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
@@ -650,6 +651,8 @@ export default function EntregasPage() {
   const [vendedores, setVendedores] = useState<string[]>([])
   const [fechaInicio, setFechaInicio] = useState("")
   const [fechaFin, setFechaFin] = useState("")
+  const [paginaActual, setPaginaActual] = useState(1)
+  const ITEMS_POR_PAGINA = 20
   const [loading, setLoading] = useState(true)
   const [selectedEntrega, setSelectedEntrega] = useState<Entrega | null>(null)
   const [showDetailModal, setShowDetailModal] = useState(false)
@@ -721,6 +724,18 @@ export default function EntregasPage() {
     }
     return matchesBusqueda && matchesEstado && matchesDistribuidor && matchesVendedor && matchesFecha
   })
+
+  // Reset page when filters change
+  useEffect(() => {
+    setPaginaActual(1)
+  }, [busqueda, filtroEstado, filtroDistribuidor, filtroVendedor, fechaInicio, fechaFin, entregas])
+
+  const paginatedEntregas = useMemo(() => {
+    const start = (paginaActual - 1) * ITEMS_POR_PAGINA
+    return filteredEntregas.slice(start, start + ITEMS_POR_PAGINA)
+  }, [filteredEntregas, paginaActual])
+
+  const totalPaginas = Math.max(1, Math.ceil(filteredEntregas.length / ITEMS_POR_PAGINA))
 
   // Load entregas with realtime sync
   const loadEntregasData = useCallback(async (): Promise<Entrega[]> => {
@@ -1387,25 +1402,34 @@ export default function EntregasPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                    {filteredEntregas.map((entrega) => (
-                      <DistribuidorEntregaCard
-                        key={entrega.id}
-                        entrega={entrega}
-                        onMarcarEntregada={handleMarcarEntregada}
-                        onCancelar={(e) => {
-                          setSelectedEntrega(e)
-                          setShowCancelConfirm(true)
-                        }}
-                        onVerDetalle={(e) => {
-                          setSelectedEntrega(e)
-                          setShowDetailModal(true)
-                        }}
-                        onCrearDevolucion={handleAbrirDevolucion}
-                        onDevolverEntrega={handleDevolverEntregaClick}
-                      />
-                    ))}
-                  </div>
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                      {paginatedEntregas.map((entrega) => (
+                        <DistribuidorEntregaCard
+                          key={entrega.id}
+                          entrega={entrega}
+                          onMarcarEntregada={handleMarcarEntregada}
+                          onCancelar={(e) => {
+                            setSelectedEntrega(e)
+                            setShowCancelConfirm(true)
+                          }}
+                          onVerDetalle={(e) => {
+                            setSelectedEntrega(e)
+                            setShowDetailModal(true)
+                          }}
+                          onCrearDevolucion={handleAbrirDevolucion}
+                          onDevolverEntrega={handleDevolverEntregaClick}
+                        />
+                      ))}
+                    </div>
+                    <PaginationControls
+                      currentPage={paginaActual}
+                      totalPages={totalPaginas}
+                      totalItems={filteredEntregas.length}
+                      pageSize={ITEMS_POR_PAGINA}
+                      onPageChange={setPaginaActual}
+                    />
+                  </>
                 )}
                 {!loading && filteredEntregas.length > 0 && (
                   <div className="flex items-center justify-between text-xs text-muted-foreground pt-2">
@@ -1482,7 +1506,7 @@ export default function EntregasPage() {
                 </div>
               ) : (
                 <div>
-                  {filteredEntregas.map((entrega) => (
+                  {paginatedEntregas.map((entrega) => (
                     <EntregaRow
                       key={entrega.id}
                       entrega={entrega}
@@ -1492,6 +1516,13 @@ export default function EntregasPage() {
                       }}
                     />
                   ))}
+                  <PaginationControls
+                    currentPage={paginaActual}
+                    totalPages={totalPaginas}
+                    totalItems={filteredEntregas.length}
+                    pageSize={ITEMS_POR_PAGINA}
+                    onPageChange={setPaginaActual}
+                  />
                 </div>
               )}
 

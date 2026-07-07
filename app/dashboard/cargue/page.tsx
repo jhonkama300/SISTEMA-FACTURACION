@@ -6,6 +6,7 @@ import { getInsforge } from "@/lib/insforge"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Button } from "@/components/ui/button"
+import { PaginationControls } from "@/components/ui/pagination-controls"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import {
@@ -25,6 +26,7 @@ import {
 } from "@/components/ui/table"
 import {
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Package,
   FileText,
@@ -118,6 +120,8 @@ export default function CarguePage() {
   const [mostrarConsolidado, setMostrarConsolidado] = useState(false)
   const [filterDesde, setFilterDesde] = useState<Date | null>(null)
   const [filterHasta, setFilterHasta] = useState<Date | null>(null)
+  const [paginaActual, setPaginaActual] = useState(1)
+  const ITEMS_POR_PAGINA = 20
 
   // Cargar vendedores
   useEffect(() => {
@@ -190,6 +194,18 @@ export default function CarguePage() {
       return true
     })
   }, [facturasData, vendedorSeleccionado, searchFactura, filterDesde, filterHasta])
+
+  // Reset page when filters change
+  useEffect(() => {
+    setPaginaActual(1)
+  }, [facturasData, vendedorSeleccionado, searchFactura, filterDesde, filterHasta])
+
+  const paginatedFacturas = useMemo(() => {
+    const start = (paginaActual - 1) * ITEMS_POR_PAGINA
+    return facturasFiltradas.slice(start, start + ITEMS_POR_PAGINA)
+  }, [facturasFiltradas, paginaActual])
+
+  const totalPaginas = Math.max(1, Math.ceil(facturasFiltradas.length / ITEMS_POR_PAGINA))
 
   // Consolidado de productos
   const consolidado = useMemo((): ProductoConsolidado[] => {
@@ -448,7 +464,7 @@ export default function CarguePage() {
         {/* Vista: Facturas en acordeón */}
         {!loading && !mostrarConsolidado && facturasFiltradas.length > 0 && (
           <div className="space-y-2">
-            {facturasFiltradas.map((factura) => {
+            {paginatedFacturas.map((factura) => {
               const isOpen = expandidas.has(factura.id)
               const totalFact = factura.vrFactura || factura.total || 0
               const unidades = (factura.productos || []).reduce((s, p) => s + Number(p.cantidad || 0), 0)
@@ -535,6 +551,15 @@ export default function CarguePage() {
               )
             })}
           </div>
+        )}
+        {!loading && !mostrarConsolidado && facturasFiltradas.length > 0 && (
+          <PaginationControls
+            currentPage={paginaActual}
+            totalPages={totalPaginas}
+            totalItems={facturasFiltradas.length}
+            pageSize={ITEMS_POR_PAGINA}
+            onPageChange={setPaginaActual}
+          />
         )}
 
         {/* Vista: Consolidado de productos */}
