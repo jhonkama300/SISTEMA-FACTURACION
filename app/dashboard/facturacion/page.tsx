@@ -310,17 +310,22 @@ export default function FacturacionPage() {
   useEffect(() => {
     const insforge = getInsforge()
     ;(async () => {
-      const [prods, usuarios] = await Promise.all([
-        insforge.database.from("productos").select("id,codigo,nombre,precio_venta,precio").limit(10000000),
-        insforge.database.from("usuarios").select("id,nombre,rol"),
-      ])
-      if (prods?.data) setProductosInventario(prods.data as any[])
-      if (usuarios?.data) {
-        const vendedores: string[] = []
-        ;(usuarios.data as any[]).forEach((u: any) => {
-          if (u.rol === "Vendedor" && u.nombre && !vendedores.includes(u.nombre)) vendedores.push(u.nombre)
-        })
-        setVendedoresLista(vendedores)
+      try {
+        const [productosData, usuariosResp] = await Promise.all([
+          selectAll("productos", { columns: "id,codigo,nombre,precio_venta,precio_unitario,stock,stock_minimo,codigo_barras" }),
+          insforge.database.from("usuarios").select("id,nombre,rol"),
+        ])
+        setProductosInventario(productosData as any[])
+        const usuariosData = (usuariosResp as any)?.data || usuariosResp
+        if (Array.isArray(usuariosData)) {
+          const vendedores: string[] = []
+          usuariosData.forEach((u: any) => {
+            if (u.rol === "Vendedor" && u.nombre && !vendedores.includes(u.nombre)) vendedores.push(u.nombre)
+          })
+          setVendedoresLista(vendedores)
+        }
+      } catch (err) {
+        console.error("[Facturacion] Error cargando productos/usuarios:", err)
       }
     })()
   }, [])
@@ -458,7 +463,7 @@ export default function FacturacionPage() {
     }
   }
 
-  const handleOpenEdit = (factura: Factura) => {
+  const handleOpenEdit = async (factura: Factura) => {
     setFacturaToEdit(factura)
     setEditFormData({
       nombreCliente: factura.nombreCliente,
@@ -467,7 +472,7 @@ export default function FacturacionPage() {
       direccion: factura.direccion,
       telefono: factura.telefono,
       vendedor: factura.vendedor,
-      productos: factura.productos,
+      productos: factura.productos && factura.productos.length > 0 ? factura.productos : [],
       descuentoGlobal: factura.descuentoGlobal,
       ivaAplicable: factura.ivaAplicable,
       metodoPago: factura.metodoPago,
@@ -480,6 +485,43 @@ export default function FacturacionPage() {
     const globalMonto = factura.descuentoGlobal || 0
     setEditDescGlobalPct(bruto > 0 && globalMonto > 0 ? Math.round((globalMonto / bruto) * 100 * 100) / 100 : 0)
     setEditOpen(true)
+
+    // Si la factura en memoria no trae productos, re-fetch directo para garantizar
+    // que la lista se muestre aunque el snapshot del realtime esté incompleto.
+    if (!factura.productos || factura.productos.length === 0) {
+      try {
+        const insforge = getInsforge()
+        const { data } = await insforge.database
+          .from("facturas")
+          .select("id,no_factura,productos,nombre_cliente,razon_social,poblacion,direccion,telefono,vendedor,descuento_global,iva_aplicable,metodo_pago,condicion_pago,subtotal,descuento_total,iva,vr_factura,total,no_afecta_inventario,cliente_id,venta_id,anulada")
+          .eq("id", factura.id)
+          .limit(1)
+        if (data && data.length > 0) {
+          const fresh = data[0] as Record<string, unknown>
+          const freshProductos = (fresh.productos as Record<string, unknown>[]) || []
+          if (freshProductos.length > 0) {
+            const mappedProductos: ProductoFactura[] = freshProductos.map((p: any) => ({
+              codigo: p.codigo || p.referencia || "",
+              referencia: p.referencia || p.codigo || "",
+              nombre: p.nombre || p.descripcion || "",
+              descripcion: p.descripcion || p.nombre || "",
+              cantidad: Number(p.cantidad || 0),
+              precioUnitario: Number(p.precioUnitario || p.precio || p.vrVenta || 0),
+              precio: Number(p.precio || 0),
+              vrVenta: Number(p.vrVenta || p.precioUnitario || 0),
+              descuentoPorcentaje: Number(p.descuentoPorcentaje || 0),
+              descuentoBruto: Number(p.descuentoBruto || 0),
+              subtotal: Number(p.subtotal || 0),
+              total: Number(p.total || 0),
+            }))
+            setFacturaToEdit((prev) => prev && prev.id === factura.id ? { ...prev, productos: mappedProductos as any } : prev)
+            setEditFormData((prev) => ({ ...prev, productos: mappedProductos as any }))
+          }
+        }
+      } catch (err) {
+        console.warn("[Edit Factura] No se pudo re-fetch la factura:", err)
+      }
+    }
   }
 
   const handleEditAddProducto = (prod: any) => {
@@ -3146,7 +3188,7 @@ export default function FacturacionPage() {
                         </Button>
                       </PopoverTrigger>
                       <PopoverContent className="w-[420px] p-0" align="end">
-                        <Command>
+                        <Command shouldFilter={false}>
                           <CommandInput
                             placeholder="Buscar por nombre o código..."
                             value={editProductSearch}
