@@ -367,15 +367,11 @@ export default function LiquidacionesPage() {
   }, [entregasData])
 
   const loadLiquidacionesData = useCallback(async () => {
-    const insforge = getInsforge()
+    const facturasData = await selectAll("facturas")
 
-    const { data: facturasData } = await insforge.database
-      .from("facturas")
-      .select("id,no_factura,fecha,nombre_cliente,razon_social,poblacion,direccion,vr_factura,total,vendedor,anulada,cliente_id,productos,descuento_global,descuento_total,created_at")
-      .eq("anulada", false)
-      .limit(10000000)
-
-    const mappedFacturas: Factura[] = (facturasData || []).map((row: Record<string, unknown>) => ({
+    const mappedFacturas: Factura[] = (facturasData || [])
+      .filter((row) => !Boolean(row.anulada))
+      .map((row: Record<string, unknown>) => ({
       id: row.id as string,
       noFactura: (row.no_factura as string) || "",
       fecha: (row.fecha as string) || "",
