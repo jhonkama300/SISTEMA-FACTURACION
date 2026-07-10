@@ -125,6 +125,8 @@ export default function DevolucionesPage() {
   const [filterEstado, setFilterEstado] = useState("all")
   const [filterDistribuidor, setFilterDistribuidor] = useState("todos")
   const [filterVendedor, setFilterVendedor] = useState("todos")
+  const [filterDesde, setFilterDesde] = useState("")
+  const [filterHasta, setFilterHasta] = useState("")
   const [paginaActual, setPaginaActual] = useState(1)
   const ITEMS_POR_PAGINA = 20
 
@@ -235,13 +237,26 @@ export default function DevolucionesPage() {
     const matchEstado = filterEstado === "all" || d.estado === filterEstado
     const matchDistribuidor = filterDistribuidor === "todos" || (d.distribuidor || "") === filterDistribuidor
     const matchVendedor = filterVendedor === "todos" || (d.vendedor || "") === filterVendedor
-    return matchSearch && matchEstado && matchDistribuidor && matchVendedor
+    let matchFecha = true
+    if (filterDesde) {
+      const fecha = new Date(d.fechaCreacion)
+      const [y, m, day] = filterDesde.split("-").map(Number)
+      const desde = new Date(y, m - 1, day)
+      if (fecha < desde) matchFecha = false
+    }
+    if (filterHasta) {
+      const fecha = new Date(d.fechaCreacion)
+      const [y, m, day] = filterHasta.split("-").map(Number)
+      const hasta = new Date(y, m - 1, day, 23, 59, 59)
+      if (fecha > hasta) matchFecha = false
+    }
+    return matchSearch && matchEstado && matchDistribuidor && matchVendedor && matchFecha
   })
 
   // Reset page when filters change
   useEffect(() => {
     setPaginaActual(1)
-  }, [searchText, filterEstado, filterDistribuidor, filterVendedor, devoluciones])
+  }, [searchText, filterEstado, filterDistribuidor, filterVendedor, filterDesde, filterHasta, devoluciones])
 
   const paginatedDevoluciones = useMemo(() => {
     const start = (paginaActual - 1) * ITEMS_POR_PAGINA
@@ -302,8 +317,8 @@ export default function DevolucionesPage() {
         </div>
 
         {/* Search & Filter */}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
+        <div className="space-y-3">
+          <div className="relative">
             <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
             <Input
               placeholder="Buscar por consecutivo, factura o cliente..."
@@ -312,42 +327,65 @@ export default function DevolucionesPage() {
               className="pl-10 py-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700"
             />
           </div>
-          <div className="flex gap-2">
-            {["all", "Pendiente", "Aprobada", "Rechazada", "Completada"].map((estado) => (
-              <Button
-                key={estado}
-                variant={filterEstado === estado ? "default" : "outline"}
-                size="sm"
-                onClick={() => setFilterEstado(estado)}
-                className="text-xs"
+          <div className="flex flex-wrap items-end gap-2">
+            <div>
+              <Label className="text-xs text-slate-500 mb-1 block">Desde</Label>
+              <Input
+                type="date"
+                value={filterDesde}
+                onChange={(e) => setFilterDesde(e.target.value)}
+                className="h-9 text-sm cursor-pointer w-36"
+              />
+            </div>
+            <div>
+              <Label className="text-xs text-slate-500 mb-1 block">Hasta</Label>
+              <Input
+                type="date"
+                value={filterHasta}
+                onChange={(e) => setFilterHasta(e.target.value)}
+                className="h-9 text-sm cursor-pointer w-36"
+              />
+            </div>
+            <div>
+              <Label className="text-xs text-slate-500 mb-1 block">Estado</Label>
+              <select
+                value={filterEstado}
+                onChange={(e) => setFilterEstado(e.target.value)}
+                className="w-full px-3 py-[7px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm"
               >
-                {estado === "all" ? "Todas" : estado}
-              </Button>
-            ))}
-          </div>
-          <div className="w-44">
-            <select
-              value={filterVendedor}
-              onChange={(e) => setFilterVendedor(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm"
-            >
-              <option value="todos">Todos los vendedores</option>
-              {Array.from(new Set(devoluciones.map((d) => d.vendedor).filter(Boolean))).sort().map((d) => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
-          </div>
-          <div className="w-44">
-            <select
-              value={filterDistribuidor}
-              onChange={(e) => setFilterDistribuidor(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm"
-            >
-              <option value="todos">Todos los distribuidores</option>
-              {Array.from(new Set(devoluciones.map((d) => d.distribuidor).filter(Boolean))).sort().map((d) => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
+                <option value="all">Todas</option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="Aprobada">Aprobada</option>
+                <option value="Rechazada">Rechazada</option>
+                <option value="Completada">Completada</option>
+              </select>
+            </div>
+            <div>
+              <Label className="text-xs text-slate-500 mb-1 block">Vendedor</Label>
+              <select
+                value={filterVendedor}
+                onChange={(e) => setFilterVendedor(e.target.value)}
+                className="w-full px-3 py-[7px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm min-w-44"
+              >
+                <option value="todos">Todos</option>
+                {Array.from(new Set(devoluciones.map((d) => d.vendedor).filter(Boolean))).sort().map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <Label className="text-xs text-slate-500 mb-1 block">Distribuidor</Label>
+              <select
+                value={filterDistribuidor}
+                onChange={(e) => setFilterDistribuidor(e.target.value)}
+                className="w-full px-3 py-[7px] rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm min-w-44"
+              >
+                <option value="todos">Todos</option>
+                {Array.from(new Set(devoluciones.map((d) => d.distribuidor).filter(Boolean))).sort().map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
 
