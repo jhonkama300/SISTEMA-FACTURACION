@@ -347,11 +347,10 @@ export default function LiquidacionesPage() {
 
   // ── Cargar entregas (con realtime) para saber qué facturas están entregadas ──
   const loadEntregas = useCallback(async () => {
-    const insforge = getInsforge()
-    const { data } = await insforge.database.from("entregas").select("venta_id, estado")
+    const data = await selectAll<Record<string, unknown>>("entregas", { columns: "venta_id, estado" })
     const set = new Set<string>()
     if (data) {
-      for (const row of data as Array<Record<string, unknown>>) {
+      for (const row of data) {
         if (row.estado === "Entregada" || row.estado === "Devuelta") {
           const v = row.venta_id as string
           if (v) set.add(v)
@@ -605,16 +604,20 @@ export default function LiquidacionesPage() {
     const rows: ComisionRow[] = []
     for (const grupo of comGruposFiltrados) {
       for (const f of grupo.facturas) {
-        if (!ventasEntregadas.has(f.ventaId)) continue
         if ((f.vrDevolucion || 0) >= (f.vrFactura || 0)) continue
         const productos = (f.productos || []) as ProductoFactura[]
+        const totalEntregado = f.vrFactura || 0
+        const sumaProductos = productos.reduce((s, p) => s + (p.total || (p.cantidad || 0) * (p.precioUnitario || 0)), 0)
+        const ajuste = sumaProductos > 0 && totalEntregado > 0 && sumaProductos !== totalEntregado
+          ? totalEntregado / sumaProductos
+          : 1
         for (const p of productos) {
           const codigo = String(p.codigo || "").trim()
           const codigoKey = productosCostos[codigo] !== undefined ? codigo
             : (/^\d+$/.test(codigo) ? String(parseInt(codigo, 10)) : codigo)
           const cantidad = p.cantidad || 0
           const vrVenta = p.precioUnitario || 0
-          const totalVenta = p.total || (cantidad * vrVenta)
+          const totalVenta = (p.total || (cantidad * vrVenta)) * ajuste
           const vrCosto = codigoKey ? (productosCostos[codigoKey] || 0) : 0
           const totalCosto = cantidad * vrCosto
           const pctProducto = codigoKey ? (productosPorcentajes[codigoKey] || 0) : 0
@@ -653,7 +656,7 @@ export default function LiquidacionesPage() {
       }
     }
     return rows.sort((a, b) => a.vendedor.localeCompare(b.vendedor) || a.codigo.localeCompare(b.codigo))
-  }, [comGruposFiltrados, productosCostos, productosPrecios, productosPorcentajes, ventasEntregadas])
+  }, [comGruposFiltrados, productosCostos, productosPrecios, productosPorcentajes])
 
   // ── Export PDF ──
   const exportPDF = useCallback(async () => {
