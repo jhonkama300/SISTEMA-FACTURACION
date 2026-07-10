@@ -192,23 +192,17 @@ export async function getNextConsecutivo(
   prefix: string,
   padLength: number
 ): Promise<string> {
-  const insforge = getInsforge()
   const escapedPrefix = prefix.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")
   const numRegex = new RegExp(`${escapedPrefix}(\\d+)`)
-
-  const { data } = await insforge.database
-    .from(table)
-    .select(field)
-    .order(field, { ascending: false })
-    .limit(100)
+  const data = await selectAll<Record<string, unknown>>(table, { columns: field })
 
   let maxNum = 0
-  for (const row of data || []) {
+  for (const row of data) {
     const v = row[field] as string | undefined
     if (!v) continue
     const match = v.match(numRegex)
     if (match) {
-      maxNum = Math.max(maxNum, parseInt(match[1]))
+      maxNum = Math.max(maxNum, parseInt(match[1], 10))
     }
   }
   return `${prefix}${String(maxNum + 1).padStart(padLength, "0")}`
