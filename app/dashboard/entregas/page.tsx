@@ -658,6 +658,7 @@ export default function EntregasPage() {
   const [showDetailModal, setShowDetailModal] = useState(false)
   const [editingDescription, setEditingDescription] = useState("")
   const [savingDescription, setSavingDescription] = useState(false)
+  const [sincronizando, setSincronizando] = useState(false)
   const [showCancelConfirm, setShowCancelConfirm] = useState(false)
   const [cancelingEntrega, setCancelingEntrega] = useState(false)
   const [cancelationReason, setCancelationReason] = useState("")
@@ -778,9 +779,7 @@ export default function EntregasPage() {
     })
 
     // Build factura lookup by venta_id for cross-referencing
-    const { data: facturasAll } = await insforge.database
-      .from("facturas")
-      .select("id,no_factura,venta_id,vendedor")
+    const facturasAll = await selectAll("facturas", { columns: "id,no_factura,venta_id,vendedor" })
     const facturaByVenta = new Map<string, { id: string; noFactura: string; vendedor?: string }>()
     const facturaById = new Map<string, { id: string; noFactura: string; ventaId: string; vendedor?: string }>()
     for (const f of (facturasAll || []) as any[]) {
@@ -917,6 +916,24 @@ export default function EntregasPage() {
   useEffect(() => {
     if (selectedEntrega) setEditingDescription(selectedEntrega.descripcion || "")
   }, [selectedEntrega])
+
+  const handleSyncEntregas = async () => {
+    setSincronizando(true)
+    try {
+      const res = await fetch("/api/check-sync/fix", { method: "POST" })
+      const data = await res.json()
+      if (data.fixed > 0) {
+        toast({ title: "Sincronizado", description: `${data.fixed} entregas actualizadas` })
+      } else {
+        toast({ title: "Sin cambios", description: "Todas las entregas ya estan sincronizadas" })
+      }
+      if (data.errors) console.warn("Errores:", data.errors)
+    } catch (err) {
+      toast({ title: "Error", description: "No se pudo sincronizar", variant: "destructive" })
+    } finally {
+      setSincronizando(false)
+    }
+  }
 
   const handleMarcarEntregada = (entrega: Entrega) => {
     setEntregaToDeliver(entrega)
@@ -1250,9 +1267,21 @@ export default function EntregasPage() {
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full border border-border">
-              <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              {entregas.filter((e) => e.estado === "Pendiente").length} pendientes
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleSyncEntregas}
+                disabled={sincronizando}
+                className="h-8 text-xs gap-1.5"
+              >
+                <RotateCcw className={`h-3.5 w-3.5 ${sincronizando ? "animate-spin" : ""}`} />
+                {sincronizando ? "Sincronizando..." : "Sincronizar todo"}
+              </Button>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted px-3 py-1.5 rounded-full border border-border">
+                <div className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                {entregas.filter((e) => e.estado === "Pendiente").length} pendientes
+              </div>
             </div>
           </div>
         </div>

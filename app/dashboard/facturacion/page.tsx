@@ -722,7 +722,31 @@ export default function FacturacionPage() {
         updated_at: nowISO(),
       }).eq("id", facturaToEdit.id)
 
-      // ─── 4. Update local state ─────────────────────────────────────────
+      // ─── 4. Update delivery products if exists ─────────────────────────
+      if (facturaToEdit.ventaId) {
+        const { data: entregasExistentes } = await insforge.database
+          .from("entregas")
+          .select("id")
+          .eq("venta_id", facturaToEdit.ventaId)
+        if (entregasExistentes && entregasExistentes.length > 0) {
+          const deliveryProductos = nuevosProductos.map((p: any) => ({
+            nombre: p.nombre || p.descripcion || "",
+            codigo: p.codigo || p.referencia || "",
+            cantidad: p.cantidad || 1,
+            precioUnitario: p.vrVenta || p.precio || p.precioUnitario || 0,
+            subtotal: p.total || 0,
+          }))
+          for (const entrega of entregasExistentes) {
+            await insforge.database.from("entregas").update({
+              productos: deliveryProductos,
+              total: nuevoTotal,
+              updated_at: nowISO(),
+            }).eq("id", entrega.id)
+          }
+        }
+      }
+
+      // ─── 5. Update local state ─────────────────────────────────────────
       const facturaActualizada = {
         ...facturaToEdit,
         nombreCliente: editFormData.nombreCliente || facturaToEdit.nombreCliente,
