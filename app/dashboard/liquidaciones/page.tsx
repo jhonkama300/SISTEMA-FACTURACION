@@ -561,7 +561,10 @@ export default function LiquidacionesPage() {
 
   const getTotalARecibir = (grupo: GrupoLiquidacion) => {
     const key = grupo.vendedor
-    return grupo.totalNeto - getGastosViaje(key) - getDescuentoSalud(key) - getDescuentoVendedor(key) - getEfectivoRecibido(key)
+    const creditos = grupo.facturas
+      .filter((f) => f.condicionPago === "Credito")
+      .reduce((s, f) => s + Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - getAbonoValue(f)), 0)
+    return grupo.totalNeto - getGastosViaje(key) - getDescuentoSalud(key) - getDescuentoVendedor(key) + grupo.totalAbonos - creditos - getEfectivoRecibido(key)
   }
 
   const toggleGroup = (key: string) => {
@@ -790,11 +793,6 @@ export default function LiquidacionesPage() {
         const salud = Number(descuentoSaludInput[gKey] || "0")
         const descVendedor = Number(descuentoVendedorInput[gKey] || "0")
         const efectivo = Number(efectivoRecibidoInput[gKey] || "0")
-        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor - efectivo
-        doc.setFont(undefined, "normal")
-        doc.setFontSize(7)
-        doc.text(`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Efectivo Recibido: ${formatCurrency(efectivo)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`, 14, yOffset)
-        yOffset += 5
 
         // Créditos
         const creditos = grupo.facturas
@@ -803,6 +801,12 @@ export default function LiquidacionesPage() {
         const creditosDevueltos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
+        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor + grupo.totalAbonos - creditos - efectivo
+        doc.setFont(undefined, "normal")
+        doc.setFontSize(7)
+        doc.text(`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Efectivo Recibido: ${formatCurrency(efectivo)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`, 14, yOffset)
+        yOffset += 5
+
         if (creditos > 0) {
           doc.text(`Créditos: ${formatCurrency(creditos)}  |  Dev. Créditos: ${formatCurrency(creditosDevueltos)}`, 14, yOffset)
           yOffset += 5
@@ -893,14 +897,14 @@ export default function LiquidacionesPage() {
         const salud = Number(descuentoSaludInput[gKey] || "0")
         const descVendedor = Number(descuentoVendedorInput[gKey] || "0")
         const efectivo = Number(efectivoRecibidoInput[gKey] || "0")
-        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor - efectivo
-        rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Efectivo Recibido: ${formatCurrency(efectivo)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
         const creditos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - getAbonoValue(f)), 0)
         const creditosDevueltos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
+        const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor + grupo.totalAbonos - creditos - efectivo
+        rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Efectivo Recibido: ${formatCurrency(efectivo)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
         if (creditos > 0) {
           rows.push(["Creditos: " + formatCurrency(creditos) + "  |  Dev. Creditos: " + formatCurrency(creditosDevueltos)])
         }

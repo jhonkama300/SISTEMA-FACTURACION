@@ -243,19 +243,18 @@ export async function selectAll<T extends Record<string, unknown> = Record<strin
   const insforge = getInsforge()
   const allRows: T[] = []
   let from = 0
-  let totalCount: number | null = null
 
   while (true) {
     let query = insforge.database
       .from(table)
-      .select(options?.columns || "*", { count: "exact" })
+      .select(options?.columns || "*")
       .range(from, from + PAGE_SIZE - 1)
 
     if (options?.order) {
       query = query.order(options.order.column, { ascending: options.order.ascending ?? true })
     }
 
-    const { data, error, count } = await query
+    const { data, error } = await query
 
     if (error) {
       throw error
@@ -264,13 +263,9 @@ export async function selectAll<T extends Record<string, unknown> = Record<strin
     const rows = (data || []) as unknown as T[]
     allRows.push(...rows)
 
-    if (totalCount === null) {
-      totalCount = count ?? rows.length
-    }
-
     from += PAGE_SIZE
 
-    if (from >= totalCount || rows.length < PAGE_SIZE) break
+    if (rows.length < PAGE_SIZE) break
   }
 
   return allRows
