@@ -31,7 +31,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts"
-import { getInsforge, nowISO } from "@/lib/insforge"
+import { getInsforge, nowISO, selectAll } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
 import { useRealtime } from "@/contexts/realtime-provider"
@@ -69,6 +69,31 @@ import * as XLSX from "xlsx"
 interface DateRange {
   start: Date
   end: Date
+}
+
+// Colombia UTC-5: start = midnight COT = 05:00 UTC
+function colStartISO(d: Date): string {
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0")
+  const day = String(d.getUTCDate()).padStart(2, "0")
+  return `${y}-${m}-${day}T05:00:00.000Z`
+}
+
+// Colombia UTC-5: date-only string for display
+function colDateStr(d: Date): string {
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0")
+  const day = String(d.getUTCDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
+// Colombia UTC-5: end = 23:59:59 COT = next day 04:59:59.999 UTC
+function colEndISO(d: Date): string {
+  const next = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1))
+  const y = next.getUTCFullYear()
+  const m = String(next.getUTCMonth() + 1).padStart(2, "0")
+  const day = String(next.getUTCDate()).padStart(2, "0")
+  return `${y}-${m}-${day}T04:59:59.999Z`
 }
 
 async function fetchAllFrom<T = any>(table: string, orderField = "id"): Promise<T[]> {
@@ -236,7 +261,7 @@ const toDateValue = (value: any): Date | null => {
   if (!value) return null
   if (value instanceof Date) return isNaN(value.getTime()) ? null : value
   if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const d = new Date(value + "T00:00:00")
+    const d = new Date(value + "T00:00:00Z")
     return isNaN(d.getTime()) ? null : d
   }
   if (typeof value === "string" || typeof value === "number") {
@@ -274,9 +299,9 @@ const getFieldDateString = (value?: any) => {
 }
 
 const toDateStr = (d: Date) => {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, "0")
-  const day = String(d.getDate()).padStart(2, "0")
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0")
+  const day = String(d.getUTCDate()).padStart(2, "0")
   return `${y}-${m}-${day}`
 }
 
@@ -298,8 +323,10 @@ export default function ReportesPage() {
   const [activeTab, setActiveTab] = useState("dashboard")
   const [rangeActive, setRangeActive] = useState(true)
   const [dateRange, setDateRange] = useState<DateRange>(() => {
-    const start = new Date(); start.setFullYear(2000); start.setHours(0, 0, 0, 0)
-    return { start, end: new Date() }
+    const now = new Date()
+    const start = new Date(Date.UTC(2000, 0, 1))
+    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+    return { start, end }
   })
   const [activePreset, setActivePreset] = useState("all")
   const [loading, setLoading] = useState(false)
@@ -407,7 +434,7 @@ export default function ReportesPage() {
 
   const handleDateChange = (type: keyof DateRange, value: string) => {
     if (!value) return
-    const d = new Date(value + "T00:00:00")
+    const d = new Date(value + "T00:00:00Z")
     if (isNaN(d.getTime())) return
     setDateRange((prev) => ({ ...prev, [type]: d }))
     setActivePreset("")
@@ -416,14 +443,19 @@ export default function ReportesPage() {
 
   const applyPreset = useCallback((preset: string) => {
     const now = new Date()
-    const start = new Date()
-    if (preset === "today") { start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
-    else if (preset === "week") { start.setDate(start.getDate() - start.getDay()); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
-    else if (preset === "month") { start.setDate(1); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
-    else if (preset === "3months") { start.setMonth(start.getMonth() - 3); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
-    else if (preset === "6months") { start.setMonth(start.getMonth() - 6); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
-    else if (preset === "year") { start.setFullYear(start.getFullYear() - 1); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
-    else if (preset === "all") { start.setFullYear(2000); start.setHours(0, 0, 0, 0); setDateRange({ start, end: now }) }
+    const nowUTC = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+    const start = new Date(nowUTC)
+    if (preset === "today") { start.setUTCDate(start.getUTCDate()); setDateRange({ start, end: nowUTC }) }
+    else if (preset === "week") {
+      const day = start.getUTCDay()
+      start.setUTCDate(start.getUTCDate() - day)
+      setDateRange({ start, end: nowUTC })
+    }
+    else if (preset === "month") { start.setUTCDate(1); setDateRange({ start, end: nowUTC }) }
+    else if (preset === "3months") { start.setUTCMonth(start.getUTCMonth() - 3); start.setUTCDate(1); setDateRange({ start, end: nowUTC }) }
+    else if (preset === "6months") { start.setUTCMonth(start.getUTCMonth() - 6); start.setUTCDate(1); setDateRange({ start, end: nowUTC }) }
+    else if (preset === "year") { start.setUTCFullYear(start.getUTCFullYear() - 1); start.setUTCDate(1); setDateRange({ start, end: nowUTC }) }
+    else if (preset === "all") { start.setUTCFullYear(2000); start.setUTCMonth(0); start.setUTCDate(1); setDateRange({ start, end: nowUTC }) }
     setActivePreset(preset)
     setRangeActive(true)
   }, [])
@@ -485,8 +517,8 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const start = dateRange.start.toISOString()
-        const end = dateRange.end.toISOString()
+        const start = colStartISO(dateRange.start)
+        const end = colEndISO(dateRange.end)
         const insforge = getInsforge()
 
         const [
@@ -538,8 +570,8 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const start = dateRange.start.toISOString()
-        const end = dateRange.end.toISOString()
+        const start = colStartISO(dateRange.start)
+        const end = colEndISO(dateRange.end)
         const { data: rows } = await insforge.database
           .from("facturas")
           .select("id,no_factura,nombre_cliente,vendedor,vr_factura,total,fecha")
@@ -568,8 +600,8 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const start = dateRange.start.toISOString()
-        const end = dateRange.end.toISOString()
+        const start = colStartISO(dateRange.start)
+        const end = colEndISO(dateRange.end)
         const { data: rows } = await insforge.database
           .from("compras")
           .select("id,numero_compra,proveedor_nombre,total,fecha,estado")
@@ -611,8 +643,8 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const start = dateRange.start.toISOString()
-        const end = dateRange.end.toISOString()
+        const start = colStartISO(dateRange.start)
+        const end = colEndISO(dateRange.end)
         const [{ data: facRows }, { data: compRows }, { data: gastosRows }] = await Promise.all([
           insforge.database.from("facturas").select("vr_factura,total").eq("anulada", false).gte("fecha", start).lte("fecha", end),
           insforge.database.from("compras").select("total").gte("fecha", start).lte("fecha", end),
@@ -648,8 +680,8 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const start = dateRange.start.toISOString()
-        const end = dateRange.end.toISOString()
+        const start = colStartISO(dateRange.start)
+        const end = colEndISO(dateRange.end)
         const { data: rows } = await insforge.database
           .from("gastos")
           .select("id,nombre,descripcion,categoria,fecha,valor,proveedor,proveedor_id,numero_comprobante,estado_pago,monto_pagado,saldo_pendiente,historial_pagos,created_by,created_at")
@@ -695,10 +727,9 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const { data: rows } = await insforge.database
-          .from("clientes")
-          .select("id,nombre,telefono,celular,poblacion,negocio,nit,vendedor,estado")
-          .limit(10000000)
+        const rows = await selectAll<any>("clientes", {
+          columns: "id,nombre,telefono,celular,poblacion,negocio,nit,vendedor,estado",
+        })
         const clientes: Cliente[] = (rows || []).map((row: any) => ({
           id: row.id, nombre: row.nombre, telefono: row.telefono, celular: row.celular,
           poblacion: row.poblacion, negocio: row.negocio, nit: row.nit,
@@ -730,8 +761,8 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const start = dateRange.start.toISOString()
-        const end = dateRange.end.toISOString()
+        const start = colStartISO(dateRange.start)
+        const end = colEndISO(dateRange.end)
         const { data: facturasRows } = await insforge.database
           .from("facturas")
           .select("productos")
@@ -768,7 +799,7 @@ export default function ReportesPage() {
       try {
         const insforge = getInsforge()
         const [{ data: prodRows }, catRes] = await Promise.all([
-          insforge.database.from("productos").select("categoria_id,stock").limit(10000000),
+          selectAll<any>("productos", { columns: "categoria_id,stock" }).then(d => ({ data: d })),
           insforge.database.from("categorias").select("id,nombre"),
         ])
         const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
@@ -797,7 +828,7 @@ export default function ReportesPage() {
       try {
         const insforge = getInsforge()
         const [{ data: prodRows }, catRes] = await Promise.all([
-          insforge.database.from("productos").select("id,codigo,nombre,categoria_id,stock,stock_minimo,precio_venta,precio,precio_compra,costo").limit(10000000),
+          selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,stock_minimo,precio_venta,precio,precio_compra,costo" }).then(d => ({ data: d })),
           insforge.database.from("categorias").select("id,nombre"),
         ])
         const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
@@ -842,10 +873,9 @@ export default function ReportesPage() {
         const rows = await fetchAllFrom<Record<string, unknown>>("entregas", "consecutivo")
 
         // Fetch all devoluciones to link with entregas
-        const { data: devRows } = await insforge.database
-          .from("devoluciones")
-          .select("consecutivo,total,productos,entrega_id,factura_id")
-          .limit(10000000)
+        const devRows = await selectAll<any>("devoluciones", {
+          columns: "consecutivo,total,productos,entrega_id,factura_id",
+        })
         const devByEntregaId = new Map<string, { consecutivo: string; total: number; productos: { nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[] }[]>()
         const devByFacturaId = new Map<string, { consecutivo: string; total: number }[]>()
         for (const d of (devRows || [])) {
@@ -872,10 +902,9 @@ export default function ReportesPage() {
         }
 
         // Build vendedor lookup from facturas
-        const { data: facturaRows } = await insforge.database
-          .from("facturas")
-          .select("venta_id,vendedor")
-          .limit(10000000)
+        const facturaRows = await selectAll<any>("facturas", {
+          columns: "venta_id,vendedor",
+        })
         const vendedorByVentaId = new Map<string, string>()
         for (const f of (facturaRows || [])) {
           if (f.venta_id && f.vendedor) {
@@ -939,8 +968,8 @@ export default function ReportesPage() {
       setLoading(true)
       try {
         const insforge = getInsforge()
-        const start = dateRange.start.toISOString()
-        const end = dateRange.end.toISOString()
+        const start = colStartISO(dateRange.start)
+        const end = colEndISO(dateRange.end)
         const { data: rows } = await insforge.database
           .from("devoluciones")
           .select("id,consecutivo,no_factura,cliente_nombre,vendedor,entrega_id,productos,total,motivo,estado,creada_por,fecha_creacion,stock_restaurado,aprobada_por,motivo_rechazo")
@@ -948,10 +977,9 @@ export default function ReportesPage() {
           .lte("fecha_creacion", end)
 
         // Fetch entregas to get distribuidor
-        const { data: entregasRows } = await insforge.database
-          .from("entregas")
-          .select("id,distribuidor_nombre")
-          .limit(10000000)
+        const entregasRows = await selectAll<any>("entregas", {
+          columns: "id,distribuidor_nombre",
+        })
         const entregaDistribuidor = new Map<string, string>()
         for (const e of (entregasRows || [])) {
           if (e.distribuidor_nombre) entregaDistribuidor.set(e.id, e.distribuidor_nombre)
@@ -990,10 +1018,8 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const anteriorStart = new Date(dateRange.start)
-        anteriorStart.setMonth(anteriorStart.getMonth() - 1)
-        const anteriorEnd = new Date(dateRange.end)
-        anteriorEnd.setMonth(anteriorEnd.getMonth() - 1)
+        const anteriorStart = new Date(Date.UTC(dateRange.start.getUTCFullYear(), dateRange.start.getUTCMonth() - 1, dateRange.start.getUTCDate()))
+        const anteriorEnd = new Date(Date.UTC(dateRange.end.getUTCFullYear(), dateRange.end.getUTCMonth() - 1, dateRange.end.getUTCDate()))
 
         const insforge = getInsforge()
         // Fetch both periods with server-side filters in parallel
@@ -1002,14 +1028,14 @@ export default function ReportesPage() {
             .from("facturas")
             .select("vr_factura,total")
             .eq("anulada", false)
-            .gte("fecha", dateRange.start.toISOString())
-            .lte("fecha", dateRange.end.toISOString()),
+            .gte("fecha", colStartISO(dateRange.start))
+            .lte("fecha", colEndISO(dateRange.end)),
           insforge.database
             .from("facturas")
             .select("vr_factura,total")
             .eq("anulada", false)
-            .gte("fecha", anteriorStart.toISOString())
-            .lte("fecha", anteriorEnd.toISOString()),
+            .gte("fecha", colStartISO(anteriorStart))
+            .lte("fecha", colEndISO(anteriorEnd)),
         ])
 
         const actual = (actualRows || []).reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
@@ -3263,7 +3289,7 @@ export default function ReportesPage() {
             <div className="space-y-1">
               <Label htmlFor="start-date" className="text-xs text-muted-foreground">Fecha inicio</Label>
               <Input id="start-date" type="date" className={`h-9 w-40 ${!rangeActive ? "text-muted-foreground" : ""}`}
-                value={rangeActive ? dateRange.start.toISOString().split("T")[0] : ""}
+                value={rangeActive ? colDateStr(dateRange.start) : ""}
                 placeholder="--/--/----"
                 onChange={(e) => handleDateChange("start", e.target.value)} />
             </div>
@@ -3271,7 +3297,7 @@ export default function ReportesPage() {
             <div className="space-y-1">
               <Label htmlFor="end-date" className="text-xs text-muted-foreground">Fecha fin</Label>
               <Input id="end-date" type="date" className={`h-9 w-40 ${!rangeActive ? "text-muted-foreground" : ""}`}
-                value={rangeActive ? dateRange.end.toISOString().split("T")[0] : ""}
+                value={rangeActive ? colDateStr(dateRange.end) : ""}
                 placeholder="--/--/----"
                 onChange={(e) => handleDateChange("end", e.target.value)} />
               {rangeActive && (
