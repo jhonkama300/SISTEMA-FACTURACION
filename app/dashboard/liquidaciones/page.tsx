@@ -799,7 +799,7 @@ export default function LiquidacionesPage() {
         // Créditos
         const creditos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
-          .reduce((s, f) => s + getEffectiveVrFactura(f), 0)
+          .reduce((s, f) => s + Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - getAbonoValue(f)), 0)
         const creditosDevueltos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
@@ -897,7 +897,7 @@ export default function LiquidacionesPage() {
         rows.push([`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Efectivo Recibido: ${formatCurrency(efectivo)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`])
         const creditos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
-          .reduce((s, f) => s + getEffectiveVrFactura(f), 0)
+          .reduce((s, f) => s + Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - getAbonoValue(f)), 0)
         const creditosDevueltos = grupo.facturas
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
@@ -1566,7 +1566,7 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
                               {(() => {
                                 const creditos = grupo.facturas
                                   .filter((f) => f.condicionPago === "Credito")
-                                  .reduce((s, f) => s + getEffectiveVrFactura(f), 0)
+                                  .reduce((s, f) => s + Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - getAbonoValue(f)), 0)
                                 const creditosDevueltos = grupo.facturas
                                   .filter((f) => f.condicionPago === "Credito")
                                   .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
@@ -1583,7 +1583,7 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
                                         </span>
                                         <span className="text-slate-400">|</span>
                                         <span className="text-slate-600">
-                                          Por Cobrar: <strong className="text-blue-600">{formatCurrency(Math.max(0, creditos - creditosDevueltos))}</strong>
+                                          Por Cobrar: <strong className="text-blue-600">{formatCurrency(creditos)}</strong>
                                         </span>
                                       </div>
                                     </div>
