@@ -37,6 +37,7 @@ import {
   RotateCcw,
   CreditCard,
   TrendingUp,
+  Package,
   ChevronDown,
   ChevronRight,
   FileDown,
@@ -786,7 +787,7 @@ export default function LiquidacionesPage() {
         }
         doc.setFontSize(8)
         doc.setFont(undefined, "bold")
-        doc.text(`Total ${grupo.vendedor}: Neto ${formatCurrency(grupo.totalNeto)}`, 14, yOffset)
+        doc.text(`Total ${grupo.vendedor}: Entregado ${formatCurrency(grupo.totalVrFactura - grupo.totalDevoluciones)}  |  Neto ${formatCurrency(grupo.totalNeto)}`, 14, yOffset)
         yOffset += 5
         const gKey = grupo.vendedor
         const gastos = Number(gastosViajeInput[gKey] || "0")
@@ -854,7 +855,7 @@ export default function LiquidacionesPage() {
 
         for (const [fechaKey, facturasDelDia] of dias) {
           rows.push([`  ${formatColombiaDate(fechaKey)}`])
-          rows.push(["No. Factura", "Población", "Cliente", "Razón Social", "Estado", "Vr. Factura", "Vr. Devolución", "Abono", "Neto"])
+          rows.push(["No. Factura", "Población", "Cliente", "Razón Social", "Estado", "Vr. Factura", "Vr. Devolución", "Total Entregado", "Abono", "Neto"])
 
           for (const f of facturasDelDia) {
             rows.push([
@@ -869,6 +870,7 @@ export default function LiquidacionesPage() {
                 : "CONTADO",
               getEffectiveVrFactura(f),
               f.vrDevolucion || 0,
+              getEffectiveVrFactura(f) - (f.vrDevolucion || 0),
               getAbonoValue(f),
               Math.max(0, getEffectiveVrFactura(f) - (f.vrDevolucion || 0) - (f.condicionPago === "Credito" ? getAbonoValue(f) : 0)),
             ])
@@ -880,7 +882,7 @@ export default function LiquidacionesPage() {
           const totalNetoDia = Math.max(0, totalVrDia - totalDevDia - totalAbonoDia)
           rows.push([
             "Subtotal día", "", "", "", "",
-            totalVrDia, totalDevDia, totalAbonoDia, totalNetoDia,
+            totalVrDia, totalDevDia, totalVrDia - totalDevDia, totalAbonoDia, totalNetoDia,
           ])
           rows.push([])
         }
@@ -889,6 +891,7 @@ export default function LiquidacionesPage() {
           `Total ${grupo.vendedor}`, "", "", "", "",
           grupo.totalVrFactura,
           grupo.totalDevoluciones,
+          grupo.totalVrFactura - grupo.totalDevoluciones,
           grupo.totalAbonos,
           grupo.totalNeto,
         ])
@@ -915,7 +918,7 @@ export default function LiquidacionesPage() {
       const ws = XLSX.utils.aoa_to_sheet(rows)
       ws["!cols"] = [
         { wch: 14 }, { wch: 16 }, { wch: 24 }, { wch: 24 },
-        { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 },
+        { wch: 12 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 },
       ]
       XLSX.utils.book_append_sheet(wb, ws, "Liquidaciones")
       XLSX.writeFile(wb, `liquidaciones_${new Date().toISOString().slice(0, 10)}.xlsx`)
@@ -1468,13 +1471,22 @@ const totalNetoDia = Math.max(0, totalVrDia - totalDevDia)
 
                             {/* ── Totales generales del vendedor ── */}
                             <div className="border-t-2 border-slate-300 dark:border-slate-600">
-                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4">
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 p-4">
                                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50">
                                   <p className="text-[10px] uppercase tracking-wider text-slate-500 font-semibold mb-1">
                                     Total Vr. Factura
                                   </p>
                                   <p className="text-lg font-bold text-slate-900 dark:text-white tabular-nums">
                                     {formatCurrency(grupo.totalVrFactura)}
+                                  </p>
+                                </div>
+
+                                <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/20">
+                                  <p className="text-[10px] uppercase tracking-wider text-blue-600 font-semibold mb-1 flex items-center gap-1">
+                                    <Package className="h-3 w-3" /> Total Entregado
+                                  </p>
+                                  <p className="text-lg font-bold text-blue-600 tabular-nums">
+                                    {formatCurrency(grupo.totalVrFactura - grupo.totalDevoluciones)}
                                   </p>
                                 </div>
 
