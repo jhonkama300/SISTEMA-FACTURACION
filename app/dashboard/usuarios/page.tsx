@@ -43,6 +43,7 @@ import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
+import { isSuperUser } from "@/lib/super-user"
 import { RolesPermissionsManager } from "./roles-permissions-manager"
 
 interface Usuario {
@@ -151,18 +152,20 @@ export default function UsuariosPage() {
       toast({ title: "Error", description: "Error al cargar los usuarios", variant: "destructive" })
       return []
     }
-    return ((data || []) as any[]).map(u => ({
-      id: u.id,
-      identificacion: u.identificacion || "",
-      nombre: u.nombre || "",
-      email: u.email || "",
-      telefono: u.telefono || "",
-      rol: u.rol || "Vendedor",
-      estado: u.estado || "Activo",
-      ultimo_acceso: u.ultimo_acceso || "-",
-      foto: u.foto || "",
-      auth_user_id: u.auth_user_id || "",
-    })) as Usuario[]
+    return ((data || []) as any[])
+      .filter((u) => !isSuperUser(u.identificacion))
+      .map(u => ({
+        id: u.id,
+        identificacion: u.identificacion || "",
+        nombre: u.nombre || "",
+        email: u.email || "",
+        telefono: u.telefono || "",
+        rol: u.rol || "Vendedor",
+        estado: u.estado || "Activo",
+        ultimo_acceso: u.ultimo_acceso || "-",
+        foto: u.foto || "",
+        auth_user_id: u.auth_user_id || "",
+      })) as Usuario[]
   }, [toast])
 
   const { data: realtimeUsuarios, loading, refetch } = useRealtimeData(loadUsuariosData, ["usuarios"])

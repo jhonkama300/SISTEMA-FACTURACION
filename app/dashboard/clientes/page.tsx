@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
 import { getInsforge } from "@/lib/insforge"
+import { isSuperUser } from "@/lib/super-user"
 import { notif } from "@/lib/notifications"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -147,7 +148,7 @@ export default function ClientesPage() {
     const { data: usuariosData } = await insforge.database.from("usuarios").select("id,nombre,rol").limit(10000000)
 
     const vendedoresData = (usuariosData as any[] || [])
-      .filter(u => u.rol === "Vendedor")
+      .filter(u => !isSuperUser(u.identificacion) && u.rol === "Vendedor")
       .map(u => ({ id: u.id, nombre: u.nombre } as Vendedor))
 
     return {

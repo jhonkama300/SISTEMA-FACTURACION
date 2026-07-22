@@ -5,6 +5,7 @@ import { useMediaQuery } from "@/hooks/use-media-query"
 import { AppSidebar } from "@/components/app-sidebar"
 import { Topbar } from "@/components/topbar"
 import { ProtectedRoute } from "@/components/protected-route"
+import { PaymentBlockerDialog } from "@/components/payment-blocker-dialog"
 
 export default function DashboardLayout({
   children,
@@ -27,6 +28,7 @@ export default function DashboardLayout({
             {children}
           </div>
         </main>
+        <PaymentBlockerDialog />
       </div>
     </ProtectedRoute>
   )

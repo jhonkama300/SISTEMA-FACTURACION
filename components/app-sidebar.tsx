@@ -24,6 +24,7 @@ import {
   ArrowLeftRight,
   ClipboardList,
   Calculator,
+  Shield,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
@@ -39,6 +40,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
+import { isSuperUser } from "@/lib/super-user"
 
 // Helper to normalize photo URL for display
 function getPhotoUrl(photo: string | undefined): string {
@@ -62,6 +64,7 @@ const navItems = [
   { href: "/dashboard/proveedores-categorias", label: "Proveedores", icon: FolderTree, adminOnly: true },
   { href: "/dashboard/reportes", label: "Reportes", icon: BarChart3, adminOnly: true },
   { href: "/dashboard/usuarios", label: "Usuarios", icon: Users, adminOnly: true },
+  { href: "/dashboard/admin-licencia", label: "Licencia servidor", icon: Shield, superUserOnly: true },
   { href: "/dashboard/configuracion", label: "Configuraciones", icon: Settings, adminOnly: true },
 ]
 
@@ -82,6 +85,7 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
 
   const filteredNavItems = navItems.filter((item) => {
     if (!user) return false
+    if ((item as any).superUserOnly && !isSuperUser(user.identificacion)) return false
     return canAccessView(item.href)
   })
 

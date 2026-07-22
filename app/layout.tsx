@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/components/theme-provider'
 import { AuthProvider } from '@/contexts/auth-context'
 import { CompanyConfigProvider } from '@/contexts/company-config-context'
 import { RealtimeProvider } from '@/contexts/realtime-provider'
+import { PaymentEnforcementProvider } from '@/contexts/payment-enforcement-context'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -46,7 +47,9 @@ export default function RootLayout({
           <RealtimeProvider>
             <AuthProvider>
               <CompanyConfigProvider>
-                {children}
+                <PaymentEnforcementProvider>
+                  {children}
+                </PaymentEnforcementProvider>
               </CompanyConfigProvider>
             </AuthProvider>
           </RealtimeProvider>

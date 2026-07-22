@@ -58,6 +58,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
 import Image from "next/image"
 import { getInsforge, nowISO, deleteAllBucketFiles, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/insforge"
+import { isSuperUser } from "@/lib/super-user"
 import { defaultFacturaConfig, type FacturaConfig, normalizeFacturaConfig } from "@/lib/factura-config"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
@@ -656,7 +657,8 @@ export default function ConfiguracionPage() {
           insforge.database.from("usuarios").select(),
           insforge.database.from("clientes").select("id"),
         ])
-        const vendedoresList = (usuariosData as any[] || []).filter(u => u.rol === "Vendedor")
+        const vendedoresList = (usuariosData as any[] || [])
+          .filter(u => !isSuperUser(u.identificacion) && u.rol === "Vendedor")
         vendedoresList.forEach(v => {
           vendedoresMap.set(v.nombre.toLowerCase().trim(), { id: v.id, nombre: v.nombre })
         })

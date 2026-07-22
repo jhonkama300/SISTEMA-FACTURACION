@@ -3,6 +3,7 @@
 import { ProtectedRoute } from "@/components/protected-route"
 import { useState, useEffect, useCallback, useMemo } from "react"
 import { getInsforge, selectAll } from "@/lib/insforge"
+import { isSuperUser } from "@/lib/super-user"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Button } from "@/components/ui/button"
@@ -127,10 +128,14 @@ export default function CarguePage() {
   useEffect(() => {
     const insforge = getInsforge()
     insforge.database.from("usuarios")
-      .select("nombre,rol")
+      .select("identificacion,nombre,rol")
       .eq("rol", "Vendedor")
       .then(({ data }) => {
-        const nombres = ((data || []) as any[]).map((u) => u.nombre).filter(Boolean).sort()
+        const nombres = ((data || []) as any[])
+          .filter((u) => !isSuperUser(u.identificacion))
+          .map((u) => u.nombre)
+          .filter(Boolean)
+          .sort()
         setVendedores(nombres)
       })
   }, [])

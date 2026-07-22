@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { getInsforge } from "@/lib/insforge"
 import { useRealtime } from "@/contexts/realtime-provider"
 import { DEFAULT_ROLE_VIEW_ACCESS, normalizeViewKey, hasCrudPermission, type CrudAction, filterCrudSuffixes } from "@/lib/app-views"
+import { isSuperUser } from "@/lib/super-user"
 
 export type UserRole = string
 
@@ -371,6 +372,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (!user) return false
 
+    // /dashboard/admin-licencia es EXCLUSIVO del super user. Ni siquiera
+    // otros administradores pueden acceder.
+    if (v === "/dashboard/admin-licencia") {
+      return isSuperUser(user.identificacion)
+    }
+
+    // Super user bypasea TODAS las demás restricciones de vista.
+    if (isSuperUser(user.identificacion)) return true
+
     if (String(user.rol).trim() === "Administrador") return true
 
     return allowedViews.includes(v)
@@ -380,6 +390,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const v = normalizeViewKey(viewKey)
 
     if (!user) return false
+
+    // /dashboard/admin-licencia es EXCLUSIVO del super user.
+    if (v === "/dashboard/admin-licencia") {
+      return action === "read" && isSuperUser(user.identificacion)
+    }
+
+    // Super user bypasea TODAS las restricciones de acción.
+    if (isSuperUser(user.identificacion)) return true
 
     if (String(user.rol).trim() === "Administrador") return true
 

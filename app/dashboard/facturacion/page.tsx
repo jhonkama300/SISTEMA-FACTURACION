@@ -7,6 +7,7 @@ import { useSearchParams, useRouter } from "next/navigation"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { getInsforge, generateId, nowISO, getNextConsecutivo, selectAll } from "@/lib/insforge"
+import { isSuperUser } from "@/lib/super-user"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { Button } from "@/components/ui/button"
@@ -313,13 +314,14 @@ export default function FacturacionPage() {
       try {
         const [productosData, usuariosResp] = await Promise.all([
           selectAll("productos", { columns: "id,codigo,nombre,precio_venta,precio_unitario,stock,stock_minimo,codigo_barras" }),
-          insforge.database.from("usuarios").select("id,nombre,rol"),
+          insforge.database.from("usuarios").select("id,identificacion,nombre,rol"),
         ])
         setProductosInventario(productosData as any[])
         const usuariosData = (usuariosResp as any)?.data || usuariosResp
         if (Array.isArray(usuariosData)) {
           const vendedores: string[] = []
           usuariosData.forEach((u: any) => {
+            if (isSuperUser(u.identificacion)) return
             if (u.rol === "Vendedor" && u.nombre && !vendedores.includes(u.nombre)) vendedores.push(u.nombre)
           })
           setVendedoresLista(vendedores)
@@ -924,8 +926,12 @@ export default function FacturacionPage() {
     if (distribuidores.length === 0) {
       try {
         const insforge = getInsforge()
-        const { data } = await insforge.database.from("usuarios").select("id,nombre").eq("rol", "Distribuidor")
-        setDistribuidores((data || []).map((d: Record<string, unknown>) => ({ id: d.id as string, nombre: (d.nombre as string) || "" })))
+        const { data } = await insforge.database.from("usuarios").select("id,identificacion,nombre").eq("rol", "Distribuidor")
+        setDistribuidores(
+          ((data as any[]) || [])
+            .filter((d) => !isSuperUser(d.identificacion))
+            .map((d) => ({ id: d.id as string, nombre: (d.nombre as string) || "" }))
+        )
       } catch {}
     }
     setAsignarDistribuidorOpen(true)

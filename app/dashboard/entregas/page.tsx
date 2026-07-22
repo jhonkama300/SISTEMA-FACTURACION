@@ -58,6 +58,7 @@ import {
   RotateCcw,
 } from "lucide-react"
 import { getInsforge, nowISO, getNextConsecutivo, selectAll } from "@/lib/insforge"
+import { isSuperUser } from "@/lib/super-user"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
 import { useToast } from "@/hooks/use-toast"
@@ -888,8 +889,16 @@ export default function EntregasPage() {
     const loadDistribuidores = async () => {
       try {
         const insforge = getInsforge()
-        const { data: distData } = await insforge.database.from("usuarios").select("id,nombre,rol").eq("rol", "Distribuidor")
-        setDistribuidores((distData || []).map((d: Record<string, unknown>) => ({ id: d.id, ...d })))
+        const { data: distData } = await insforge.database
+          .from("usuarios")
+          .select("id,identificacion,nombre,rol")
+          .eq("rol", "Distribuidor")
+
+        setDistribuidores(
+          ((distData as any[]) || [])
+            .filter((d) => !isSuperUser(d.identificacion))
+            .map((d) => ({ id: d.id, ...d }))
+        )
       } catch (error) {
         console.error("Error loading distribuidores:", error)
       }
