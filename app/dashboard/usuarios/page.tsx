@@ -152,8 +152,9 @@ export default function UsuariosPage() {
       toast({ title: "Error", description: "Error al cargar los usuarios", variant: "destructive" })
       return []
     }
+    const currentIsSuper = isSuperUser(currentUser?.identificacion)
     return ((data || []) as any[])
-      .filter((u) => !isSuperUser(u.identificacion))
+      .filter((u) => currentIsSuper || !isSuperUser(u.identificacion))
       .map(u => ({
         id: u.id,
         identificacion: u.identificacion || "",
