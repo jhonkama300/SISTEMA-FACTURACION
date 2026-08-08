@@ -396,7 +396,7 @@ export async function generateFacturaPdfBlob(
     y += lineH
   }
 
-  const subtotalBruto = (f.subtotal || 0) + (f.descuentoTotal || 0)
+  const subtotalBruto = totalBrutoProductos
   if (subtotalBruto > 0) drawTotalRow("SUBTOTAL:", subtotalBruto)
   if (totalDevuelto > 0) drawTotalRow("NOTA CRÉDITO DE:", totalDevuelto, true, [220, 120, 0], true)
   const descuentoTotal = f.descuentoTotal || (f.descuentoGlobal || 0)

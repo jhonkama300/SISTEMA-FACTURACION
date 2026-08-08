@@ -1882,8 +1882,8 @@ export default function FacturacionPage() {
         y += lineH
       }
 
-      // Subtotal: usar valor original de BD (no el de productos ajustados por devolucion)
-      const subtotalBruto = (factura.subtotal || 0) + (factura.descuentoTotal || 0)
+      // Subtotal: sumar el bruto real de las líneas impresas para no duplicar descuentos
+      const subtotalBruto = totalBrutoProductos
       if (subtotalBruto > 0) {
         drawTotalRow("SUBTOTAL:", subtotalBruto)
       }
