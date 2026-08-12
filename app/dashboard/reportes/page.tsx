@@ -54,6 +54,7 @@ import {
   RotateCcw,
   Search,
   X,
+  Percent,
 } from "lucide-react"
 import {
   Select,
@@ -147,6 +148,21 @@ interface Producto {
   stockMinimo?: number
   precioVenta?: number
   costoCompra?: number
+}
+
+interface MargenProducto {
+  id: string
+  codigo?: string
+  nombre?: string
+  categoria?: string
+  stock: number
+  costo: number
+  precioVenta: number
+  gananciaUnidad: number
+  margenPct: number
+  unidadesVendidas: number
+  utilidadVendida: number
+  gananciaInventario: number
 }
 
 interface Entrega {
@@ -404,6 +420,7 @@ export default function ReportesPage() {
 
   const [inventarioBajoStock, setInventarioBajoStock] = useState<Producto[]>([])
   const [inventarioLista, setInventarioLista] = useState<Producto[]>([])
+  const [margenProductos, setMargenProductos] = useState<MargenProducto[]>([])
 
   const [entregas, setEntregas] = useState<Entrega[]>([])
   const [entregasPorEstado, setEntregasPorEstado] = useState<EntregasPorEstado>({
@@ -828,7 +845,7 @@ export default function ReportesPage() {
       try {
         const insforge = getInsforge()
         const [{ data: prodRows }, catRes] = await Promise.all([
-          selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,stock_minimo,precio_venta,precio,precio_compra,costo" }).then(d => ({ data: d })),
+          selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,stock_minimo,precio_venta,precio_compra" }).then(d => ({ data: d })),
           insforge.database.from("categorias").select("id,nombre"),
         ])
         const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
@@ -837,8 +854,8 @@ export default function ReportesPage() {
             id: row.id, codigo: row.codigo, nombre: row.nombre,
             categoria: catMap.get(row.categoria_id) || "Sin categoría",
             stock: safeNumber(row.stock), stockMinimo: safeNumber(row.stock_minimo || 5),
-            precioVenta: safeNumber(row.precio_venta || row.precio || 0),
-            costoCompra: safeNumber(row.precio_compra || row.costo || 0),
+            precioVenta: safeNumber(row.precio_venta || 0),
+            costoCompra: safeNumber(row.precio_compra || 0),
           }
         })
         setInventarioLista(productos)
@@ -851,6 +868,58 @@ export default function ReportesPage() {
     }
     load()
   }, [activeTab, user, refreshKey, rangeActive])
+
+  // ─── Utilidad por producto (venta vs costo) ────────────────────────────
+  useEffect(() => {
+    if (activeTab !== "utilidad" || !user || !rangeActive) return
+    const load = async () => {
+      setLoading(true)
+      try {
+        const insforge = getInsforge()
+        const start = colStartISO(dateRange.start)
+        const end = colEndISO(dateRange.end)
+        const [{ data: prodRows }, catRes, { data: facturasRows }] = await Promise.all([
+          selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,precio_venta,precio_compra" }).then(d => ({ data: d })),
+          insforge.database.from("categorias").select("id,nombre"),
+          insforge.database.from("facturas").select("productos").eq("anulada", false).gte("fecha", start).lte("fecha", end),
+        ])
+        const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
+
+        // Unidades vendidas por producto (facturas no anuladas del período)
+        const vendidasPorProducto: Record<string, number> = {}
+        ;(facturasRows || []).forEach((row: any) => {
+          ;(row.productos || row.items || []).forEach((p: any) => {
+            const key = p.codigo || p.referencia || p.nombre
+            if (!key) return
+            vendidasPorProducto[key] = (vendidasPorProducto[key] || 0) + safeNumber(p.cantidad)
+          })
+        })
+
+        const list: MargenProducto[] = (prodRows || []).map((row: any) => {
+          const costo = safeNumber(row.precio_compra || 0)
+          const precioVenta = safeNumber(row.precio_venta || 0)
+          const gananciaUnidad = precioVenta - costo
+          const margenPct = precioVenta > 0 ? (gananciaUnidad / precioVenta) * 100 : 0
+          const unidadesVendidas = vendidasPorProducto[row.codigo || row.nombre] || 0
+          return {
+            id: row.id, codigo: row.codigo, nombre: row.nombre,
+            categoria: catMap.get(row.categoria_id) || "Sin categoría",
+            stock: safeNumber(row.stock),
+            costo, precioVenta, gananciaUnidad, margenPct,
+            unidadesVendidas,
+            utilidadVendida: unidadesVendidas * gananciaUnidad,
+            gananciaInventario: gananciaUnidad * safeNumber(row.stock),
+          }
+        })
+        setMargenProductos(list)
+      } catch (err) {
+        console.error("[Reportes] Utilidad error:", err instanceof Error ? err.message : JSON.stringify(err))
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
+  }, [activeTab, dateRange, user, refreshKey, rangeActive])
 
   // ─── Entregas ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -1646,6 +1715,73 @@ export default function ReportesPage() {
           { label: "Stock", value: formatCount(totalStock) },
           { label: "Valor", value: formatMoney(valorTotal) },
           { label: "Bajo stock", value: formatCount(inventarioBajoStock.length) },
+        ],
+      })
+      return
+    }
+
+    if (activeTab === "utilidad") {
+      const ordenados = margenProductos.slice().sort((a, b) => b.utilidadVendida - a.utilidadVendida)
+      const conDatos = margenProductos.filter((p) => p.precioVenta > 0)
+      const margenProm = conDatos.length ? conDatos.reduce((s, p) => s + p.margenPct, 0) / conDatos.length : 0
+      const gananciaPromUnd = conDatos.length ? conDatos.reduce((s, p) => s + p.gananciaUnidad, 0) / conDatos.length : 0
+      const gananciaTotal = margenProductos.reduce((s, p) => s + safeNumber(p.gananciaInventario), 0)
+      const totalVendidas = margenProductos.reduce((s, p) => s + safeNumber(p.unidadesVendidas), 0)
+      const utilidadVendidaTotal = margenProductos.reduce((s, p) => s + safeNumber(p.utilidadVendida), 0)
+
+      const rows = ordenados.length
+        ? ordenados.map((p) => [
+            p.codigo || "-",
+            p.nombre || "-",
+            p.categoria || "-",
+            formatCount(safeNumber(p.stock)),
+            formatCount(safeNumber(p.unidadesVendidas)),
+            formatMoney(p.costo),
+            formatMoney(p.precioVenta),
+            formatMoney(p.gananciaUnidad),
+            `${p.margenPct.toFixed(1)}%`,
+            formatMoney(p.utilidadVendida),
+            formatMoney(p.gananciaInventario),
+          ])
+        : emptyRow(11, "Sin productos")
+
+      await exportHtmlLikeReport({
+        title: "Utilidad por Producto",
+        fileBase: "reporte-utilidad-productos",
+        orientation: "l",
+        filters: buildFilters("Todos los productos", "Detalle:", "Venta vs costo según inventario"),
+        columns: [
+          { header: "Código", align: "left" },
+          { header: "Producto", align: "left" },
+          { header: "Categoría", align: "left" },
+          { header: "Stock", align: "right" },
+          { header: "Vendidas", align: "right" },
+          { header: "Costo", align: "right" },
+          { header: "Venta", align: "right" },
+          { header: "Ganancia/Und", align: "right" },
+          { header: "Margen %", align: "right" },
+          { header: "Utilidad Vendida", align: "right" },
+          { header: "Ganancia Inv.", align: "right" },
+        ],
+        rows,
+        foot: [
+          [
+            { content: "Totales", colSpan: 4, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatCount(totalVendidas), styles: { halign: "right", fontStyle: "bold" } },
+            { content: "", styles: {} },
+            { content: "", styles: {} },
+            { content: formatMoney(gananciaPromUnd), styles: { halign: "right", fontStyle: "bold" } },
+            { content: `${margenProm.toFixed(1)}%`, styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(utilidadVendidaTotal), styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(gananciaTotal), styles: { halign: "right", fontStyle: "bold" } },
+          ],
+        ],
+        summary: [
+          { label: "Productos", value: formatCount(margenProductos.length) },
+          { label: "Und. vendidas", value: formatCount(totalVendidas) },
+          { label: "Utilidad vendida", value: formatMoney(utilidadVendidaTotal) },
+          { label: "Margen prom.", value: `${margenProm.toFixed(1)}%` },
+          { label: "Ganancia inventario", value: formatMoney(gananciaTotal) },
         ],
       })
       return
@@ -3101,6 +3237,7 @@ export default function ReportesPage() {
     productosTable,
     categoriasData,
     inventarioLista, inventarioBajoStock,
+    margenProductos,
     entregasPorEstado, entregas,
     comparativaVentas, comparativaAnterior,
     devolucionesFiltradas, filtroDevVendedor, filtroDevCliente, filtroVentasVendedor,
@@ -3151,6 +3288,12 @@ export default function ReportesPage() {
       rows.push(["Código", "Nombre", "Categoría", "Stock", "Mínimo", "Precio Venta"])
       inventarioLista.forEach((p) => rows.push([p.codigo || "", p.nombre || "", p.categoria || "", safeNumber(p.stock), safeNumber(p.stockMinimo || 5), safeNumber(p.precioVenta)]))
     }
+    if (activeTab === "utilidad") {
+      rows.push(["Código", "Nombre", "Categoría", "Stock", "Vendidas", "Costo", "Precio Venta", "Ganancia/Und", "Margen %", "Utilidad Vendida", "Ganancia Inventario"])
+      margenProductos.slice().sort((a, b) => b.utilidadVendida - a.utilidadVendida).forEach((p) =>
+        rows.push([p.codigo || "", p.nombre || "", p.categoria || "", safeNumber(p.stock), safeNumber(p.unidadesVendidas), p.costo, p.precioVenta, p.gananciaUnidad, Number(p.margenPct.toFixed(1)), p.utilidadVendida, p.gananciaInventario])
+      )
+    }
     if (activeTab === "entregas") {
       const entregasFiltradas = entregas.filter(
         (e) => (filtroEstado === "todos" || (e.estado || "").toLowerCase() === filtroEstado.toLowerCase()) && (filtroDistribuidor === "todos" || (e.distribuidorNombre || "").toLowerCase() === filtroDistribuidor.toLowerCase())
@@ -3200,7 +3343,7 @@ export default function ReportesPage() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, ventasFiltradas, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas, filtroEstado, filtroDistribuidor])
+  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, ventasFiltradas, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, margenProductos, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas, filtroEstado, filtroDistribuidor])
 
   const handleExport = async (format: "xlsx" | "pdf") => {
     try {
@@ -3503,6 +3646,9 @@ export default function ReportesPage() {
             </TabsTrigger>
             <TabsTrigger value="inventario" className="flex items-center gap-1 text-xs sm:text-sm">
               <Package className="h-3.5 w-3.5" /><span className="hidden sm:inline">Inventario</span><span className="sm:hidden">Inv.</span>
+            </TabsTrigger>
+            <TabsTrigger value="utilidad" className="flex items-center gap-1 text-xs sm:text-sm">
+              <Percent className="h-3.5 w-3.5" /><span className="hidden sm:inline">Utilidad</span><span className="sm:hidden">Util.</span>
             </TabsTrigger>
             <TabsTrigger value="entregas" className="flex items-center gap-1 text-xs sm:text-sm">
               <Truck className="h-3.5 w-3.5" /><span>Entregas</span>
@@ -4071,6 +4217,103 @@ export default function ReportesPage() {
                 </CardContent>
               </Card>
             )}
+          </TabsContent>
+
+          {/* ── Utilidad por producto ───────────────────────────────────── */}
+          <TabsContent value="utilidad" className="space-y-4 pt-4">
+            {(() => {
+              const conDatos = margenProductos.filter((p) => p.precioVenta > 0)
+              const margenProm = conDatos.length ? conDatos.reduce((s, p) => s + p.margenPct, 0) / conDatos.length : 0
+              const gananciaPromUnd = conDatos.length ? conDatos.reduce((s, p) => s + p.gananciaUnidad, 0) / conDatos.length : 0
+              const gananciaTotal = margenProductos.reduce((s, p) => s + safeNumber(p.gananciaInventario), 0)
+              const totalVendidas = margenProductos.reduce((s, p) => s + safeNumber(p.unidadesVendidas), 0)
+              const utilidadVendidaTotal = margenProductos.reduce((s, p) => s + safeNumber(p.utilidadVendida), 0)
+              const ordenados = margenProductos.slice().sort((a, b) => b.utilidadVendida - a.utilidadVendida)
+              return (
+                <>
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                    <KPICard title="Productos Analizados" value={margenProductos.length} icon={Package} />
+                    <KPICard title="Und. Vendidas (período)" value={totalVendidas.toLocaleString("es-CO")} icon={ShoppingCart} />
+                    <KPICard title="Margen Promedio" value={`${margenProm.toFixed(1)}%`} icon={Percent} valueClass="text-emerald-600" />
+                    <KPICard title="Ganancia Promedio/Und" value={formatCurrency(gananciaPromUnd)} icon={DollarSign} />
+                    <KPICard title="Utilidad Vendida (período)" value={formatCurrency(utilidadVendidaTotal)} icon={TrendingUp} valueClass="text-green-600" />
+                    <KPICard title="Ganancia Potencial Inv." value={formatCurrency(gananciaTotal)} icon={Package} valueClass="text-blue-600" />
+                  </div>
+                  <div className="grid md:grid-cols-2 gap-4">
+                    <Card>
+                      <CardHeader><CardTitle className="text-base">Utilidad vendida por producto (período)</CardTitle></CardHeader>
+                      <CardContent>
+                        <ResponsiveContainer width="100%" height={280}>
+                          <BarChart data={ordenados.slice(0, 10).map((p) => ({ name: (p.nombre || p.codigo || "—").slice(0, 22), value: p.utilidadVendida }))}>
+                            <CartesianGrid strokeDasharray="3 3" />
+                            <XAxis dataKey="name" angle={-25} textAnchor="end" height={65} tick={{ fontSize: 11 }} />
+                            <YAxis tickFormatter={(v: any) => `$${(Number(v) / 1000).toFixed(0)}k`} />
+                            <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
+                            <Bar dataKey="value" fill="#10b981" radius={[6, 6, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardHeader><CardTitle className="text-base">Ganancia potencial por producto (según inventario)</CardTitle></CardHeader>
+                      <CardContent>
+                        <ResponsiveContainer width="100%" height={280}>
+                          <BarChart data={margenProductos.slice().sort((a, b) => b.gananciaInventario - a.gananciaInventario).slice(0, 10).map((p) => ({ name: (p.nombre || p.codigo || "—").slice(0, 22), value: p.gananciaInventario }))}>
+                            <CartesianGrid strokeDasharray="3 3" />
+                            <XAxis dataKey="name" angle={-25} textAnchor="end" height={65} tick={{ fontSize: 11 }} />
+                            <YAxis tickFormatter={(v: any) => `$${(Number(v) / 1000).toFixed(0)}k`} />
+                            <Tooltip formatter={(v: any) => formatCurrency(Number(v))} />
+                            <Bar dataKey="value" fill="#3b82f6" radius={[6, 6, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </CardContent>
+                    </Card>
+                  </div>
+                  <Card>
+                    <CardHeader><CardTitle className="text-base">Utilidad por producto (venta − costo)</CardTitle></CardHeader>
+                    <CardContent>
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>Código</TableHead>
+                            <TableHead>Nombre</TableHead>
+                            <TableHead className="hidden sm:table-cell">Categoría</TableHead>
+                            <TableHead className="text-right hidden md:table-cell">Stock</TableHead>
+                            <TableHead className="text-right">Vendidas</TableHead>
+                            <TableHead className="text-right hidden lg:table-cell">Costo</TableHead>
+                            <TableHead className="text-right hidden lg:table-cell">Venta</TableHead>
+                            <TableHead className="text-right hidden md:table-cell">Ganancia/Und</TableHead>
+                            <TableHead className="text-right">Utilidad Vendida</TableHead>
+                            <TableHead className="text-right">Margen</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {ordenados.slice(tp("utilidad") * PAGE_SIZE, (tp("utilidad") + 1) * PAGE_SIZE).map((p) => (
+                            <TableRow key={p.id} className="hover:bg-muted/30">
+                              <TableCell className="font-mono text-xs">{p.codigo || "-"}</TableCell>
+                              <TableCell className="font-medium">{p.nombre || "-"}</TableCell>
+                              <TableCell className="hidden sm:table-cell text-muted-foreground">{p.categoria || "-"}</TableCell>
+                              <TableCell className="text-right hidden md:table-cell">{p.stock || 0}</TableCell>
+                              <TableCell className="text-right font-medium">{p.unidadesVendidas || 0}</TableCell>
+                              <TableCell className="text-right hidden lg:table-cell text-muted-foreground">{formatCurrency(p.costo)}</TableCell>
+                              <TableCell className="text-right hidden lg:table-cell">{formatCurrency(p.precioVenta)}</TableCell>
+                              <TableCell className="text-right hidden md:table-cell text-muted-foreground">{formatCurrency(p.gananciaUnidad)}</TableCell>
+                              <TableCell className="text-right font-semibold text-emerald-700">{formatCurrency(p.utilidadVendida)}</TableCell>
+                              <TableCell className="text-right">
+                                <Badge variant={p.margenPct >= 30 ? "default" : p.margenPct >= 0 ? "secondary" : "destructive"} className={p.margenPct >= 0 ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400" : ""}>
+                                  {p.margenPct.toFixed(1)}%
+                                </Badge>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                      <Paginate dataKey="utilidad" total={ordenados.length} />
+                    </CardContent>
+                  </Card>
+                </>
+              )
+            })()}
           </TabsContent>
 
           {/* ── Entregas ──────────────────────────────────────────────────── */}
