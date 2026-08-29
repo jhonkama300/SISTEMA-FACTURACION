@@ -733,19 +733,18 @@ export default function VentasPage() {
     if (isProcessingRef.current) return
     isProcessingRef.current = true
     setIsLoading(true)
+    let ventaCreadaId: string | null = null
     try {
       const insforge = getInsforge()
       const fechaISO = new Date().toISOString()
       const clienteNombre = clienteSeleccionado?.nombre || "Cliente Mostrador"
 
-      // Obtener siguiente número de factura (mutex + UNIQUE constraint evitan duplicados)
-      const { data: ultimaFact } = await insforge.database
-        .from("facturas")
-        .select("no_factura")
-        .order("no_factura", { ascending: false })
-        .limit(1)
-      const ultimoNo = parseInt((ultimaFact?.[0] as any)?.no_factura?.replace("FAC-", "") || "0")
-      const noFactura = `FAC-${String(ultimoNo + 1).padStart(6, "0")}`
+      // Obtener siguiente número de factura usando la secuencia atómica del servidor
+      const { data: nextNo, error: nextNoError } = await insforge.database.rpc("next_factura_no")
+      if (nextNoError || !nextNo) {
+        throw new Error(`No se pudo generar el consecutivo de factura: ${String(nextNoError ?? "desconocido")}`)
+      }
+      const noFactura = String(nextNo)
 
       // Obtener siguiente consecutivo de entrega (si hay distribuidor)
       let consecutivoEntrega = ""
@@ -754,7 +753,7 @@ export default function VentasPage() {
       }
 
       // 1. Insertar venta (necesitamos el ID para factura y entrega)
-      const { data: ventaInserted } = await insforge.database.from("ventas").insert({
+      const { data: ventaInserted, error: ventaInsertError } = await insforge.database.from("ventas").insert({
         no_factura: noFactura,
         fecha: fechaISO,
         cliente_id: clienteSeleccionado?.id || "",
@@ -783,7 +782,11 @@ export default function VentasPage() {
         estado: "completada",
         created_at: fechaISO,
       }).select()
+      if (ventaInsertError) {
+        throw new Error(`No se pudo registrar la venta: ${String(ventaInsertError)}`)
+      }
       const ventaId = (ventaInserted && ventaInserted.length > 0) ? (ventaInserted[0] as any).id : `v-${Date.now()}`
+      ventaCreadaId = ventaId.startsWith("v-") ? null : ventaId
 
       // 2. Parallel: factura + stock (no dependen entre sí, solo de ventaId)
       const pendientes: Promise<unknown>[] = [
@@ -826,6 +829,10 @@ export default function VentasPage() {
             total: item.subtotal
           })),
           created_at: fechaISO,
+        }).then((res: any) => {
+          if (res?.error) {
+            throw new Error(`No se pudo guardar la factura: ${String(res.error)}`)
+          }
         }),
       ]
 
@@ -920,6 +927,13 @@ export default function VentasPage() {
       setMetodoPago("Efectivo")
     } catch (error) {
       console.error("Error creating venta:", error)
+      if (ventaCreadaId) {
+        try {
+          await insforge.database.from("ventas").delete().eq("id", ventaCreadaId)
+        } catch {
+          // best-effort cleanup
+        }
+      }
       toast({
         title: "Error",
         description: "No se pudo crear la venta",
