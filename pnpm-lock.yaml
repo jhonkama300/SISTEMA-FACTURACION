@@ -12,8 +12,8 @@ importers:
         specifier: ^3.10.0
         version: 3.10.0(react-hook-form@7.78.0(react@19.2.0))
       '@insforge/sdk':
-        specifier: ^1.4.0
-        version: 1.4.0
+        specifier: ^1.5.2
+        version: 1.5.2
       '@radix-ui/react-accordion':
         specifier: 1.2.2
         version: 1.2.2(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
@@ -391,12 +391,12 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@insforge/sdk@1.4.0':
-    resolution: {integrity: sha512-PLZrM1C+rOV7Eq80WgzFCWKYgQQrOL/4QwGzVp2CtiygYJ1z8vfLh24DGsBP6UyR+sDy3Ey3K+DVKis0HR6Knw==}
+  '@insforge/sdk@1.5.2':
+    resolution: {integrity: sha512-/Wpv0T/4wczJWsPnKgKpKgVUZdcwwQk6pWjOl3zIrvImO/pVy+T3TfgPbnuD5e8szEPiLXBJWDg6ywd2V0vgMQ==}
     engines: {node: '>=18'}
 
-  '@insforge/shared-schemas@1.1.59':
-    resolution: {integrity: sha512-mtfOFeEJKTxNnm2+R8qTa1zT1muTEDnOaqOuwC5A93Jv/WreqVlT7Tya6pG5iPDSyNp8dcRQK1kH9FGG0JjE6g==}
+  '@insforge/shared-schemas@1.2.1':
+    resolution: {integrity: sha512-3DCfzmlyH8t0NEjXZmI4/J7W6eaTsSa72K89WWeTDnnPtaPoFHJVSS8lTLsi0p3KFkA8gU6e5IOZemSi5TDW1g==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2093,9 +2093,9 @@ snapshots:
   '@img/sharp-win32-x64@0.34.5':
     optional: true
 
-  '@insforge/sdk@1.4.0':
+  '@insforge/sdk@1.5.2':
     dependencies:
-      '@insforge/shared-schemas': 1.1.59
+      '@insforge/shared-schemas': 1.2.1
       '@supabase/postgrest-js': 1.21.4
       socket.io-client: 4.8.3
     transitivePeerDependencies:
@@ -2103,7 +2103,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@insforge/shared-schemas@1.1.59':
+  '@insforge/shared-schemas@1.2.1':
     dependencies:
       zod: 3.25.76
 
