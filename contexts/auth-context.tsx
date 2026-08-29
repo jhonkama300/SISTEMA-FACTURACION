@@ -1,7 +1,7 @@
 "use client"
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react"
-import { getInsforge } from "@/lib/insforge"
+import { getInsforge, loadInsforgeSession, clearInsforgeSession, persistInsforgeSession, refreshStoredInsforgeSession } from "@/lib/insforge"
 import { useRealtime } from "@/contexts/realtime-provider"
 import { DEFAULT_ROLE_VIEW_ACCESS, normalizeViewKey, hasCrudPermission, type CrudAction, filterCrudSuffixes } from "@/lib/app-views"
 import { isSuperUser } from "@/lib/super-user"
@@ -156,11 +156,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(restored)
         await loadRoleViews(restored.rol)
 
-        // Best-effort: intentar refrescar el token InsForge en 2do plano
-        // (si la cookie expiró, no afecta — el usuario sigue logueado)
+        // Restaurar sesión InsForge persistida (access+refresh en localStorage)
+        // para que DB/edge functions funcionen aunque la cookie de terceros
+        // esté bloqueada en el navegador.
         try {
           const insforge = getInsforge()
-          await insforge.auth.refreshSession()
+          const stored = loadInsforgeSession()
+          if (stored) {
+            await refreshStoredInsforgeSession()
+          } else {
+            await insforge.auth.refreshSession()
+          }
         } catch { /* ignore — no bloquea */ }
 
       } catch (err) {
@@ -226,6 +232,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: message }
       }
 
+      // Persistir sesión InsForge (access+refresh token) para que las edge
+      // functions sigan funcionando incluso si la cookie de terceros se bloquea.
+      try {
+        const http = insforge.getHttpClient()
+        const mobile = await http.post<{ accessToken?: string; refreshToken?: string }>(
+          "/api/auth/sessions?client_type=mobile",
+          { email, password },
+          { skipAuthRefresh: true }
+        )
+        if (mobile?.accessToken && mobile?.refreshToken) {
+          persistInsforgeSession({ accessToken: mobile.accessToken, refreshToken: mobile.refreshToken })
+          insforge.setAccessToken(mobile.accessToken)
+          http.setRefreshToken(mobile.refreshToken)
+        }
+      } catch {
+        // Non-blocking: la sesión vía cookie del SDK también puede funcionar.
+      }
+
       const signedId = (authData as any)?.user?.id as string | undefined
       if (signedId && signedId !== authUserId) {
         await insforge.auth.signOut()
@@ -268,6 +292,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(() => {
     try {
+      clearInsforgeSession()
       void getInsforge().auth.signOut()
     } catch {
       // ignore

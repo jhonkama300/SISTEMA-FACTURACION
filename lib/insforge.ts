@@ -5,14 +5,80 @@ const insforgeKey = process.env.NEXT_PUBLIC_INSFORGE_ANON_KEY!
 
 let _client: ReturnType<typeof createClient> | undefined
 
+const SESSION_KEY = "insforge_session"
+
+export interface StoredInsforgeSession {
+  accessToken: string
+  refreshToken: string
+}
+
+export function persistInsforgeSession(session: StoredInsforgeSession): void {
+  try {
+    if (typeof window === "undefined") return
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session))
+  } catch {
+    // storage unavailable — session in-memory only
+  }
+}
+
+export function loadInsforgeSession(): StoredInsforgeSession | null {
+  try {
+    if (typeof window === "undefined") return null
+    const raw = localStorage.getItem(SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<StoredInsforgeSession>
+    if (!parsed.accessToken || !parsed.refreshToken) return null
+    return { accessToken: parsed.accessToken, refreshToken: parsed.refreshToken }
+  } catch {
+    return null
+  }
+}
+
+export function clearInsforgeSession(): void {
+  try {
+    if (typeof window === "undefined") return
+    localStorage.removeItem(SESSION_KEY)
+  } catch {
+    // ignore
+  }
+}
+
 export function getInsforge() {
   if (!_client) {
     _client = createClient({
       baseUrl: insforgeUrl,
       anonKey: insforgeKey,
     })
+    const session = loadInsforgeSession()
+    if (session) {
+      _client.setAccessToken(session.accessToken)
+      _client.getHttpClient().setRefreshToken(session.refreshToken)
+    }
   }
   return _client
+}
+
+/**
+ * Renueva el access token usando el refresh token persistido (body flow).
+ * Funciona incluso cuando el navegador bloquea la cookie de terceros.
+ */
+export async function refreshStoredInsforgeSession(): Promise<boolean> {
+  const stored = loadInsforgeSession()
+  if (!stored) return false
+  const insforge = getInsforge()
+  insforge.setAccessToken(stored.accessToken)
+  insforge.getHttpClient().setRefreshToken(stored.refreshToken)
+  try {
+    const res = await insforge.getHttpClient().refreshAccessToken()
+    if (!res?.accessToken) return false
+    insforge.setAccessToken(res.accessToken)
+    const rt = res.refreshToken || stored.refreshToken
+    insforge.getHttpClient().setRefreshToken(rt)
+    persistInsforgeSession({ accessToken: res.accessToken, refreshToken: rt })
+    return true
+  } catch {
+    return false
+  }
 }
 
 // Helper to generate a UUID v4
