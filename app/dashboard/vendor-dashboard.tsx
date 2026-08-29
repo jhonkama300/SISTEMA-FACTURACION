@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useCallback, useMemo } from "react"
+import React, { useCallback, useEffect, useMemo } from "react"
 import Link from "next/link"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -76,12 +76,16 @@ export function VendedorDashboard() {
             .from("ventas")
             .select("id,no_factura,fecha,cliente_nombre,total,vendedor_id")
             .eq("vendedor_id", user.id)
+            .order("fecha", { ascending: false })
+            .limit(10000000)
         : Promise.resolve({ data: [] as any[] }),
       canClientes && user?.id
         ? insforge.database
             .from("clientes")
             .select("id,vendedor_id,created_at")
             .eq("vendedor_id", user.id)
+            .order("created_at", { ascending: false })
+            .limit(10000000)
         : Promise.resolve({ data: [] as any[] }),
     ])
 
@@ -91,7 +95,13 @@ export function VendedorDashboard() {
     }
   }, [canVentas, canClientes, user?.id])
 
-  const { data, loading } = useRealtimeData(loadData, tables)
+  const { data, loading, refetch } = useRealtimeData(loadData, tables)
+
+  // Polling fallback — cubre fallos del websocket
+  useEffect(() => {
+    const interval = setInterval(() => void refetch(), 60_000)
+    return () => clearInterval(interval)
+  }, [refetch])
 
   const permittedViews = useMemo(() => {
     const set = new Set(allowedViews)

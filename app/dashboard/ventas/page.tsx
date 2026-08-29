@@ -895,6 +895,14 @@ export default function VentasPage() {
 
       await Promise.all(pendientes)
 
+      // Notificar realtime para que el dashboard del vendedor refresque
+      // inmediatamente y muestre la venta recién creada.
+      try {
+        await insforge.realtime.publish("ventas", "INSERT_ventas", { table: "ventas" })
+      } catch {
+        // best-effort — el polling de 60s del dashboard cubre fallos
+      }
+
 
 
       // 3. Mostrar resultado
