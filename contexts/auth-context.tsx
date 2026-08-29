@@ -156,18 +156,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(restored)
         await loadRoleViews(restored.rol)
 
-        // Restaurar sesión InsForge persistida (access+refresh en localStorage)
-        // para que DB/edge functions funcionen aunque la cookie de terceros
-        // esté bloqueada en el navegador.
+        // Restaurar sesión InsForge. Sin sesión SDK válida, las edge
+        // functions (usuarios-admin) devuelven 401 y el usuario vería
+        // "logueado" sin poder actuar. Si falla la restauración, forzamos
+        // re-login (igual que el proyecto Palacio Aseo).
+        let sessionOk = false
         try {
           const insforge = getInsforge()
           const stored = loadInsforgeSession()
           if (stored) {
-            await refreshStoredInsforgeSession()
+            sessionOk = await refreshStoredInsforgeSession()
           } else {
-            await insforge.auth.refreshSession()
+            const res = await insforge.auth.refreshSession()
+            sessionOk = Boolean(res?.data?.accessToken)
           }
-        } catch { /* ignore — no bloquea */ }
+        } catch {
+          sessionOk = false
+        }
+        if (!sessionOk) {
+          if (cancelled) return
+          setUser(null)
+          setAllowedViews([])
+          localStorage.removeItem("currentUser")
+          return
+        }
 
       } catch (err) {
         console.warn("[Auth] Failed to restore session:", err)
