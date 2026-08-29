@@ -48,28 +48,92 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
-async function createAuthUser(baseUrl: string, email: string, password: string, name?: string): Promise<{ ok: true; userId: string } | { ok: false; status: number; details: unknown }> {
+async function findAuthUserByEmail(baseUrl: string, apiKey: string, email: string): Promise<string> {
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    apikey: apiKey,
+  }
+
+  for (const url of [
+    `${baseUrl}/api/auth/users?email=${encodeURIComponent(email)}`,
+    `${baseUrl}/api/auth/users?offset=0&limit=100`,
+    `${baseUrl}/api/auth/users`,
+  ]) {
+    const res = await fetch(url, { headers })
+    if (!res.ok) continue
+
+    const json = await res.json().catch(() => null as any)
+    console.log("[findAuthUserByEmail] response:", JSON.stringify(json))
+    const users = Array.isArray(json?.data)
+      ? json.data
+      : Array.isArray(json?.users)
+        ? json.users
+        : Array.isArray(json)
+          ? json
+          : []
+
+    const found = users.find((u: any) => normalizeEmail(u?.email) === email)
+    const foundId = (found?.id || found?.userId || found?.user_id) as string || ""
+    if (foundId) return foundId
+  }
+
+  return ""
+}
+
+async function createAuthUser(baseUrl: string, email: string, password: string, name?: string, apiKey?: string): Promise<{ ok: true; userId: string } | { ok: false; status: number; details: unknown; isDuplicateEmail?: boolean }> {
+  // Use admin endpoint with API key to create user without email verification
+  const adminHeaders: Record<string, string> = { "Content-Type": "application/json" }
+  if (apiKey) adminHeaders["Authorization"] = `Bearer ${apiKey}`
+
+  // Try admin endpoint first (creates user without email verification, returns ID)
+  const adminRes = await fetch(`${baseUrl}/api/auth/admin/users`, {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ email, password, name: name || "", skipEmailVerification: true }),
+  })
+
+  if (adminRes.ok) {
+    const adminJson = await adminRes.json().catch(() => null as any)
+    console.log("[createAuthUser] admin response:", JSON.stringify(adminJson))
+    const user = adminJson?.user || adminJson?.data?.user || adminJson?.data || adminJson
+    const userId = (user?.id || user?.userId || user?.user_id || adminJson?.id) as string || ""
+    if (userId) return { ok: true, userId }
+  }
+
+  // Fallback: public registration endpoint
   const registerRes = await fetch(`${baseUrl}/api/auth/users?client_type=mobile`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      email,
-      password,
-      name: name || "",
-    }),
+    headers: adminHeaders,
+    body: JSON.stringify({ email, password, name: name || "" }),
   })
 
   const registerJson = await registerRes.json().catch(() => null as any)
+  console.log("[createAuthUser] register response:", JSON.stringify(registerJson))
+
   if (!registerRes.ok) {
-    return { ok: false, status: registerRes.status, details: registerJson }
+    const bodyStr = JSON.stringify(registerJson || "").toLowerCase()
+    const isDuplicateEmail =
+      registerRes.status === 409 ||
+      (registerRes.status === 400 &&
+        bodyStr.includes("email") &&
+        (bodyStr.includes("exist") || bodyStr.includes("taken") || bodyStr.includes("registr") || bodyStr.includes("already")))
+    if (isDuplicateEmail && apiKey) {
+      const foundId = await findAuthUserByEmail(baseUrl, apiKey, email)
+      if (foundId) return { ok: true, userId: foundId }
+    }
+    return { ok: false, status: isDuplicateEmail ? 409 : registerRes.status, details: registerJson, isDuplicateEmail }
   }
 
-  const createdAuthUser = (registerJson?.user || registerJson?.data?.user) as any
-  const authUserId = (createdAuthUser?.id as string) || ""
+  const createdUser = (registerJson?.user || registerJson?.data?.user || registerJson?.data || registerJson) as any
+  const authUserId = (createdUser?.id || createdUser?.userId || createdUser?.user_id || registerJson?.id) as string || ""
+
   if (!authUserId) {
-    return { ok: false, status: 500, details: { error: "AUTH_CREATE_NO_ID" } }
+    // Auth can require email verification and return no id. Recover it from Auth users.
+    if (apiKey) {
+      const foundId = await findAuthUserByEmail(baseUrl, apiKey, email)
+      if (foundId) return { ok: true, userId: foundId }
+    }
+    return { ok: false, status: 500, details: { error: "AUTH_CREATE_NO_ID", response: registerJson } }
   }
 
   return { ok: true, userId: authUserId }
@@ -191,10 +255,19 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     // Create auth user (server mode so it doesn't set browser cookies)
-    const created = await createAuthUser(baseUrl, normalizedEmail, String(password), String(nombre))
+    const created = await createAuthUser(baseUrl, normalizedEmail, String(password), String(nombre), apiKey || undefined)
     if (!created.ok) {
+      if ((created as any).isDuplicateEmail) {
+        return json(409, {
+          error: "AUTH_EMAIL_ALREADY_REGISTERED",
+          message: "El correo ya tiene una cuenta de autenticación. Usa otro correo o elimina el usuario existente primero.",
+        })
+      }
+      const innerDetails = created.details as any
+      const innerMessage = innerDetails?.message || innerDetails?.error || "Error al crear cuenta de autenticación"
       return json(created.status, {
         error: "AUTH_CREATE_FAILED",
+        message: `${String(innerMessage)} | response: ${JSON.stringify(innerDetails)}`,
         details: created.details,
       })
     }
@@ -237,7 +310,15 @@ export default async function handler(req: Request): Promise<Response> {
           // ignore
         }
       }
-      return json(500, { error: "DB_INSERT_FAILED", details: String(insertError) })
+      const insertErrStr = String(insertError)
+      const isRlsError = insertErrStr.toLowerCase().includes("rls") || insertErrStr.toLowerCase().includes("policy") || insertErrStr.toLowerCase().includes("violat") || insertErrStr.includes("42501")
+      return json(500, {
+        error: "DB_INSERT_FAILED",
+        message: isRlsError
+          ? "El insert fue bloqueado por política RLS. Configura API_KEY en las variables de entorno de la función."
+          : `Error al guardar usuario en base de datos: ${insertErrStr}`,
+        details: insertErrStr,
+      })
     }
 
     return json(200, { ok: true, auth_user_id: authUserId })
@@ -337,9 +418,16 @@ export default async function handler(req: Request): Promise<Response> {
       return json(403, { error: "PASSWORD_RESET_VIA_EMAIL" })
     }
 
-    const created = await createAuthUser(baseUrl, email, String(newPassword), nombre)
+    const created = await createAuthUser(baseUrl, email, String(newPassword), nombre, apiKey || undefined)
     if (!created.ok) {
-      return json(created.status, { error: "AUTH_CREATE_FAILED", details: created.details })
+      if ((created as any).isDuplicateEmail) {
+        return json(409, {
+          error: "AUTH_EMAIL_ALREADY_REGISTERED",
+          message: "El correo ya tiene una cuenta de autenticación existente.",
+        })
+      }
+      const innerMessage = (created.details as any)?.message || (created.details as any)?.error || "Error al crear cuenta de autenticación"
+      return json(created.status, { error: "AUTH_CREATE_FAILED", message: String(innerMessage), details: created.details })
     }
 
     const now = new Date().toISOString()
