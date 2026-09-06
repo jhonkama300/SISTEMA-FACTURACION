@@ -1410,7 +1410,7 @@ export default function VentasPage() {
                                       readOnly={!canEditPrecios}
                                     className="w-32 text-right"
                                   />
-                                  {canEditPrecios && precioOpciones.length > 1 && (
+                                  {precioOpciones.length > 1 && (
                                       <div className="grid grid-cols-2 gap-1 w-32">
                                         {precioOpciones.map((p) => (
                                           <Button
@@ -1545,7 +1545,7 @@ export default function VentasPage() {
                             </div>
 
                             {/* Alt price options */}
-                            {canEditPrecios && precioOpciones.length > 1 && (
+                            {precioOpciones.length > 1 && (
                               <div className="flex flex-wrap gap-1">
                                 {precioOpciones.map((p) => (
                                   <button
