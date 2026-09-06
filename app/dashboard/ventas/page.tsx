@@ -145,12 +145,16 @@ function FloatInput({
   onChange,
   min,
   max,
+  disabled = false,
+  readOnly = false,
   className,
 }: {
   value: number
   onChange: (val: number) => void
   min?: number
   max?: number
+  disabled?: boolean
+  readOnly?: boolean
   className?: string
 }) {
   const [str, setStr] = useState(String(value))
@@ -184,6 +188,8 @@ function FloatInput({
       value={str}
       onChange={(e) => setStr(e.target.value)}
       onBlur={commit}
+      disabled={disabled}
+      readOnly={readOnly}
       className={className}
     />
   )
@@ -266,6 +272,7 @@ export default function VentasPage() {
   const { user } = useAuth()
   const { toast } = useToast()
   const router = useRouter()
+  const canEditPrecios = user?.rol === "Administrador"
   const [clienteSeleccionado, setClienteSeleccionado] = useState<Cliente | null>(null)
   const [clienteOpen, setClienteOpen] = useState(false)
   const [productoOpen, setProductoOpen] = useState(false)
@@ -1399,9 +1406,11 @@ export default function VentasPage() {
                                     <FloatInput
                                       value={item.precioUnitario}
                                       onChange={(v) => handleUpdateItem(index, 'precioUnitario', v)}
+                                      disabled={!canEditPrecios}
+                                      readOnly={!canEditPrecios}
                                     className="w-32 text-right"
                                   />
-                                  {precioOpciones.length > 1 && (
+                                  {canEditPrecios && precioOpciones.length > 1 && (
                                       <div className="grid grid-cols-2 gap-1 w-32">
                                         {precioOpciones.map((p) => (
                                           <Button
@@ -1529,12 +1538,14 @@ export default function VentasPage() {
                               <FloatInput
                                 value={item.precioUnitario}
                                 onChange={(v) => handleUpdateItem(index, 'precioUnitario', v)}
+                                disabled={!canEditPrecios}
+                                readOnly={!canEditPrecios}
                                 className="h-8 text-sm font-semibold flex-1 min-w-0"
                               />
                             </div>
 
                             {/* Alt price options */}
-                            {precioOpciones.length > 1 && (
+                            {canEditPrecios && precioOpciones.length > 1 && (
                               <div className="flex flex-wrap gap-1">
                                 {precioOpciones.map((p) => (
                                   <button
