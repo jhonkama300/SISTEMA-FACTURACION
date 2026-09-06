@@ -527,8 +527,10 @@ export default function VentasPage() {
       producto.precioVentaOpcion4,
     ]
 
+    const isAdmin = user?.rol === "Administrador"
     const alts: number[] = []
-    altsRaw.forEach((v) => {
+    altsRaw.forEach((v, i) => {
+      if (!isAdmin && i >= 2) return
       const n = Number(v || 0)
       if (!Number.isFinite(n) || n <= 0) return
       if (base > 0 && n === base) return
