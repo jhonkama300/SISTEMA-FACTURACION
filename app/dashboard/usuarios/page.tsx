@@ -35,9 +35,24 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader } from "@/components/ui/page-header"
-import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard, Truck } from "lucide-react"
+import { PaginationControls } from "@/components/ui/pagination-controls"
+import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard, Truck, MoreVertical } from "lucide-react"
 import { getInsforge, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/insforge"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
@@ -75,8 +90,6 @@ export default function UsuariosPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [saving, setSaving] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  const [showChangeRoleConfirm, setShowChangeRoleConfirm] = useState(false)
-  const [selectedUserForRoleChange, setSelectedUserForRoleChange] = useState<{ usuario: Usuario; nuevoRol: UserRole } | null>(null)
   const [showCreateConfirm, setShowCreateConfirm] = useState(false)
   const [showEditConfirm, setShowEditConfirm] = useState(false)
   const [showChangePasswordDialog, setShowChangePasswordDialog] = useState(false)
@@ -191,6 +204,18 @@ export default function UsuariosPage() {
     const matchRol = filtroRol === "todos" || usuario.rol === filtroRol
     return matchBusqueda && matchRol
   })
+
+  // Paginación
+  const [currentPage, setCurrentPage] = useState(1)
+  const itemsPerPage = 12
+  const totalPages = Math.max(1, Math.ceil(usuariosFiltrados.length / itemsPerPage))
+  const startIndex = (currentPage - 1) * itemsPerPage
+  const paginatedUsuarios = usuariosFiltrados.slice(startIndex, startIndex + itemsPerPage)
+
+  // Reset page when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [busqueda, filtroRol])
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -786,50 +811,6 @@ export default function UsuariosPage() {
     }
   }
 
-  const handleUpdateRol = async (usuario: Usuario, nuevoRol: UserRole) => {
-    try {
-      // Prevent changing own role
-      if (usuario.id === currentUser?.id) {
-        toast({
-          title: "Error",
-          description: "No puedes cambiar tu propio rol",
-          variant: "destructive"
-        })
-        return
-      }
-
-      // If role hasn't changed, don't do anything
-      if (usuario.rol === nuevoRol) {
-        return
-      }
-
-      setSaving(true)
-
-      const insforge = getInsforge()
-      await insforge.database.from("usuarios").update({
-        rol: nuevoRol,
-        updated_at: new Date().toISOString(),
-        updated_by: currentUser?.id || "unknown"
-      }).eq("id", usuario.id)
-
-      toast({
-        title: "Rol actualizado",
-        description: `El rol de ${usuario.nombre} ha sido cambiado a ${nuevoRol}`,
-      })
-
-      refetch()
-    } catch (error) {
-      console.error("Error updating role:", error)
-      toast({
-        title: "Error",
-        description: "Error al actualizar el rol",
-        variant: "destructive"
-      })
-    } finally {
-      setSaving(false)
-    }
-  }
-
   const openEdit = (usuario: Usuario) => {
     setSelectedUser(usuario)
     setPendingPhotoFile(null)
@@ -923,216 +904,306 @@ export default function UsuariosPage() {
 
           <TabsContent value="usuarios" className="space-y-4">
             {/* Stats Cards */}
-            <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-5">
-              <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
-                <CardHeader className="flex items-center justify-between pb-1">
-                  <CardTitle className="text-sm font-medium">Total Usuarios</CardTitle>
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-xl font-bold">{totalUsuarios}</div>
-              <p className="text-xs text-muted-foreground">Registrados en el sistema</p>
-            </CardContent>
-          </Card>
+            <div className="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+              <Card className="relative overflow-hidden p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">Total usuarios</p>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+                    <Users className="h-4 w-4 text-primary" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl font-bold tabular-nums">{totalUsuarios}</div>
+                <p className="text-[11px] text-muted-foreground">Registrados en el sistema</p>
+              </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
-            <CardHeader className="flex items-center justify-between pb-1">
-              <CardTitle className="text-sm font-medium">Administradores</CardTitle>
-              <Crown className="h-4 w-4 text-primary" />
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-xl font-bold">{administradores}</div>
-              <p className="text-xs text-muted-foreground">Acceso administrativo</p>
-            </CardContent>
-          </Card>
+              <Card className="relative overflow-hidden p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">Administradores</p>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/10">
+                    <Crown className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl font-bold tabular-nums">{administradores}</div>
+                <p className="text-[11px] text-muted-foreground">Acceso administrativo</p>
+              </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
-            <CardHeader className="flex items-center justify-between pb-1">
-              <CardTitle className="text-sm font-medium">Vendedores</CardTitle>
-              <Shield className="h-4 w-4 text-blue-600" />
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-xl font-bold">{vendedores}</div>
-              <p className="text-xs text-muted-foreground">Usuarios vendedores</p>
-            </CardContent>
-          </Card>
+              <Card className="relative overflow-hidden p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">Vendedores</p>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/10">
+                    <Shield className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl font-bold tabular-nums">{vendedores}</div>
+                <p className="text-[11px] text-muted-foreground">Gestión de clientes</p>
+              </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
-            <CardHeader className="flex items-center justify-between pb-1">
-              <CardTitle className="text-sm font-medium">Distribuidores</CardTitle>
-              <Truck className="h-4 w-4 text-orange-600" />
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-xl font-bold">{distribuidores}</div>
-              <p className="text-xs text-muted-foreground">Encargados de entregas</p>
-            </CardContent>
-          </Card>
+              <Card className="relative overflow-hidden p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">Distribuidores</p>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-orange-500/10">
+                    <Truck className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl font-bold tabular-nums">{distribuidores}</div>
+                <p className="text-[11px] text-muted-foreground">Encargados de entregas</p>
+              </Card>
 
-          <Card className="hover:shadow-lg transition-all duration-200 hover:scale-[1.02] p-3">
-            <CardHeader className="flex items-center justify-between pb-1">
-              <CardTitle className="text-sm font-medium">Usuarios Activos</CardTitle>
-              <UserCheck className="h-4 w-4 text-emerald-600" />
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <div className="text-xl font-bold">{usuariosActivos}</div>
-              <p className="text-xs text-muted-foreground">{((usuariosActivos / totalUsuarios) * 100).toFixed(0)}% del total</p>
-            </CardContent>
-          </Card>
-        </div>
+              <Card className="relative overflow-hidden p-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-muted-foreground">Activos</p>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10">
+                    <UserCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  </span>
+                </div>
+                <div className="mt-2 text-2xl font-bold tabular-nums">{usuariosActivos}</div>
+                <p className="text-[11px] text-muted-foreground">
+                  {totalUsuarios > 0 ? ((usuariosActivos / totalUsuarios) * 100).toFixed(0) : 0}% del total
+                </p>
+              </Card>
+            </div>
 
             {/* Main Card */}
-            <Card className="animate-in slide-in-from-bottom duration-500 p-3">
-              <CardHeader>
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <Card className="animate-in slide-in-from-bottom duration-500">
+              <CardHeader className="border-b border-border/60 pb-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <CardTitle className="flex items-center gap-2 text-base">
-                      <Users className="h-4 w-4" />
-                  Lista de Usuarios
-                </CardTitle>
-                <CardDescription className="text-sm">{usuariosFiltrados.length} usuarios encontrados</CardDescription>
-              </div>
-              <Button onClick={() => { resetForm(); setIsCreateOpen(true) }} className="gap-2 transition-all hover:scale-105 shadow-md px-3 py-2 text-sm">
-                <Plus className="h-4 w-4" />
-                Nuevo Usuario
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent className="p-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center mb-4">
-              <div className="flex-1 relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Buscar por nombre, email o identificación..."
-                  value={busqueda}
-                  onChange={(e) => setBusqueda(e.target.value)}
-                  className="pl-9 transition-all focus:scale-[1.01]"
-                />
-              </div>
-              <Select value={filtroRol} onValueChange={setFiltroRol}>
-                <SelectTrigger className="w-full sm:w-[200px] transition-all focus:scale-[1.01]">
-                  <SelectValue placeholder="Filtrar por rol" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todos">Todos los roles</SelectItem>
-                  {availableRoles.map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {r}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+                      <Users className="h-4 w-4 text-primary" />
+                      Directorio de usuarios
+                    </CardTitle>
+                    <CardDescription className="mt-1">
+                      {usuariosFiltrados.length} de {totalUsuarios} usuarios
+                      {filtroRol !== "todos" && ` · Rol: ${filtroRol}`}
+                    </CardDescription>
+                  </div>
+                  <Button onClick={() => { resetForm(); setIsCreateOpen(true) }} className="gap-2 shadow-sm">
+                    <Plus className="h-4 w-4" />
+                    Nuevo Usuario
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="p-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center mb-4">
+                  <div className="flex-1 relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      placeholder="Buscar por nombre, email o identificación..."
+                      value={busqueda}
+                      onChange={(e) => setBusqueda(e.target.value)}
+                      className="pl-9"
+                    />
+                    {busqueda && (
+                      <button
+                        type="button"
+                        onClick={() => setBusqueda("")}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                        aria-label="Limpiar búsqueda"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  <Select value={filtroRol} onValueChange={setFiltroRol}>
+                    <SelectTrigger className="w-full sm:w-[200px]">
+                      <SelectValue placeholder="Filtrar por rol" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos los roles</SelectItem>
+                      {availableRoles.map((r) => (
+                        <SelectItem key={r} value={r}>
+                          {r}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
             {loading ? (
-              <div className="flex items-center justify-center py-12">
+              <div className="flex flex-col items-center justify-center gap-3 py-12">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                <p className="text-sm text-muted-foreground">Cargando usuarios...</p>
+              </div>
+            ) : usuariosFiltrados.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <span className="flex h-14 w-14 items-center justify-center rounded-full bg-muted">
+                  <Users className="h-7 w-7 text-muted-foreground/60" />
+                </span>
+                <p className="mt-4 text-sm font-medium">No se encontraron usuarios</p>
+                <p className="text-xs text-muted-foreground">Ajusta la búsqueda o los filtros e intenta de nuevo</p>
               </div>
             ) : (
-              <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                {usuariosFiltrados.length === 0 ? (
-                  <div className="col-span-full text-center py-10">
-                    <Users className="h-12 w-12 mx-auto text-muted-foreground/50 mb-4" />
-                    <p className="text-muted-foreground">No se encontraron usuarios</p>
-                  </div>
-                ) : (
-                  usuariosFiltrados.map((usuario) => (
-                    <Card 
-                      key={usuario.id} 
-                      className="group hover:shadow-xl transition-all duration-300 hover:scale-[1.02] cursor-pointer border-2 hover:border-primary/20"
-                    >
-                      <CardContent className="p-4">
-                        <div className="flex flex-col items-center text-center gap-3">
-                          <Avatar className="h-16 w-16 border-2 border-background shadow-lg group-hover:scale-110 transition-transform duration-300">
+              <>
+                {/* Vista móvil: Cards */}
+                <div className="space-y-3 lg:hidden">
+                  {paginatedUsuarios.map((usuario) => (
+                    <div key={usuario.id} className="rounded-lg border bg-card p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Avatar className="h-11 w-11 flex-shrink-0 border">
                             {usuario.foto ? (
                               <AvatarImage src={getPhotoUrl(usuario.foto) || "/placeholder.svg"} alt={usuario.nombre} />
                             ) : (
-                              <AvatarFallback className="text-lg bg-primary/10 text-primary">
+                              <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
                                 {getInitials(usuario.nombre)}
                               </AvatarFallback>
                             )}
                           </Avatar>
-
-                          <div className="w-full space-y-1">
-                            <h3 className="font-semibold text-base line-clamp-1">{usuario.nombre}</h3>
-                            <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-                              <IdCard className="h-4 w-4" />
-                              <span className="line-clamp-1">{usuario.identificacion}</span>
-                            </div>
-                            {usuario.email && (
-                              <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-                                <Mail className="h-4 w-4" />
-                                <span className="line-clamp-1">{usuario.email}</span>
-                              </div>
-                            )}
-                            {usuario.telefono && (
-                              <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
-                                <Phone className="h-4 w-4" />
-                                <span>{usuario.telefono}</span>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex gap-2 flex-wrap justify-center w-full items-start">
-                            <div className="flex-1 min-w-[150px]">
-                              <label className="text-xs font-semibold text-muted-foreground mb-1 block">Rol</label>
-                              <Select
-                                value={usuario.rol}
-                                onValueChange={(nuevoRol: UserRole) => {
-                                  if (nuevoRol !== usuario.rol) {
-                                    setSelectedUserForRoleChange({ usuario, nuevoRol })
-                                    setShowChangeRoleConfirm(true)
-                                  }
-                                }}
-                              >
-                                <SelectTrigger className="w-full text-xs h-9 bg-background hover:bg-muted transition-colors">
-                                  <SelectValue placeholder="Seleccionar rol" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {availableRoles.map((r) => (
-                                    <SelectItem key={r} value={r}>
-                                      {r}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <div className="flex-none">
-                              <label className="text-xs font-semibold text-muted-foreground mb-1 block">Estado</label>
-                              {getEstadoBadge(usuario.estado)}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <Calendar className="h-3 w-3" />
-                            <span>Último acceso: {usuario.ultimo_acceso}</span>
-                          </div>
-
-                          <div className="flex gap-2 w-full pt-4 border-t">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openEdit(usuario)}
-                              className="flex-1 gap-2 transition-all hover:scale-105"
-                            >
-                              <Edit className="h-4 w-4" />
-                              Editar
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openDelete(usuario)}
-                              className="flex-1 gap-2 hover:bg-destructive hover:text-destructive-foreground transition-all hover:scale-105"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                              Eliminar
-                            </Button>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold leading-tight">{usuario.nombre}</p>
+                            <p className="truncate text-xs text-muted-foreground">CC {usuario.identificacion}</p>
                           </div>
                         </div>
-                      </CardContent>
-                    </Card>
-                  ))
-                )}
-              </div>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-8 w-8 flex-shrink-0">
+                              <MoreVertical className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => openEdit(usuario)}>
+                              <Edit className="mr-2 h-4 w-4" />
+                              Editar
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="text-destructive focus:text-destructive"
+                              onClick={() => openDelete(usuario)}
+                            >
+                              <Trash2 className="mr-2 h-4 w-4" />
+                              Eliminar
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {getRolBadge(usuario.rol)}
+                        {getEstadoBadge(usuario.estado)}
+                        {usuario.id === currentUser?.id && (
+                          <Badge variant="outline" className="text-[10px]">Tú</Badge>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-1.5 text-xs text-muted-foreground">
+                        {usuario.email && (
+                          <div className="flex items-center gap-2">
+                            <Mail className="h-3.5 w-3.5 flex-shrink-0" />
+                            <span className="truncate">{usuario.email}</span>
+                          </div>
+                        )}
+                        {usuario.telefono && (
+                          <div className="flex items-center gap-2">
+                            <Phone className="h-3.5 w-3.5 flex-shrink-0" />
+                            <span className="truncate">{usuario.telefono}</span>
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
+                          <span>Último acceso: {usuario.ultimo_acceso}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Vista desktop: Tabla */}
+                <div className="hidden overflow-hidden rounded-lg border lg:block">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/50 hover:bg-muted/50">
+                        <TableHead>Usuario</TableHead>
+                        <TableHead>Identificación</TableHead>
+                        <TableHead>Contacto</TableHead>
+                        <TableHead>Rol</TableHead>
+                        <TableHead>Estado</TableHead>
+                        <TableHead>Último acceso</TableHead>
+                        <TableHead className="w-16"></TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {paginatedUsuarios.map((usuario) => (
+                        <TableRow key={usuario.id} className="group">
+                          <TableCell>
+                            <div className="flex items-center gap-3">
+                              <Avatar className="h-9 w-9 border">
+                                {usuario.foto ? (
+                                  <AvatarImage src={getPhotoUrl(usuario.foto) || "/placeholder.svg"} alt={usuario.nombre} />
+                                ) : (
+                                  <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
+                                    {getInitials(usuario.nombre)}
+                                  </AvatarFallback>
+                                )}
+                              </Avatar>
+                              <div className="min-w-0">
+                                <p className="truncate font-medium leading-tight">
+                                  {usuario.nombre}
+                                  {usuario.id === currentUser?.id && (
+                                    <Badge variant="outline" className="ml-2 px-1.5 py-0 text-[10px]">Tú</Badge>
+                                  )}
+                                </p>
+                                {usuario.email ? (
+                                  <p className="truncate text-xs text-muted-foreground">{usuario.email}</p>
+                                ) : (
+                                  <p className="text-xs text-muted-foreground/60 italic">Sin correo</p>
+                                )}
+                              </div>
+                            </div>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-muted-foreground">
+                            {usuario.identificacion}
+                          </TableCell>
+                          <TableCell>
+                            {usuario.telefono ? (
+                              <span className="text-sm tabular-nums">{usuario.telefono}</span>
+                            ) : (
+                              <span className="text-sm text-muted-foreground/60">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell>{getRolBadge(usuario.rol)}</TableCell>
+                          <TableCell>{getEstadoBadge(usuario.estado)}</TableCell>
+                          <TableCell>
+                            <span className="text-xs text-muted-foreground tabular-nums">{usuario.ultimo_acceso}</span>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                                >
+                                  <MoreVertical className="h-4 w-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onClick={() => openEdit(usuario)}>
+                                  <Edit className="mr-2 h-4 w-4" />
+                                  Editar
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="text-destructive focus:text-destructive"
+                                  onClick={() => openDelete(usuario)}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Eliminar
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+
+                <PaginationControls
+                  currentPage={currentPage}
+                  totalPages={totalPages}
+                  totalItems={usuariosFiltrados.length}
+                  pageSize={itemsPerPage}
+                  onPageChange={setCurrentPage}
+                />
+              </>
             )}
           </CardContent>
         </Card>
@@ -1586,45 +1657,6 @@ export default function UsuariosPage() {
               <AlertDialogAction onClick={handleDelete} disabled={saving} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
                 {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Eliminar
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-
-        {/* Role Change Confirmation Dialog */}
-        <AlertDialog open={showChangeRoleConfirm} onOpenChange={setShowChangeRoleConfirm}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle className="flex items-center gap-2">
-                <Shield className="h-5 w-5 text-blue-600" />
-                Cambiar Rol
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {selectedUserForRoleChange && (
-                  <>
-                    Estás a punto de cambiar el rol de <strong>{selectedUserForRoleChange.usuario.nombre}</strong> de <strong>{selectedUserForRoleChange.usuario.rol}</strong> a <strong>{selectedUserForRoleChange.nuevoRol}</strong>.
-                    <br />
-                    <br />
-                    Este cambio afectará los permisos y acceso a vistas del sistema. ¿Estás seguro?
-                  </>
-                )}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={saving}>Cancelar</AlertDialogCancel>
-              <AlertDialogAction 
-                onClick={async () => {
-                  if (selectedUserForRoleChange) {
-                    await handleUpdateRol(selectedUserForRoleChange.usuario, selectedUserForRoleChange.nuevoRol)
-                    setShowChangeRoleConfirm(false)
-                    setSelectedUserForRoleChange(null)
-                  }
-                }}
-                disabled={saving}
-                className="bg-blue-600 hover:bg-blue-700 text-white"
-              >
-                {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-                Cambiar Rol
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
