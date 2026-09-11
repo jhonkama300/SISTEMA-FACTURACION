@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import {
   Table,
@@ -446,6 +447,7 @@ export default function ReportesPage() {
   const [filtroDevProducto, setFiltroDevProducto] = useState("")
   const [filtroDevEstado, setFiltroDevEstado] = useState("todos")
   const [filtroDevDistribuidor, setFiltroDevDistribuidor] = useState("todos")
+  const [devSoloParciales, setDevSoloParciales] = useState(false)
   const [filtroVentasVendedor, setFiltroVentasVendedor] = useState("todos")
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [filtroDistribuidor, setFiltroDistribuidor] = useState("todos")
@@ -509,6 +511,17 @@ export default function ReportesPage() {
       return matchVendedor && matchCliente && matchEstado && matchDistribuidor && matchProducto
     })
   }, [devolucionesData, filtroDevVendedor, filtroDevCliente, filtroDevEstado, filtroDevDistribuidor, filtroDevProducto])
+
+  // Devoluciones "parciales": al menos un producto se devolvió incompleto (cantidadDevuelta < cantidadOriginal)
+  const devolucionesParciales = useMemo(
+    () => devolucionesFiltradas.filter((d) => d.productos.some((p) => p.cantidadDevuelta < p.cantidadOriginal)),
+    [devolucionesFiltradas]
+  )
+
+  const devolucionesParaExport = useMemo(
+    () => (devSoloParciales ? devolucionesParciales : devolucionesFiltradas),
+    [devSoloParciales, devolucionesParciales, devolucionesFiltradas]
+  )
 
   const ventasFiltradas = useMemo(
     () => filtroVentasVendedor === "todos"
@@ -2111,9 +2124,9 @@ export default function ReportesPage() {
     if (activeTab === "devoluciones") {
       if (devViewMode === "productos") {
         // Reporte de Productos Devueltos (agregado)
-        const allProductos = devolucionesFiltradas.flatMap((d) => d.productos)
+        const allProductos = devolucionesParaExport.flatMap((d) => d.productos)
         const agrupado: Record<string, { nombre: string; codigo: string; totalDevuelto: number; totalMonto: number; veces: number }> = {}
-        devolucionesFiltradas.forEach((dev) =>
+        devolucionesParaExport.forEach((dev) =>
           dev.productos.forEach((prod) => {
             const key = prod.productoId || prod.codigo || prod.nombre
             if (!agrupado[key]) agrupado[key] = { nombre: prod.nombre, codigo: prod.codigo, totalDevuelto: 0, totalMonto: 0, veces: 0 }
@@ -2123,8 +2136,9 @@ export default function ReportesPage() {
           })
         )
         const top = Object.values(agrupado).sort((a, b) => b.totalDevuelto - a.totalDevuelto)
+        const titulo = devSoloParciales ? "Reporte de Productos Devueltos (solo parciales)" : "Reporte de Productos Devueltos"
         await exportHtmlLikeReport({
-          title: "Reporte de Productos Devueltos",
+          title: titulo,
           fileBase: "reporte-productos-devueltos",
           orientation: "l",
           columns: [
@@ -2150,13 +2164,13 @@ export default function ReportesPage() {
         return
       }
 
-      const total = devolucionesFiltradas.reduce((s, d) => s + safeNumber(d.total), 0)
-      const aprobadas = devolucionesFiltradas.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
-      const pendientes = devolucionesFiltradas.filter((d) => d.estado === "Pendiente").length
-      const rechazadas = devolucionesFiltradas.filter((d) => d.estado === "Rechazada").length
+      const total = devolucionesParaExport.reduce((s, d) => s + safeNumber(d.total), 0)
+      const aprobadas = devolucionesParaExport.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
+      const pendientes = devolucionesParaExport.filter((d) => d.estado === "Pendiente").length
+      const rechazadas = devolucionesParaExport.filter((d) => d.estado === "Rechazada").length
 
-      const rows = devolucionesFiltradas.length
-        ? devolucionesFiltradas.map((d) => [
+      const rows = devolucionesParaExport.length
+        ? devolucionesParaExport.map((d) => [
             d.consecutivo || "-",
             d.noFactura || "-",
             d.clienteNombre || "-",
@@ -2169,7 +2183,7 @@ export default function ReportesPage() {
         : emptyRow(8, "Sin devoluciones para el período seleccionado")
 
       await exportHtmlLikeReport({
-        title: "Consolidado de Devoluciones",
+        title: devSoloParciales ? "Consolidado de Devoluciones (solo parciales)" : "Consolidado de Devoluciones",
         fileBase: "reporte-devoluciones",
         orientation: "l",
         filters: buildFilters(
@@ -2197,7 +2211,7 @@ export default function ReportesPage() {
         ],
         summary: [
           { label: "Total devuelto", value: formatMoney(total) },
-          { label: "Registros", value: formatCount(devolucionesFiltradas.length) },
+          { label: "Registros", value: formatCount(devolucionesParaExport.length) },
           { label: "Aprobadas", value: formatCount(aprobadas) },
           { label: "Pendientes", value: formatCount(pendientes) },
           { label: "Rechazadas", value: formatCount(rechazadas) },
@@ -3278,7 +3292,7 @@ export default function ReportesPage() {
     margenProductos,
     entregasPorEstado, entregas,
     comparativaVentas, comparativaAnterior,
-    devolucionesFiltradas, filtroDevVendedor, filtroDevCliente, filtroVentasVendedor,
+    devolucionesParaExport, devSoloParciales, devolucionesFiltradas, filtroDevVendedor, filtroDevCliente, filtroVentasVendedor,
     filtroEstado, filtroDistribuidor,
   ])
 
@@ -3354,7 +3368,7 @@ export default function ReportesPage() {
     }
     if (activeTab === "devoluciones") {
       rows.push(["Consecutivo", "Factura", "Cliente", "Vendedor", "Fecha", "Estado", "Total", "Cant. Productos"])
-      devolucionesFiltradas.forEach((d) =>
+      devolucionesParaExport.forEach((d) =>
         rows.push([
           d.consecutivo || "",
           d.noFactura || "",
@@ -3381,7 +3395,7 @@ export default function ReportesPage() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, ventasFiltradas, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, margenProductos, entregas, comparativaAnterior, comparativaVentas, devolucionesFiltradas, filtroEstado, filtroDistribuidor])
+  }, [activeTab, ventasMes, comprasMes, gananciasMes, inventarioTotal, entregasPendientes, clientesTotales, ventasData, ventasFiltradas, comprasPorProveedor, totalGanancias, margenPromedio, gastosData, clientesData, productosTable, categoriasData, inventarioLista, margenProductos, entregas, comparativaAnterior, comparativaVentas, devolucionesParaExport, devSoloParciales, filtroEstado, filtroDistribuidor])
 
   const handleExport = async (format: "xlsx" | "pdf") => {
     try {
@@ -3455,6 +3469,16 @@ export default function ReportesPage() {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+            {activeTab === "devoluciones" && (
+              <label className="flex items-center gap-2 cursor-pointer select-none border border-border rounded-lg px-2.5 py-1.5 text-sm">
+                <Checkbox
+                  id="dev-solo-parciales-top"
+                  checked={devSoloParciales}
+                  onCheckedChange={(v) => setDevSoloParciales(!!v)}
+                />
+                <Label htmlFor="dev-solo-parciales-top" className="cursor-pointer">Parciales</Label>
+              </label>
+            )}
             <Button variant="outline" size="sm" onClick={() => handleExport("xlsx")} disabled={loading}>
               <Download className="h-4 w-4" /> Excel
             </Button>
@@ -4596,11 +4620,13 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
 
           {/* ── Devoluciones ──────────────────────────────────────────────── */}
           <TabsContent value="devoluciones" className="space-y-4 pt-4">
-            {devViewMode === "devoluciones" ? (() => {
-              const totalMonto = devolucionesFiltradas.reduce((s, d) => s + safeNumber(d.total), 0)
-              const aprobadas = devolucionesFiltradas.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
-              const pendientes = devolucionesFiltradas.filter((d) => d.estado === "Pendiente").length
-              const rechazadas = devolucionesFiltradas.filter((d) => d.estado === "Rechazada").length
+            {(() => {
+              const visibleDev = devolucionesParaExport
+              return devViewMode === "devoluciones" ? (() => {
+              const totalMonto = visibleDev.reduce((s, d) => s + safeNumber(d.total), 0)
+              const aprobadas = visibleDev.filter((d) => d.estado === "Aprobada" || d.estado === "Completada").length
+              const pendientes = visibleDev.filter((d) => d.estado === "Pendiente").length
+              const rechazadas = visibleDev.filter((d) => d.estado === "Rechazada").length
               const estadoColor: Record<string, string> = {
                 Pendiente: "bg-amber-100 text-amber-800",
                 Aprobada: "bg-emerald-100 text-emerald-800",
@@ -4611,7 +4637,7 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
               return (
                 <>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <KPICard title="Total devoluciones" value={devolucionesFiltradas.length} icon={RotateCcw} />
+                    <KPICard title="Total devoluciones" value={visibleDev.length} icon={RotateCcw} />
                     <KPICard title="Monto total devuelto" value={formatCurrency(totalMonto)} icon={DollarSign} valueClass="text-red-600" />
                     <KPICard title="Aprobadas / Completadas" value={aprobadas} icon={TrendingDown} valueClass="text-emerald-600" />
                     <KPICard title="Pendientes" value={pendientes} icon={AlertTriangle} valueClass="text-amber-600" />
@@ -4641,7 +4667,7 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                         <RotateCcw className="h-4 w-4 text-muted-foreground" />
                         Detalle de Devoluciones
                         <Badge variant="outline" className="ml-auto text-xs font-normal">
-                          {devolucionesFiltradas.length} registro{devolucionesFiltradas.length !== 1 ? "s" : ""}
+                          {visibleDev.length} registro{visibleDev.length !== 1 ? "s" : ""}
                         </Badge>
                       </CardTitle>
                     </CardHeader>
@@ -4650,8 +4676,8 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                         <div className="flex items-center justify-center py-16">
                           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                         </div>
-                      ) : devolucionesFiltradas.length === 0 ? (
-                        <EmptyState message="No hay devoluciones para el período y filtros seleccionados." />
+                      ) : visibleDev.length === 0 ? (
+                        <EmptyState message={devSoloParciales ? "No hay devoluciones parciales para el período y filtros seleccionados." : "No hay devoluciones para el período y filtros seleccionados."} />
                       ) : (
                         <div className="overflow-x-auto">
                           <Table>
@@ -4668,7 +4694,7 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                               </TableRow>
                             </TableHeader>
                             <TableBody>
-                              {devolucionesFiltradas.slice(tp("devoluciones") * PAGE_SIZE, (tp("devoluciones") + 1) * PAGE_SIZE).map((dev) => (
+                              {visibleDev.slice(tp("devoluciones") * PAGE_SIZE, (tp("devoluciones") + 1) * PAGE_SIZE).map((dev) => (
                                 <TableRow key={dev.id} className="hover:bg-muted/30">
                                   <TableCell className="font-mono text-sm font-semibold text-primary">
                                     {dev.consecutivo || "-"}
@@ -4694,18 +4720,18 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                               ))}
                             </TableBody>
                           </Table>
-                          <Paginate dataKey="devoluciones" total={devolucionesFiltradas.length} />
+                          <Paginate dataKey="devoluciones" total={visibleDev.length} />
                         </div>
                       )}
                     </CardContent>
                   </Card>
 
-                  {devolucionesFiltradas.some((d) => d.productos.length > 0) && (
+                  {visibleDev.some((d) => d.productos.length > 0) && (
                     <>
                       {/* ── Resumen consolidado de productos devueltos ── */}
                       {(() => {
                         const agrupado: Record<string, { nombre: string; codigo: string; totalDevuelto: number; totalMonto: number; veces: number }> = {}
-                        devolucionesFiltradas.forEach((dev) =>
+                        visibleDev.forEach((dev) =>
                           dev.productos.forEach((prod) => {
                             const key = prod.productoId || prod.codigo || prod.nombre
                             if (!agrupado[key]) agrupado[key] = { nombre: prod.nombre, codigo: prod.codigo, totalDevuelto: 0, totalMonto: 0, veces: 0 }
@@ -4812,7 +4838,7 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                               </TableHeader>
                               <TableBody>
                                 {(() => {
-                                  const allProductos = devolucionesFiltradas.flatMap((dev) =>
+                                  const allProductos = visibleDev.flatMap((dev) =>
                                     dev.productos.map((prod, idx) => ({ dev, prod, idx }))
                                   )
                                   const p = tp("dev-productos")
@@ -4831,7 +4857,7 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                                 })()}
                               </TableBody>
                             </Table>
-                            <Paginate dataKey="dev-productos" total={devolucionesFiltradas.reduce((s, d) => s + d.productos.length, 0)} />
+                            <Paginate dataKey="dev-productos" total={visibleDev.reduce((s, d) => s + d.productos.length, 0)} />
                           </div>
                         </CardContent>
                       </Card>
@@ -4841,9 +4867,9 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
               )
             })() : (() => {
               // Vista "Productos Devueltos" — resumen consolidado + detalle
-              const allProductos = devolucionesFiltradas.flatMap((d) => d.productos)
+              const allProductos = visibleDev.flatMap((d) => d.productos)
               const agrupado: Record<string, { nombre: string; codigo: string; totalDevuelto: number; totalMonto: number; veces: number }> = {}
-              devolucionesFiltradas.forEach((dev) =>
+              visibleDev.forEach((dev) =>
                 dev.productos.forEach((prod) => {
                   const key = prod.productoId || prod.codigo || prod.nombre
                   if (!agrupado[key]) agrupado[key] = { nombre: prod.nombre, codigo: prod.codigo, totalDevuelto: 0, totalMonto: 0, veces: 0 }
@@ -4860,10 +4886,32 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                       <Package className="h-5 w-5 text-muted-foreground" />
                       <span className="font-semibold text-lg">Productos Devueltos</span>
                       <Badge variant="outline">{allProductos.length} ítems</Badge>
+                      {devSoloParciales && <Badge variant="secondary">Parciales</Badge>}
                     </div>
-                    <Button variant="outline" size="sm" className="bg-transparent" onClick={async () => {
+                    <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <Checkbox
+                          id="dev-solo-parciales"
+                          checked={devSoloParciales}
+                          onCheckedChange={(v) => setDevSoloParciales(!!v)}
+                        />
+                        <Label htmlFor="dev-solo-parciales" className="text-sm cursor-pointer">Parciales</Label>
+                      </label>
+                      <Button variant="outline" size="sm" className="bg-transparent" onClick={async () => {
                       const { default: jsPDF } = await import("jspdf")
                       const { default: autoTable } = await import("jspdf-autotable")
+                      const exportProductos = devolucionesParaExport.flatMap((d) => d.productos)
+                      const exportAgrupado: Record<string, { nombre: string; codigo: string; totalDevuelto: number; totalMonto: number; veces: number }> = {}
+                      devolucionesParaExport.forEach((dev) =>
+                        dev.productos.forEach((prod) => {
+                          const key = prod.productoId || prod.codigo || prod.nombre
+                          if (!exportAgrupado[key]) exportAgrupado[key] = { nombre: prod.nombre, codigo: prod.codigo, totalDevuelto: 0, totalMonto: 0, veces: 0 }
+                          exportAgrupado[key].totalDevuelto += prod.cantidadDevuelta
+                          exportAgrupado[key].totalMonto += prod.subtotal
+                          exportAgrupado[key].veces++
+                        })
+                      )
+                      const topExport = Object.values(exportAgrupado).sort((a, b) => b.totalDevuelto - a.totalDevuelto)
                       const doc = new jsPDF("l", "mm", "a4")
                       const pw = doc.internal.pageSize.getWidth()
                       doc.setFontSize(14)
@@ -4871,8 +4919,8 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                       doc.setFontSize(8)
                       doc.text(`Generado: ${new Date().toLocaleDateString("es-CO")}`, pw / 2, 21, { align: "center" })
                       doc.setFontSize(9)
-                      doc.text(`Productos: ${top.length} | Ítems devueltos: ${allProductos.length}`, pw / 2, 26, { align: "center" })
-                      const body = top.map((p, i) => [String(i + 1), p.codigo || "-", p.nombre, String(p.veces), String(p.totalDevuelto), `$${p.totalMonto.toLocaleString("es-CO")}`])
+                      doc.text(`Productos: ${topExport.length} | Ítems devueltos: ${exportProductos.length}`, pw / 2, 26, { align: "center" })
+                      const body = topExport.map((p, i) => [String(i + 1), p.codigo || "-", p.nombre, String(p.veces), String(p.totalDevuelto), `$${p.totalMonto.toLocaleString("es-CO")}`])
                       autoTable(doc, {
                         startY: 30, head: [["#", "Código", "Producto", "Veces", "Total Devuelto", "Total $"]],
                         body, styles: { fontSize: 8 }, headStyles: { fillColor: [59, 130, 246] },
@@ -4882,6 +4930,7 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                       <Download className="h-4 w-4 mr-1" />
                       PDF
                     </Button>
+                    </div>
                   </div>
                   {top.length > 0 ? (
                     <div className="grid gap-4 lg:grid-cols-2">
@@ -4954,6 +5003,7 @@ const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.ga
                   )}
                 </>
               )
+            })()
             })()}
           </TabsContent>
         </Tabs>
