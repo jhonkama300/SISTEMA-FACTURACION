@@ -97,6 +97,12 @@ function colEndISO(d: Date): string {
   return `${y}-${m}-${day}T04:59:59.999Z`
 }
 
+// Fecha de hoy en Colombia (UTC-5): medianoche UTC del día colombiano actual
+function hoyColombia(): Date {
+  const col = new Date(Date.now() - 5 * 60 * 60 * 1000)
+  return new Date(Date.UTC(col.getUTCFullYear(), col.getUTCMonth(), col.getUTCDate()))
+}
+
 async function fetchAllFrom<T = any>(table: string, orderField = "id"): Promise<T[]> {
   const { selectAll } = await import("@/lib/insforge")
   return selectAll<T>(table, { order: { column: orderField, ascending: false } })
@@ -162,7 +168,7 @@ interface MargenProducto {
   margenPct: number
   unidadesVendidas: number
   utilidadVendida: number
-  gananciaInventario: number
+  gananciaPotencialVentas: number
 }
 
 interface Entrega {
@@ -339,9 +345,8 @@ export default function ReportesPage() {
   const [activeTab, setActiveTab] = useState("dashboard")
   const [rangeActive, setRangeActive] = useState(true)
   const [dateRange, setDateRange] = useState<DateRange>(() => {
-    const now = new Date()
     const start = new Date(Date.UTC(2000, 0, 1))
-    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+    const end = hoyColombia()
     return { start, end }
   })
   const [activePreset, setActivePreset] = useState("all")
@@ -445,6 +450,10 @@ export default function ReportesPage() {
   const [filtroEstado, setFiltroEstado] = useState("todos")
   const [filtroDistribuidor, setFiltroDistribuidor] = useState("todos")
   const [filtroEntregasVendedor, setFiltroEntregasVendedor] = useState("todos")
+  const [filtroUtilidadCategoria, setFiltroUtilidadCategoria] = useState("todos")
+  const [filtroUtilidadVendedor, setFiltroUtilidadVendedor] = useState("todos")
+  const [utilidadCategorias, setUtilidadCategorias] = useState<{ id: string; nombre: string }[]>([])
+  const [utilidadVendedores, setUtilidadVendedores] = useState<string[]>([])
   const [entregaExpandId, setEntregaExpandId] = useState<string | null>(null)
   const entregaTabInitRef = useRef(false)
   const entregaLoadIdRef = useRef(0)
@@ -459,8 +468,7 @@ export default function ReportesPage() {
   }
 
   const applyPreset = useCallback((preset: string) => {
-    const now = new Date()
-    const nowUTC = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+    const nowUTC = hoyColombia()
     const start = new Date(nowUTC)
     if (preset === "today") { start.setUTCDate(start.getUTCDate()); setDateRange({ start, end: nowUTC }) }
     else if (preset === "week") {
@@ -878,39 +886,92 @@ export default function ReportesPage() {
         const insforge = getInsforge()
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const [{ data: prodRows }, catRes, { data: facturasRows }] = await Promise.all([
+        const [{ data: prodRows }, catRes, { data: facturasRows }, { data: devRows }] = await Promise.all([
           selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,precio_venta,precio_compra" }).then(d => ({ data: d })),
           insforge.database.from("categorias").select("id,nombre"),
-          insforge.database.from("facturas").select("productos").eq("anulada", false).gte("fecha", start).lte("fecha", end),
+          insforge.database.from("facturas").select("productos,vendedor").eq("anulada", false).gte("fecha", start).lte("fecha", end),
+          insforge.database.from("devoluciones").select("productos,estado,vendedor").gte("fecha_creacion", start).lte("fecha_creacion", end),
         ])
         const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
+        setUtilidadCategorias((catRes.data || []).map((c: any) => ({ id: c.id, nombre: c.nombre || "" })))
 
-        // Unidades vendidas por producto (facturas no anuladas del período)
-        const vendidasPorProducto: Record<string, number> = {}
+        // Vendedores disponibles para el filtro (de las facturas del período)
+        const vendedoresSet = new Set<string>()
         ;(facturasRows || []).forEach((row: any) => {
-          ;(row.productos || row.items || []).forEach((p: any) => {
-            const key = p.codigo || p.referencia || p.nombre
-            if (!key) return
-            vendidasPorProducto[key] = (vendidasPorProducto[key] || 0) + safeNumber(p.cantidad)
-          })
+          if (row.vendedor) vendedoresSet.add(String(row.vendedor))
         })
+        setUtilidadVendedores(Array.from(vendedoresSet).sort())
 
-        const list: MargenProducto[] = (prodRows || []).map((row: any) => {
-          const costo = safeNumber(row.precio_compra || 0)
-          const precioVenta = safeNumber(row.precio_venta || 0)
-          const gananciaUnidad = precioVenta - costo
-          const margenPct = precioVenta > 0 ? (gananciaUnidad / precioVenta) * 100 : 0
-          const unidadesVendidas = vendidasPorProducto[row.codigo || row.nombre] || 0
-          return {
-            id: row.id, codigo: row.codigo, nombre: row.nombre,
-            categoria: catMap.get(row.categoria_id) || "Sin categoría",
-            stock: safeNumber(row.stock),
-            costo, precioVenta, gananciaUnidad, margenPct,
-            unidadesVendidas,
-            utilidadVendida: unidadesVendidas * gananciaUnidad,
-            gananciaInventario: gananciaUnidad * safeNumber(row.stock),
-          }
-        })
+        // Unidades e ingresos reales por producto (facturas no anuladas del período)
+        const ventasPorProducto: Record<string, { unidades: number; ingresos: number; nombre?: string }> = {}
+        ;(facturasRows || [])
+          .filter((row: any) => filtroUtilidadVendedor === "todos" || String(row.vendedor) === filtroUtilidadVendedor)
+          .forEach((row: any) => {
+            ;(row.productos || row.items || []).forEach((p: any) => {
+              const key = p.codigo || p.referencia || p.nombre
+              if (!key) return
+              const cant = safeNumber(p.cantidad)
+              const ingreso = safeNumber(p.total ?? p.subtotal ?? safeNumber(p.precioUnitario || p.vrVenta) * cant)
+              const acc = ventasPorProducto[key] || (ventasPorProducto[key] = { unidades: 0, ingresos: 0, nombre: p.nombre || key })
+              acc.unidades += cant
+              acc.ingresos += ingreso
+            })
+          })
+
+        // Unidades y valor devueltos por producto (solo devoluciones aprobadas o completadas del período)
+        const devueltasPorProducto: Record<string, { unidades: number; valor: number }> = {}
+        ;(devRows || [])
+          .filter(
+            (r: any) =>
+              (r.estado === "Aprobada" || r.estado === "Completada") &&
+              (filtroUtilidadVendedor === "todos" || String(r.vendedor) === filtroUtilidadVendedor)
+          )
+          .forEach((r: any) => {
+            ;(r.productos || []).forEach((p: any) => {
+              const key = p.codigo || p.referencia || p.nombre
+              if (!key) return
+              const cantDev = safeNumber(p.cantidadDevuelta)
+              const valor = safeNumber(p.subtotal ?? safeNumber(p.precioUnitario) * cantDev)
+              const acc = devueltasPorProducto[key] || (devueltasPorProducto[key] = { unidades: 0, valor: 0 })
+              acc.unidades += cantDev
+              acc.valor += valor
+            })
+          })
+
+        // Unión: productos del catálogo vendidos en el período MÁS ítems de facturas
+        // cuyos códigos no existen en el catálogo (así la tab cuadra con lo facturado)
+        const catByCodigo = new Map((prodRows || []).map((p: any) => [String(p.codigo || p.nombre || ""), p]))
+        const list: MargenProducto[] = Object.entries(ventasPorProducto)
+          .filter(
+            ([key]) =>
+              filtroUtilidadCategoria === "todos" ||
+              String(catByCodigo.get(String(key))?.categoria_id) === String(filtroUtilidadCategoria)
+          )
+          .map(([key, venta]) => {
+            const row = catByCodigo.get(String(key))
+            const costo = safeNumber(row?.precio_compra || 0)
+            const devueltas = devueltasPorProducto[key] || { unidades: 0, valor: 0 }
+            const unidadesVendidasBrutas = venta.unidades
+            const unidadesVendidas = Math.max(0, unidadesVendidasBrutas - devueltas.unidades)
+            const precioVenta = unidadesVendidasBrutas > 0 ? venta.ingresos / unidadesVendidasBrutas : 0
+            const ingresosNetos = Math.max(0, venta.ingresos - devueltas.valor)
+            const costoNeto = costo * unidadesVendidas
+            const utilidadVendida = ingresosNetos - costoNeto
+            const margenPct = ingresosNetos > 0 ? (utilidadVendida / ingresosNetos) * 100 : 0
+            const gananciaUnidad = unidadesVendidas > 0 ? utilidadVendida / unidadesVendidas : precioVenta - costo
+            const gananciaPotencialVentas = venta.ingresos - costo * unidadesVendidasBrutas
+            return {
+              id: row?.id || key,
+              codigo: key,
+              nombre: row?.nombre || venta.nombre || key,
+              categoria: row?.categoria_id ? catMap.get(String(row.categoria_id)) || "Sin categoría" : "Sin categoría",
+              stock: safeNumber(row?.stock),
+              costo, precioVenta, gananciaUnidad, margenPct,
+              unidadesVendidas,
+              utilidadVendida,
+              gananciaPotencialVentas,
+            }
+          })
         setMargenProductos(list)
       } catch (err) {
         console.error("[Reportes] Utilidad error:", err instanceof Error ? err.message : JSON.stringify(err))
@@ -919,7 +980,7 @@ export default function ReportesPage() {
       }
     }
     load()
-  }, [activeTab, dateRange, user, refreshKey, rangeActive])
+  }, [activeTab, dateRange, user, refreshKey, rangeActive, filtroUtilidadVendedor, filtroUtilidadCategoria])
 
   // ─── Entregas ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -1725,7 +1786,7 @@ export default function ReportesPage() {
       const conDatos = margenProductos.filter((p) => p.precioVenta > 0)
       const margenProm = conDatos.length ? conDatos.reduce((s, p) => s + p.margenPct, 0) / conDatos.length : 0
       const gananciaPromUnd = conDatos.length ? conDatos.reduce((s, p) => s + p.gananciaUnidad, 0) / conDatos.length : 0
-      const gananciaTotal = margenProductos.reduce((s, p) => s + safeNumber(p.gananciaInventario), 0)
+      const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.gananciaPotencialVentas), 0)
       const totalVendidas = margenProductos.reduce((s, p) => s + safeNumber(p.unidadesVendidas), 0)
       const utilidadVendidaTotal = margenProductos.reduce((s, p) => s + safeNumber(p.utilidadVendida), 0)
 
@@ -1741,7 +1802,7 @@ export default function ReportesPage() {
             formatMoney(p.gananciaUnidad),
             `${p.margenPct.toFixed(1)}%`,
             formatMoney(p.utilidadVendida),
-            formatMoney(p.gananciaInventario),
+            formatMoney(p.gananciaPotencialVentas),
           ])
         : emptyRow(11, "Sin productos")
 
@@ -1749,7 +1810,7 @@ export default function ReportesPage() {
         title: "Utilidad por Producto",
         fileBase: "reporte-utilidad-productos",
         orientation: "l",
-        filters: buildFilters("Todos los productos", "Detalle:", "Venta vs costo según inventario"),
+        filters: buildFilters("Todos los productos", "Detalle:", "Venta vs costo según ventas del período"),
         columns: [
           { header: "Código", align: "left" },
           { header: "Producto", align: "left" },
@@ -1761,7 +1822,7 @@ export default function ReportesPage() {
           { header: "Ganancia/Und", align: "right" },
           { header: "Margen %", align: "right" },
           { header: "Utilidad Vendida", align: "right" },
-          { header: "Ganancia Inv.", align: "right" },
+          { header: "Ganancia Ventas", align: "right" },
         ],
         rows,
         foot: [
@@ -1773,7 +1834,7 @@ export default function ReportesPage() {
             { content: formatMoney(gananciaPromUnd), styles: { halign: "right", fontStyle: "bold" } },
             { content: `${margenProm.toFixed(1)}%`, styles: { halign: "right", fontStyle: "bold" } },
             { content: formatMoney(utilidadVendidaTotal), styles: { halign: "right", fontStyle: "bold" } },
-            { content: formatMoney(gananciaTotal), styles: { halign: "right", fontStyle: "bold" } },
+            { content: formatMoney(gananciaVentasTotal), styles: { halign: "right", fontStyle: "bold" } },
           ],
         ],
         summary: [
@@ -1781,7 +1842,7 @@ export default function ReportesPage() {
           { label: "Und. vendidas", value: formatCount(totalVendidas) },
           { label: "Utilidad vendida", value: formatMoney(utilidadVendidaTotal) },
           { label: "Margen prom.", value: `${margenProm.toFixed(1)}%` },
-          { label: "Ganancia inventario", value: formatMoney(gananciaTotal) },
+          { label: "Ganancia de ventas", value: formatMoney(gananciaVentasTotal) },
         ],
       })
       return
@@ -3289,9 +3350,9 @@ export default function ReportesPage() {
       inventarioLista.forEach((p) => rows.push([p.codigo || "", p.nombre || "", p.categoria || "", safeNumber(p.stock), safeNumber(p.stockMinimo || 5), safeNumber(p.precioVenta)]))
     }
     if (activeTab === "utilidad") {
-      rows.push(["Código", "Nombre", "Categoría", "Stock", "Vendidas", "Costo", "Precio Venta", "Ganancia/Und", "Margen %", "Utilidad Vendida", "Ganancia Inventario"])
+      rows.push(["Código", "Nombre", "Categoría", "Stock", "Vendidas", "Costo", "Precio Venta", "Ganancia/Und", "Margen %", "Utilidad Vendida", "Ganancia Ventas"])
       margenProductos.slice().sort((a, b) => b.utilidadVendida - a.utilidadVendida).forEach((p) =>
-        rows.push([p.codigo || "", p.nombre || "", p.categoria || "", safeNumber(p.stock), safeNumber(p.unidadesVendidas), p.costo, p.precioVenta, p.gananciaUnidad, Number(p.margenPct.toFixed(1)), p.utilidadVendida, p.gananciaInventario])
+        rows.push([p.codigo || "", p.nombre || "", p.categoria || "", safeNumber(p.stock), safeNumber(p.unidadesVendidas), p.costo, p.precioVenta, p.gananciaUnidad, Number(p.margenPct.toFixed(1)), p.utilidadVendida, p.gananciaPotencialVentas])
       )
     }
     if (activeTab === "entregas") {
@@ -3610,6 +3671,47 @@ export default function ReportesPage() {
                 </div>
                 {hasFilter && (
                   <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => { setFiltroDevVendedor("todos"); setFiltroDevCliente(""); setFiltroDevProducto(""); setFiltroDevEstado("todos"); setFiltroDevDistribuidor("todos") }}>
+                    <X className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+            )
+          })()}
+
+          {activeTab === "utilidad" && (() => {
+            const hasFilter = filtroUtilidadCategoria !== "todos" || filtroUtilidadVendedor !== "todos"
+            return (
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Categoría</Label>
+                  <Select value={filtroUtilidadCategoria} onValueChange={setFiltroUtilidadCategoria}>
+                    <SelectTrigger className="h-9 w-44">
+                      <SelectValue placeholder="Todas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todas las categorías</SelectItem>
+                      {utilidadCategorias.map((c) => (
+                        <SelectItem key={c.id} value={c.id}>{c.nombre}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Vendedor</Label>
+                  <Select value={filtroUtilidadVendedor} onValueChange={setFiltroUtilidadVendedor}>
+                    <SelectTrigger className="h-9 w-44">
+                      <SelectValue placeholder="Todos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="todos">Todos los vendedores</SelectItem>
+                      {utilidadVendedores.map((v) => (
+                        <SelectItem key={v} value={v}>{v}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {hasFilter && (
+                  <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => { setFiltroUtilidadCategoria("todos"); setFiltroUtilidadVendedor("todos") }}>
                     <X className="h-4 w-4" />
                   </Button>
                 )}
@@ -4225,19 +4327,22 @@ export default function ReportesPage() {
               const conDatos = margenProductos.filter((p) => p.precioVenta > 0)
               const margenProm = conDatos.length ? conDatos.reduce((s, p) => s + p.margenPct, 0) / conDatos.length : 0
               const gananciaPromUnd = conDatos.length ? conDatos.reduce((s, p) => s + p.gananciaUnidad, 0) / conDatos.length : 0
-              const gananciaTotal = margenProductos.reduce((s, p) => s + safeNumber(p.gananciaInventario), 0)
+const gananciaVentasTotal = margenProductos.reduce((s, p) => s + safeNumber(p.gananciaPotencialVentas), 0)
               const totalVendidas = margenProductos.reduce((s, p) => s + safeNumber(p.unidadesVendidas), 0)
               const utilidadVendidaTotal = margenProductos.reduce((s, p) => s + safeNumber(p.utilidadVendida), 0)
               const ordenados = margenProductos.slice().sort((a, b) => b.utilidadVendida - a.utilidadVendida)
+              if (margenProductos.length === 0) {
+                return <EmptyState message="No hay productos vendidos en el período o con los filtros seleccionados." />
+              }
               return (
                 <>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    <KPICard title="Productos Analizados" value={margenProductos.length} icon={Package} />
-                    <KPICard title="Und. Vendidas (período)" value={totalVendidas.toLocaleString("es-CO")} icon={ShoppingCart} />
-                    <KPICard title="Margen Promedio" value={`${margenProm.toFixed(1)}%`} icon={Percent} valueClass="text-emerald-600" />
-                    <KPICard title="Ganancia Promedio/Und" value={formatCurrency(gananciaPromUnd)} icon={DollarSign} />
+                    <KPICard title="Productos Analizados (período)" value={margenProductos.length} icon={Package} />
+                    <KPICard title="Und. Vendidas Netas (período)" value={totalVendidas.toLocaleString("es-CO")} icon={ShoppingCart} />
+                    <KPICard title="Margen Promedio (período)" value={`${margenProm.toFixed(1)}%`} icon={Percent} valueClass="text-emerald-600" />
+                    <KPICard title="Ganancia Promedio/Und (período)" value={formatCurrency(gananciaPromUnd)} icon={DollarSign} />
                     <KPICard title="Utilidad Vendida (período)" value={formatCurrency(utilidadVendidaTotal)} icon={TrendingUp} valueClass="text-green-600" />
-                    <KPICard title="Ganancia Potencial Inv." value={formatCurrency(gananciaTotal)} icon={Package} valueClass="text-blue-600" />
+                    <KPICard title="Ganancia de Ventas (período)" value={formatCurrency(gananciaVentasTotal)} icon={Package} valueClass="text-blue-600" />
                   </div>
                   <div className="grid md:grid-cols-2 gap-4">
                     <Card>
@@ -4255,10 +4360,10 @@ export default function ReportesPage() {
                       </CardContent>
                     </Card>
                     <Card>
-                      <CardHeader><CardTitle className="text-base">Ganancia potencial por producto (según inventario)</CardTitle></CardHeader>
+                      <CardHeader><CardTitle className="text-base">Ganancia de ventas por producto (período)</CardTitle></CardHeader>
                       <CardContent>
                         <ResponsiveContainer width="100%" height={280}>
-                          <BarChart data={margenProductos.slice().sort((a, b) => b.gananciaInventario - a.gananciaInventario).slice(0, 10).map((p) => ({ name: (p.nombre || p.codigo || "—").slice(0, 22), value: p.gananciaInventario }))}>
+                          <BarChart data={margenProductos.slice().sort((a, b) => b.gananciaPotencialVentas - a.gananciaPotencialVentas).slice(0, 10).map((p) => ({ name: (p.nombre || p.codigo || "—").slice(0, 22), value: p.gananciaPotencialVentas }))}>
                             <CartesianGrid strokeDasharray="3 3" />
                             <XAxis dataKey="name" angle={-25} textAnchor="end" height={65} tick={{ fontSize: 11 }} />
                             <YAxis tickFormatter={(v: any) => `$${(Number(v) / 1000).toFixed(0)}k`} />
@@ -4272,6 +4377,7 @@ export default function ReportesPage() {
                   <Card>
                     <CardHeader><CardTitle className="text-base">Utilidad por producto (venta − costo)</CardTitle></CardHeader>
                     <CardContent>
+                      <div className="overflow-auto max-h-[600px] rounded-lg border">
                       <Table>
                         <TableHeader>
                           <TableRow>
@@ -4279,7 +4385,7 @@ export default function ReportesPage() {
                             <TableHead>Nombre</TableHead>
                             <TableHead className="hidden sm:table-cell">Categoría</TableHead>
                             <TableHead className="text-right hidden md:table-cell">Stock</TableHead>
-                            <TableHead className="text-right">Vendidas</TableHead>
+                            <TableHead className="text-right">Vendidas Netas</TableHead>
                             <TableHead className="text-right hidden lg:table-cell">Costo</TableHead>
                             <TableHead className="text-right hidden lg:table-cell">Venta</TableHead>
                             <TableHead className="text-right hidden md:table-cell">Ganancia/Und</TableHead>
@@ -4288,7 +4394,7 @@ export default function ReportesPage() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {ordenados.slice(tp("utilidad") * PAGE_SIZE, (tp("utilidad") + 1) * PAGE_SIZE).map((p) => (
+                          {ordenados.map((p) => (
                             <TableRow key={p.id} className="hover:bg-muted/30">
                               <TableCell className="font-mono text-xs">{p.codigo || "-"}</TableCell>
                               <TableCell className="font-medium">{p.nombre || "-"}</TableCell>
@@ -4308,7 +4414,7 @@ export default function ReportesPage() {
                           ))}
                         </TableBody>
                       </Table>
-                      <Paginate dataKey="utilidad" total={ordenados.length} />
+                      </div>
                     </CardContent>
                   </Card>
                 </>
