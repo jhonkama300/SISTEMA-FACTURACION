@@ -43,7 +43,7 @@ import {
 
 
 } from "lucide-react"
-import { getInsforge, nowISO } from "@/lib/insforge"
+import { selectAll } from "@/lib/insforge"
 import { notif } from "@/lib/notifications"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
@@ -135,30 +135,25 @@ export default function DevolucionesPage() {
   const [selectedDevolucion, setSelectedDevolucion] = useState<Devolucion | null>(null)
 
   const loadDevolucionesData = useCallback(async () => {
-    const insforge = getInsforge()
-    const { data } = await insforge.database.from("devoluciones").select().limit(10000000)
+    const devolucionRows = await selectAll<any>("devoluciones")
 
     // Fetch facturas to resolve factura_id -> no_factura for old records
-    const { data: facturasData } = await insforge.database
-      .from("facturas")
-      .select("id,no_factura")
+    const facturasData = await selectAll<any>("facturas", { columns: "id,no_factura" })
     const facturaMap = new Map<string, string>()
-    for (const f of (facturasData || []) as any[]) {
+    for (const f of (facturasData || [])) {
       facturaMap.set(f.id as string, f.no_factura as string)
     }
 
     // Fetch entregas to show distribuidor and consecutivo
-    const { data: entregasData } = await insforge.database
-      .from("entregas")
-      .select("id,consecutivo,distribuidor_nombre")
+    const entregasData = await selectAll<any>("entregas", { columns: "id,consecutivo,distribuidor_nombre" })
     const entregaMap = new Map<string, string>()
     const entregasDistribuidor = new Map<string, string>()
-    for (const e of (entregasData || []) as any[]) {
+    for (const e of (entregasData || [])) {
       entregaMap.set(e.id as string, e.consecutivo as string)
       entregasDistribuidor.set(e.id as string, (e.distribuidor_nombre as string) || "")
     }
 
-    const mapped = (data || []).map((row: any) => ({
+    const mapped = (devolucionRows || []).map((row: any) => ({
       id: row.id,
       consecutivo: row.consecutivo || "",
       facturaId: row.factura_id || "",

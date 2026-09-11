@@ -31,7 +31,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts"
-import { getInsforge, nowISO, selectAll } from "@/lib/insforge"
+import { getInsforge, selectAll } from "@/lib/insforge"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
 import { useRealtime } from "@/contexts/realtime-provider"
@@ -544,22 +544,21 @@ export default function ReportesPage() {
       try {
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const insforge = getInsforge()
 
         const [
-          { data: facturasRows },
-          { data: comprasRows },
-          { data: productosRows },
-          { data: entregasRows },
-          { data: clientesRows },
-          { data: gastosRows },
+          facturasRows,
+          comprasRows,
+          productosRows,
+          entregasRows,
+          clientesRows,
+          gastosRows,
         ] = await Promise.all([
-          insforge.database.from("facturas").select("vr_factura,total,anulada").eq("anulada", false).gte("fecha", start).lte("fecha", end),
-          insforge.database.from("compras").select("total,numero_compra,proveedor_nombre,fecha,estado").gte("fecha", start).lte("fecha", end),
-          insforge.database.from("productos").select("stock"),
-          insforge.database.from("entregas").select("id,estado").eq("estado", "Pendiente"),
-          insforge.database.from("clientes").select("id"),
-          insforge.database.from("gastos").select("valor").gte("fecha", start).lte("fecha", end),
+          selectAll<any>("facturas", { columns: "vr_factura,total,anulada", eq: { anulada: false }, gte: { fecha: start }, lte: { fecha: end } }),
+          selectAll<any>("compras", { columns: "total,numero_compra,proveedor_nombre,fecha,estado", gte: { fecha: start }, lte: { fecha: end } }),
+          selectAll<any>("productos", { columns: "stock" }),
+          selectAll<any>("entregas", { columns: "id,estado", eq: { estado: "Pendiente" } }),
+          selectAll<any>("clientes", { columns: "id" }),
+          selectAll<any>("gastos", { columns: "valor", gte: { fecha: start }, lte: { fecha: end } }),
         ])
 
         const tv = (facturasRows || []).reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
@@ -594,15 +593,14 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const { data: rows } = await insforge.database
-          .from("facturas")
-          .select("id,no_factura,nombre_cliente,vendedor,vr_factura,total,fecha")
-          .eq("anulada", false)
-          .gte("fecha", start)
-          .lte("fecha", end)
+        const rows = await selectAll<any>("facturas", {
+          columns: "id,no_factura,nombre_cliente,vendedor,vr_factura,total,fecha",
+          eq: { anulada: false },
+          gte: { fecha: start },
+          lte: { fecha: end },
+        })
         const ventas: Venta[] = (rows || []).map((row: any) => ({
           id: row.id, noFactura: row.no_factura, nombreCliente: row.nombre_cliente,
           vendedor: row.vendedor, vrFactura: safeNumber(row.vr_factura),
@@ -624,14 +622,13 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const { data: rows } = await insforge.database
-          .from("compras")
-          .select("id,numero_compra,proveedor_nombre,total,fecha,estado")
-          .gte("fecha", start)
-          .lte("fecha", end)
+        const rows = await selectAll<any>("compras", {
+          columns: "id,numero_compra,proveedor_nombre,total,fecha,estado",
+          gte: { fecha: start },
+          lte: { fecha: end },
+        })
         const compras: Compra[] = (rows || []).map((row: any) => ({
           id: row.id, noCompra: row.numero_compra, proveedor: row.proveedor_nombre,
           totalCompra: safeNumber(row.total), fecha: row.fecha, estado: row.estado
@@ -667,13 +664,12 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const [{ data: facRows }, { data: compRows }, { data: gastosRows }] = await Promise.all([
-          insforge.database.from("facturas").select("vr_factura,total").eq("anulada", false).gte("fecha", start).lte("fecha", end),
-          insforge.database.from("compras").select("total").gte("fecha", start).lte("fecha", end),
-          insforge.database.from("gastos").select("valor").gte("fecha", start).lte("fecha", end),
+        const [facRows, compRows, gastosRows] = await Promise.all([
+          selectAll<any>("facturas", { columns: "vr_factura,total", eq: { anulada: false }, gte: { fecha: start }, lte: { fecha: end } }),
+          selectAll<any>("compras", { columns: "total", gte: { fecha: start }, lte: { fecha: end } }),
+          selectAll<any>("gastos", { columns: "valor", gte: { fecha: start }, lte: { fecha: end } }),
         ])
 
         const tv = (facRows || []).reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)
@@ -704,14 +700,13 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const { data: rows } = await insforge.database
-          .from("gastos")
-          .select("id,nombre,descripcion,categoria,fecha,valor,proveedor,proveedor_id,numero_comprobante,estado_pago,monto_pagado,saldo_pendiente,historial_pagos,created_by,created_at")
-          .gte("fecha", start)
-          .lte("fecha", end)
+        const rows = await selectAll<any>("gastos", {
+          columns: "id,nombre,descripcion,categoria,fecha,valor,proveedor,proveedor_id,numero_comprobante,estado_pago,monto_pagado,saldo_pendiente,historial_pagos,created_by,created_at",
+          gte: { fecha: start },
+          lte: { fecha: end },
+        })
         const gastosRows: Gasto[] = (rows || []).map((row: any) => ({
           id: row.id, nombre: row.nombre, descripcion: row.descripcion, categoria: row.categoria,
           fecha: row.fecha, valor: safeNumber(row.valor), proveedor: row.proveedor,
@@ -751,12 +746,11 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const rows = await selectAll<any>("clientes", {
-          columns: "id,nombre,telefono,celular,poblacion,negocio,nit,vendedor,estado",
+          columns: "id,nombre,telefono,poblacion,negocio,nit,vendedor,estado",
         })
         const clientes: Cliente[] = (rows || []).map((row: any) => ({
-          id: row.id, nombre: row.nombre, telefono: row.telefono, celular: row.celular,
+          id: row.id, nombre: row.nombre, telefono: row.telefono,
           poblacion: row.poblacion, negocio: row.negocio, nit: row.nit,
           vendedor: row.vendedor, estado: row.estado
         }))
@@ -785,15 +779,14 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const { data: facturasRows } = await insforge.database
-          .from("facturas")
-          .select("productos")
-          .eq("anulada", false)
-          .gte("fecha", start)
-          .lte("fecha", end)
+        const facturasRows = await selectAll<any>("facturas", {
+          columns: "productos",
+          eq: { anulada: false },
+          gte: { fecha: start },
+          lte: { fecha: end },
+        })
         const prodMap: Record<string, ProductoBestSeller> = {}
         ;(facturasRows || []).forEach((row: any) => {
           ;(row.productos || row.items || []).forEach((p: any) => {
@@ -822,12 +815,11 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const [{ data: prodRows }, catRes] = await Promise.all([
-          selectAll<any>("productos", { columns: "categoria_id,stock" }).then(d => ({ data: d })),
-          insforge.database.from("categorias").select("id,nombre"),
+        const [prodRows, catRows] = await Promise.all([
+          selectAll<any>("productos", { columns: "categoria_id,stock" }),
+          selectAll<any>("categorias", { columns: "id,nombre" }),
         ])
-        const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
+        const catMap = new Map((catRows || []).map((c: any) => [c.id, c.nombre || ""]))
         const stockPorCat: Record<string, number> = {}
         ;(prodRows || []).forEach((row: any) => {
           const catNombre = catMap.get(row.categoria_id) || "Sin categoría"
@@ -851,12 +843,11 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
-        const [{ data: prodRows }, catRes] = await Promise.all([
-          selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,stock_minimo,precio_venta,precio_compra" }).then(d => ({ data: d })),
-          insforge.database.from("categorias").select("id,nombre"),
+        const [prodRows, catRows] = await Promise.all([
+          selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,stock_minimo,precio_venta,precio_compra" }),
+          selectAll<any>("categorias", { columns: "id,nombre" }),
         ])
-        const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
+        const catMap = new Map((catRows || []).map((c: any) => [c.id, c.nombre || ""]))
         const productos: Producto[] = (prodRows || []).map((row: any) => {
           return {
             id: row.id, codigo: row.codigo, nombre: row.nombre,
@@ -883,17 +874,16 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const [{ data: prodRows }, catRes, { data: facturasRows }, { data: devRows }] = await Promise.all([
-          selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,precio_venta,precio_compra" }).then(d => ({ data: d })),
-          insforge.database.from("categorias").select("id,nombre"),
-          insforge.database.from("facturas").select("productos,vendedor").eq("anulada", false).gte("fecha", start).lte("fecha", end),
-          insforge.database.from("devoluciones").select("productos,estado,vendedor").gte("fecha_creacion", start).lte("fecha_creacion", end),
+        const [prodRows, catRows, facturasRows, devRows] = await Promise.all([
+          selectAll<any>("productos", { columns: "id,codigo,nombre,categoria_id,stock,precio_venta,precio_compra" }),
+          selectAll<any>("categorias", { columns: "id,nombre" }),
+          selectAll<any>("facturas", { columns: "productos,vendedor", eq: { anulada: false }, gte: { fecha: start }, lte: { fecha: end } }),
+          selectAll<any>("devoluciones", { columns: "productos,estado,vendedor", gte: { fecha_creacion: start }, lte: { fecha_creacion: end } }),
         ])
-        const catMap = new Map((catRes.data || []).map((c: any) => [c.id, c.nombre || ""]))
-        setUtilidadCategorias((catRes.data || []).map((c: any) => ({ id: c.id, nombre: c.nombre || "" })))
+        const catMap = new Map((catRows || []).map((c: any) => [c.id, c.nombre || ""]))
+        setUtilidadCategorias((catRows || []).map((c: any) => ({ id: c.id, nombre: c.nombre || "" })))
 
         // Vendedores disponibles para el filtro (de las facturas del período)
         const vendedoresSet = new Set<string>()
@@ -999,7 +989,6 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const rows = await fetchAllFrom<Record<string, unknown>>("entregas", "consecutivo")
 
         // Fetch all devoluciones to link with entregas
@@ -1097,14 +1086,13 @@ export default function ReportesPage() {
     const load = async () => {
       setLoading(true)
       try {
-        const insforge = getInsforge()
         const start = colStartISO(dateRange.start)
         const end = colEndISO(dateRange.end)
-        const { data: rows } = await insforge.database
-          .from("devoluciones")
-          .select("id,consecutivo,no_factura,cliente_nombre,vendedor,entrega_id,productos,total,motivo,estado,creada_por,fecha_creacion,stock_restaurado,aprobada_por,motivo_rechazo")
-          .gte("fecha_creacion", start)
-          .lte("fecha_creacion", end)
+        const rows = await selectAll<any>("devoluciones", {
+          columns: "id,consecutivo,no_factura,cliente_nombre,vendedor,entrega_id,productos,total,motivo,estado,creada_por,fecha_creacion,stock_restaurado,aprobada_por,motivo_rechazo",
+          gte: { fecha_creacion: start },
+          lte: { fecha_creacion: end },
+        })
 
         // Fetch entregas to get distribuidor
         const entregasRows = await selectAll<any>("entregas", {
@@ -1151,21 +1139,10 @@ export default function ReportesPage() {
         const anteriorStart = new Date(Date.UTC(dateRange.start.getUTCFullYear(), dateRange.start.getUTCMonth() - 1, dateRange.start.getUTCDate()))
         const anteriorEnd = new Date(Date.UTC(dateRange.end.getUTCFullYear(), dateRange.end.getUTCMonth() - 1, dateRange.end.getUTCDate()))
 
-        const insforge = getInsforge()
         // Fetch both periods with server-side filters in parallel
-        const [{ data: actualRows }, { data: anteriorRows }] = await Promise.all([
-          insforge.database
-            .from("facturas")
-            .select("vr_factura,total")
-            .eq("anulada", false)
-            .gte("fecha", colStartISO(dateRange.start))
-            .lte("fecha", colEndISO(dateRange.end)),
-          insforge.database
-            .from("facturas")
-            .select("vr_factura,total")
-            .eq("anulada", false)
-            .gte("fecha", colStartISO(anteriorStart))
-            .lte("fecha", colEndISO(anteriorEnd)),
+        const [actualRows, anteriorRows] = await Promise.all([
+          selectAll<any>("facturas", { columns: "vr_factura,total", eq: { anulada: false }, gte: { fecha: colStartISO(dateRange.start) }, lte: { fecha: colEndISO(dateRange.end) } }),
+          selectAll<any>("facturas", { columns: "vr_factura,total", eq: { anulada: false }, gte: { fecha: colStartISO(anteriorStart) }, lte: { fecha: colEndISO(anteriorEnd) } }),
         ])
 
         const actual = (actualRows || []).reduce((s: number, r: any) => s + safeNumber(r.vr_factura || r.total), 0)

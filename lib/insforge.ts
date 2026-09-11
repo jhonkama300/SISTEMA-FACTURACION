@@ -294,10 +294,23 @@ export function getImageDisplayUrl(url: string | undefined | null): string {
  * Usage:
  *   const productos = await selectAll<Record<string, unknown>>("productos")
  *   const filtered = await selectAll("productos", { order: { column: "codigo", ascending: true } })
+ *   const ventas = await selectAll("facturas", {
+ *     eq: { anulada: false },
+ *     gte: { fecha: start },
+ *     lte: { fecha: end },
+ *   })
  */
+export interface SelectAllOptions<T = any> {
+  order?: { column: string; ascending?: boolean }
+  columns?: string
+  eq?: Record<string, T>
+  gte?: Record<string, T>
+  lte?: Record<string, T>
+}
+
 export async function selectAll<T extends Record<string, unknown> = Record<string, unknown>>(
   table: string,
-  options?: { order?: { column: string; ascending?: boolean }; columns?: string }
+  options?: SelectAllOptions
 ): Promise<T[]> {
   const PAGE_SIZE = 1000
   const insforge = getInsforge()
@@ -305,16 +318,28 @@ export async function selectAll<T extends Record<string, unknown> = Record<strin
   let from = 0
 
   while (true) {
-    let query = insforge.database
-      .from(table)
-      .select(options?.columns || "*")
-      .range(from, from + PAGE_SIZE - 1)
+    let query = insforge.database.from(table).select(options?.columns || "*")
 
+    if (options?.eq) {
+      for (const [column, value] of Object.entries(options.eq)) {
+        query = query.eq(column, value)
+      }
+    }
+    if (options?.gte) {
+      for (const [column, value] of Object.entries(options.gte)) {
+        query = query.gte(column, value)
+      }
+    }
+    if (options?.lte) {
+      for (const [column, value] of Object.entries(options.lte)) {
+        query = query.lte(column, value)
+      }
+    }
     if (options?.order) {
       query = query.order(options.order.column, { ascending: options.order.ascending ?? true })
     }
 
-    const { data, error } = await query
+    const { data, error } = await query.range(from, from + PAGE_SIZE - 1)
 
     if (error) {
       throw error
