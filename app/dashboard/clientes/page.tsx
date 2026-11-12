@@ -138,6 +138,7 @@ export default function ClientesPage() {
         .from("clientes")
         .select()
         .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
         .range(offset, offset + pageSize - 1)
       if (!page || (page as any[]).length === 0) break
       allClientes = allClientes.concat(page as any[])
@@ -152,7 +153,7 @@ export default function ClientesPage() {
       .map(u => ({ id: u.id, nombre: u.nombre } as Vendedor))
 
     return {
-      clientes: allClientes as Cliente[],
+      clientes: Array.from(new Map(allClientes.map((c: any) => [c.id, c])).values()) as Cliente[],
       vendedores: vendedoresData,
     }
   }, [])
@@ -188,7 +189,9 @@ export default function ClientesPage() {
     }
     
     return matchesSearch && matchesVendedor
-  })
+  }).sort((a, b) =>
+    (a.nombre || "").localeCompare(b.nombre || "", "es", { sensitivity: "base" })
+  )
 
   // Stats — reflejan los filtros activos
   const totalClientes = filteredClientes.length

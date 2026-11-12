@@ -518,7 +518,7 @@ export default function VentasPage() {
     return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(value)
   }
 
-  const getPrecioOpciones = (producto: Producto) => {
+  const getPrecioOpciones = (producto: Producto): { label: string; precio: number }[] => {
     const base = Number(producto.precioVenta || 0)
     const altsRaw = [
       producto.precioVentaOpcion1,
@@ -528,17 +528,17 @@ export default function VentasPage() {
     ]
 
     const isAdmin = user?.rol === "Administrador"
-    const alts: number[] = []
+    const opciones: { label: string; precio: number }[] = []
+    if (base > 0) opciones.push({ label: "Base", precio: base })
+
     altsRaw.forEach((v, i) => {
-      if (!isAdmin && i >= 2) return
+      if (!isAdmin && i >= 3) return
       const n = Number(v || 0)
       if (!Number.isFinite(n) || n <= 0) return
-      if (base > 0 && n === base) return
-      if (!alts.includes(n)) alts.push(n)
+      opciones.push({ label: `P${i + 1}`, precio: n })
     })
-    alts.sort((a, b) => a - b)
 
-    return base > 0 ? [base, ...alts] : alts
+    return opciones
   }
 
   // Handlers
@@ -1413,20 +1413,21 @@ export default function VentasPage() {
                                     className="w-32 text-right"
                                   />
                                   {precioOpciones.length > 1 && (
-                                      <div className="grid grid-cols-2 gap-1 w-32">
-                                        {precioOpciones.map((p) => (
+                                      <div className="flex flex-col gap-1 w-36">
+                                        {precioOpciones.map((op) => (
                                           <Button
-                                            key={p}
+                                            key={op.label}
                                             type="button"
                                             size="sm"
-                                            variant={item.precioUnitario === p ? "default" : "outline"}
+                                            variant={item.precioUnitario === op.precio ? "default" : "outline"}
                                             className={cn(
-                                              "h-7 px-2 text-[11px] w-full justify-center",
-                                              item.precioUnitario === p ? "" : "bg-transparent"
+                                              "h-7 px-2 text-[11px] w-full justify-center gap-1",
+                                              item.precioUnitario === op.precio ? "" : "bg-transparent"
                                             )}
-                                            onClick={() => handleUpdateItem(index, "precioUnitario", p)}
+                                            onClick={() => handleUpdateItem(index, "precioUnitario", op.precio)}
                                           >
-                                            {formatCurrency(p)}
+                                            <span className="font-semibold">{op.label}</span>
+                                            <span>{formatCurrency(op.precio)}</span>
                                           </Button>
                                         ))}
                                       </div>
@@ -1549,19 +1550,19 @@ export default function VentasPage() {
                             {/* Alt price options */}
                             {precioOpciones.length > 1 && (
                               <div className="flex flex-wrap gap-1">
-                                {precioOpciones.map((p) => (
+                                {precioOpciones.map((op) => (
                                   <button
-                                    key={p}
+                                    key={op.label}
                                     type="button"
-                                    onClick={() => handleUpdateItem(index, "precioUnitario", p)}
+                                    onClick={() => handleUpdateItem(index, "precioUnitario", op.precio)}
                                     className={cn(
                                       "px-2 py-0.5 text-[11px] rounded-md border transition-colors cursor-pointer",
-                                      item.precioUnitario === p
+                                      item.precioUnitario === op.precio
                                         ? "bg-primary text-primary-foreground border-primary"
                                         : "bg-transparent text-muted-foreground border-border hover:border-primary/50"
                                     )}
                                   >
-                                    {formatCurrency(p)}
+                                    <span className="font-semibold">{op.label}</span> {formatCurrency(op.precio)}
                                   </button>
                                 ))}
                               </div>

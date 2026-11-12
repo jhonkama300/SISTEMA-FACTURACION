@@ -270,7 +270,7 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
       const insforge = getInsforge()
 
       const [productosData, categoriasData, proveedoresData, configResult] = await Promise.all([
-        selectAll("productos", { order: { column: "codigo", ascending: true } }),
+        selectAll("productos", { order: { column: "nombre", ascending: true } }),
         selectAll("categorias", { order: { column: "nombre", ascending: true } }),
         selectAll("proveedores", { order: { column: "empresa", ascending: true } }),
         insforge.database.from("configuracion").select(),
@@ -432,7 +432,9 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
     const matchesEstado = filterEstado === "all" || p.estado === filterEstado
 
     return matchesSearch && matchesCategoria && matchesProveedor && matchesEstado
-  })
+  }).sort((a, b) =>
+    (a.nombre || "").localeCompare(b.nombre || "", "es", { sensitivity: "base" })
+  )
 
   // Pagination logic
   const totalPages = Math.ceil(filteredProducts.length / itemsPerPage)
