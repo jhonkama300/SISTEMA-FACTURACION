@@ -8,8 +8,10 @@ class DbTables
      * Tablas expuestas por el adaptador /api/v1/db.
      * module = slug de permisos; renames = columna antigua (frontend) → nueva (MySQL).
      * read_all = lectura permitida a cualquier usuario autenticado.
+     * read_grants = módulos alternativos que habilitan la lectura (ej: el POS
+     *               de ventas necesita buscar productos).
      *
-     * @var array<string, array{module: string, renames: array<string, string>, read_all?: bool}>
+     * @var array<string, array{module: string, renames: array<string, string>, read_all?: bool, read_grants?: list<string>}>
      */
     public const TABLES = [
         'usuarios' => [
@@ -37,6 +39,7 @@ class DbTables
         'productos' => [
             'module' => 'inventario',
             'renames' => [],
+            'read_grants' => ['inventario', 'ventas', 'compras'],
         ],
         'ventas' => [
             'module' => 'ventas',
