@@ -67,7 +67,7 @@ class DbController extends Controller
         if ($or = $request->input('or')) {
             $primero = true;
 
-            foreach (explode(',', (string) $or) as $clausula) {
+            foreach ($this->dividirOrFueraParentesis((string) $or) as $clausula) {
                 $partes = explode('.', $clausula, 3);
 
                 if (count($partes) !== 3) {
@@ -315,6 +315,40 @@ class DbController extends Controller
      *
      * @return list<string>
      */
+    /**
+     * Divide el valor del filtro `or` en cláusulas separadas por coma,
+     * ignorando las comas dentro de paréntesis (ej: codigo.in.("1","2")).
+     */
+    private function dividirOrFueraParentesis(string $valor): array
+    {
+        $partes = [];
+        $actual = '';
+        $profundidad = 0;
+
+        foreach (mb_str_split($valor) as $caracter) {
+            if ($caracter === '(') {
+                $profundidad++;
+            } elseif ($caracter === ')') {
+                $profundidad = max(0, $profundidad - 1);
+            }
+
+            if ($caracter === ',' && $profundidad === 0) {
+                $partes[] = trim($actual);
+                $actual = '';
+
+                continue;
+            }
+
+            $actual .= $caracter;
+        }
+
+        if (trim($actual) !== '') {
+            $partes[] = trim($actual);
+        }
+
+        return $partes;
+    }
+
     private function parseListaIn(string $valor): array
     {
         $limpio = trim($valor);
