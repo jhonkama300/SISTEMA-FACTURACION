@@ -107,32 +107,66 @@ class FixEncodingCommand extends Command
         return self::SUCCESS;
     }
 
+    /**
+     * Detecta mojibake: cualquier carácter no-ASCII que no sea español
+     * válido ni símbolos legítimos comunes.
+     */
     private function hasMojibake(string $value): bool
     {
-        return str_contains($value, 'Ã')
-            || str_contains($value, 'Â')
-            || str_contains($value, 'â');
+        if (! preg_match('/[^\x00-\x7F]/', $value)) {
+            return false;
+        }
+
+        $cleaned = preg_replace(
+            '/[áéíóúñüÁÉÍÓÚÑÜ¡¿°·±ªº½¼¾×÷–—«»“”‘’…€®©™]/u',
+            '',
+            $value
+        );
+
+        return (bool) preg_match('/[^\x00-\x7F]/', $cleaned);
     }
 
+    /**
+     * Decodifica iterativamente hasta eliminar todos los niveles de encoding.
+     * Intenta CP1252 (Ã± -> ñ) y luego CP437 (├▒ -> ñ).
+     */
     private function fixEncoding(string $value): string
     {
         $fixed = $value;
 
-        // Decodificar hasta 5 niveles de encoding
-        for ($i = 0; $i < 5; $i++) {
-            $decoded = @iconv('UTF-8', 'Windows-1252', $fixed);
-
-            if ($decoded === false || empty($decoded)) {
-                break;
-            }
-
-            $fixed = $decoded;
-
+        for ($i = 0; $i < 8; $i++) {
             if (! $this->hasMojibake($fixed)) {
                 break;
             }
+
+            $next = $this->decodeOnce($fixed);
+
+            if ($next === null || $next === $fixed) {
+                break;
+            }
+
+            $fixed = $next;
         }
 
         return $fixed;
+    }
+
+    private function decodeOnce(string $value): ?string
+    {
+        // Capa 1: CP1252 (típico "Ã±" -> "ñ")
+        $decoded = @iconv('UTF-8', 'Windows-1252', $value);
+
+        if ($decoded !== false && $decoded !== '' && mb_check_encoding($decoded, 'UTF-8')) {
+            return $decoded;
+        }
+
+        // Capa 2: CP437 (caracteres box-drawing "├▒" -> "ñ")
+        $decoded = @iconv('UTF-8', 'CP437', $value);
+
+        if ($decoded !== false && $decoded !== '' && mb_check_encoding($decoded, 'UTF-8')) {
+            return $decoded;
+        }
+
+        return null;
     }
 }
