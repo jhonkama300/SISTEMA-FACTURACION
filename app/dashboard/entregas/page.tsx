@@ -385,6 +385,7 @@ function DistribuidorEntregaCard({
       : "-")
 
   const isPendiente = entrega.estado === "Pendiente"
+  const [showProductosModal, setShowProductosModal] = useState(false)
 
   return (
     <div className={`rounded-2xl border transition-all duration-200 overflow-hidden ${
@@ -470,9 +471,22 @@ function DistribuidorEntregaCard({
 
         {/* Productos resumen */}
         <div className="bg-muted/50 dark:bg-muted/20 rounded-lg px-3 py-2 border border-border">
-          <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-1">
-            {entrega.productos.length} {entrega.productos.length === 1 ? "producto" : "productos"}
-          </p>
+          <div className="flex items-center justify-between mb-1">
+            <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
+              {entrega.productos.length} {entrega.productos.length === 1 ? "producto" : "productos"}
+            </p>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setShowProductosModal(true)
+              }}
+              className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+            >
+              <Eye className="h-3 w-3" />
+              Ver todos
+            </button>
+          </div>
           <div className="space-y-0.5">
             {entrega.productos.slice(0, 3).map((p, i) => (
               <div key={i} className="flex items-center gap-1.5">
@@ -490,9 +504,16 @@ function DistribuidorEntregaCard({
               </div>
             ))}
             {entrega.productos.length > 3 && (
-              <p className="text-xs text-muted-foreground italic">
-                +{entrega.productos.length - 3} mas...
-              </p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setShowProductosModal(true)
+                }}
+                className="text-xs text-blue-600 dark:text-blue-400 hover:underline italic"
+              >
+                +{entrega.productos.length - 3} mas... (ver todos)
+              </button>
             )}
           </div>
         </div>
@@ -636,6 +657,75 @@ function DistribuidorEntregaCard({
           )}
         </div>
       </div>
+
+      {/* Modal: lista completa de productos */}
+      <Dialog open={showProductosModal} onOpenChange={setShowProductosModal}>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Package className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+              Productos a entregar
+            </DialogTitle>
+            <DialogDescription>
+              {entrega.consecutivo} - {entrega.clienteNombre}
+              {entrega.clientePoblacion ? ` (${entrega.clientePoblacion})` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="overflow-y-auto flex-1 -mx-1 px-1">
+            <div className="rounded-lg border border-border divide-y divide-border">
+              {entrega.productos.map((p, i) => {
+                const pendiente = p.cantidad - (p.cantidadDevuelta || 0)
+                return (
+                  <div key={i} className="flex items-center gap-3 px-3 py-2">
+                    <div className="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-950/50 flex items-center justify-center flex-shrink-0">
+                      <span className="text-sm font-bold text-blue-700 dark:text-blue-300">{pendiente}</span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-foreground truncate">{p.nombre}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {p.codigo ? `Código ${p.codigo} · ` : ""}
+                        {p.cantidad} original{p.cantidad === 1 ? "" : "es"}
+                        {p.cantidadDevuelta ? ` · ${p.cantidadDevuelta} devuelta${p.cantidadDevuelta === 1 ? "" : "s"}` : ""}
+                      </p>
+                    </div>
+                    <div className="text-right flex-shrink-0">
+                      <p className="text-xs font-semibold text-foreground">
+                        ${(pendiente * (p.precioUnitario || 0)).toLocaleString()}
+                      </p>
+                      {p.cantidadDevuelta ? (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-700">
+                          <RotateCcw className="h-2.5 w-2.5" />
+                          Dev. {p.cantidadDevuelta}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+          <div className="flex items-center justify-between border-t border-border pt-3">
+            <div>
+              <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                {entrega.productos.length} productos · {entrega.productos.reduce((s, p) => s + (p.cantidad - (p.cantidadDevuelta || 0)), 0)} unidades
+              </p>
+              <p className="text-[10px] text-muted-foreground">
+                Vendedor: {entrega.vendedor || entrega.distribuidorNombre || "-"}
+              </p>
+            </div>
+            <div className="text-right">
+              {entrega.totalDevuelto ? (
+                <>
+                  <p className="text-xs text-muted-foreground line-through">${entrega.total.toLocaleString()}</p>
+                  <p className="text-lg font-bold text-foreground">${(entrega.total - entrega.totalDevuelto).toLocaleString()}</p>
+                </>
+              ) : (
+                <p className="text-lg font-bold text-foreground">${entrega.total.toLocaleString()}</p>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
