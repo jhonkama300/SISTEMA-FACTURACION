@@ -44,18 +44,22 @@ class DbTables
         'ventas' => [
             'module' => 'ventas',
             'renames' => ['items' => 'items_snapshot'],
+            'read_grants' => ['ventas', 'facturacion', 'entregas', 'devoluciones'],
         ],
         'facturas' => [
             'module' => 'facturacion',
             'renames' => ['productos' => 'productos_snapshot'],
+            'read_grants' => ['facturacion', 'ventas', 'entregas', 'devoluciones'],
         ],
         'entregas' => [
             'module' => 'entregas',
             'renames' => ['productos' => 'productos_snapshot'],
+            'read_grants' => ['entregas', 'ventas', 'facturacion', 'devoluciones'],
         ],
         'devoluciones' => [
             'module' => 'devoluciones',
             'renames' => ['productos' => 'productos_snapshot'],
+            'read_grants' => ['devoluciones', 'ventas', 'facturacion', 'entregas'],
         ],
         'compras' => [
             'module' => 'compras',
