@@ -7,17 +7,20 @@ class DbTables
     /**
      * Tablas expuestas por el adaptador /api/v1/db.
      * module = slug de permisos; renames = columna antigua (frontend) → nueva (MySQL).
+     * read_all = lectura permitida a cualquier usuario autenticado.
      *
-     * @var array<string, array{module: string, renames: array<string, string>}>
+     * @var array<string, array{module: string, renames: array<string, string>, read_all?: bool}>
      */
     public const TABLES = [
         'usuarios' => [
             'module' => 'usuarios',
             'renames' => ['auth_user_id' => 'legacy_auth_user_id'],
+            'read_all' => true,
         ],
         'roles' => [
             'module' => 'usuarios',
             'renames' => [],
+            'read_all' => true,
         ],
         'categorias' => [
             'module' => 'proveedores-categorias',

@@ -26,9 +26,11 @@ class DbModulePermission
 
         $module = $config['module'];
 
-        $allowed = $action === 'read'
-            ? $user->can($module) || $user->can($module.'.read')
-            : $user->can($module.'.'.$action);
+        $allowed = $action === 'read' && ($config['read_all'] ?? false)
+            ? true
+            : ($action === 'read'
+                ? $user->can($module) || $user->can($module.'.read')
+                : $user->can($module.'.'.$action));
 
         if (! $allowed) {
             abort(403, 'No tienes permiso para esta operación.');
