@@ -1,7 +1,7 @@
 services:
   api:
     build:
-      context: .
+      context: backend
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
@@ -27,7 +27,7 @@ services:
 
   worker:
     build:
-      context: .
+      context: backend
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
@@ -46,7 +46,7 @@ services:
 
   scheduler:
     build:
-      context: .
+      context: backend
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
@@ -65,7 +65,7 @@ services:
 
   reverb:
     build:
-      context: .
+      context: backend
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
