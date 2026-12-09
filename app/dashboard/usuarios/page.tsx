@@ -1,6 +1,7 @@
 "use client"
 
 import { notif } from "@/lib/notifications"
+import { resolveImageUrl } from "@/lib/api-client"
 import React, { useState, useRef, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -363,10 +364,7 @@ export default function UsuariosPage() {
   // Helper to normalize photo URL for display
   const getPhotoUrl = (photo: string | undefined): string => {
     if (!photo) return ""
-    // Already a full URL from upload
-    if (photo.startsWith("http")) return photo
-    // Relative path - construct full URL
-    return `${process.env.NEXT_PUBLIC_Backend_URL}/api/storage/buckets/usuarios-fotos/objects/${photo}`
+    return resolveImageUrl(photo)
   }
 
   const uploadPendingPhotoIfNeeded = useCallback(async () => {

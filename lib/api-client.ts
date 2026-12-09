@@ -325,3 +325,60 @@ export async function storageDownload(bucket: string, path: string): Promise<Blo
 export function storagePublicUrl(bucket: string, path: string): string {
   return `${API_URL}/storage/${bucket}/${path}`
 }
+
+// ---------------------------------------------------------------------------
+// Resolución centralizada de URLs de imágenes
+// ---------------------------------------------------------------------------
+
+let _baseUrlCache: string | null = null
+
+function getBaseUrl(): string {
+  if (_baseUrlCache === null) {
+    _baseUrlCache = API_URL.replace(/\/api\/v1\/?$/, "").replace(/\/+$/, "")
+  }
+  return _baseUrlCache
+}
+
+const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"])
+
+function isLocalHostname(hostname: string): boolean {
+  if (LOCAL_HOSTS.has(hostname)) return true
+  if (hostname.endsWith(".facturacion.local")) return true
+  return false
+}
+
+export function resolveImageUrl(value: string | undefined | null): string {
+  if (!value) return ""
+
+  // Base64 → intacto
+  if (value.startsWith("data:")) return value
+
+  // URL absoluta http(s)
+  if (value.startsWith("http://") || value.startsWith("https://")) {
+    try {
+      const parsed = new URL(value)
+
+      // Dominio externo válido → intacto
+      if (!isLocalHostname(parsed.hostname)) return value
+
+      // Hostname local → reemplazar con BASE_URL + pathname
+      const pathname = parsed.pathname
+      if (pathname.startsWith("/api/v1/")) {
+        return `${getBaseUrl()}${pathname}`
+      }
+      return `${API_URL}${pathname}`
+    } catch {
+      return value
+    }
+  }
+
+  // Ruta relativa
+  if (value.startsWith("/")) {
+    if (value.startsWith("/api/v1/")) {
+      return `${getBaseUrl()}${value}`
+    }
+    return `${API_URL}${value}`
+  }
+
+  return value
+}

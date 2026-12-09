@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import jsPDF from "jspdf"
+import JSZip from "jszip"
 import {
   Table,
   TableBody,
@@ -60,6 +61,7 @@ import {
   Building2,
   Printer,
   Download,
+  FolderDown,
   Eye,
   Truck,
   Pencil,
@@ -212,6 +214,13 @@ export default function FacturacionPage() {
   const [devolucionProductos, setDevolucionProductos] = useState<{ productoIdx: number; nombre: string; codigo: string; cantidadOriginal: number; cantidadDevuelta: number; motivo: string }[]>([])
   const [devolucionMotivoGeneral, setDevolucionMotivoGeneral] = useState("")
   const [creandoDevolucion, setCreandoDevolucion] = useState(false)
+
+  // Descarga masiva dialog
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkDesde, setBulkDesde] = useState("")
+  const [bulkHasta, setBulkHasta] = useState("")
+  const [bulkDescargando, setBulkDescargando] = useState(false)
+  const [bulkProgreso, setBulkProgreso] = useState(0)
 
   // Nota de Credito PDF dialog
   const [notaCreditoOpen, setNotaCreditoOpen] = useState(false)
@@ -1391,7 +1400,7 @@ export default function FacturacionPage() {
   // PDF GENERACIÓN – Diseño profesional con soporte multi-página
   // ─────────────────────────────────────────────────────────────────────────────
   const handleDescargarFacturaPDF = async (
-    mode: "download" | "preview" = "download",
+    mode: "download" | "preview" | "blob" = "download",
     facturaSource: Factura | null = selectedFacturaDescarga,
     companyConfig: any = companyData,
   ) => {
@@ -1400,7 +1409,7 @@ export default function FacturacionPage() {
     try {
       if (mode === "download") {
         setDescargandoPdf(true)
-      } else {
+      } else if (mode === "preview") {
         setCargandoVistaPrevia(true)
       }
 
@@ -1951,6 +1960,9 @@ export default function FacturacionPage() {
       drawFooter()
 
       // Guardar
+      if (mode === "blob") {
+        return pdf
+      }
       if (mode === "preview") {
         if (facturaPreviewUrl) {
           URL.revokeObjectURL(facturaPreviewUrl)
@@ -1978,9 +1990,85 @@ export default function FacturacionPage() {
     } finally {
       if (mode === "download") {
         setDescargandoPdf(false)
-      } else {
+      } else if (mode === "preview") {
         setCargandoVistaPrevia(false)
       }
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // Descarga masiva de facturas por rango de números (ZIP)
+  // ─────────────────────────────────────────────────────────────────────────────
+  const parseNoFacturaNum = (s: string): number | null => {
+    const m = s.trim().match(/(\d+)\s*$/)
+    return m ? Number(m[1]) : null
+  }
+
+  const handleDescargaMasiva = async () => {
+    const desdeNum = parseNoFacturaNum(bulkDesde)
+    const hastaNum = parseNoFacturaNum(bulkHasta)
+    if (desdeNum === null || hastaNum === null) {
+      toast({ title: "Campos requeridos", description: "Ingresa el rango de números de factura (desde y hasta)", variant: "destructive" })
+      return
+    }
+    const desde = Math.min(desdeNum, hastaNum)
+    const hasta = Math.max(desdeNum, hastaNum)
+
+    const enRango = facturas.filter((f) => {
+      const n = parseNoFacturaNum(f.noFactura)
+      return n !== null && n >= desde && n <= hasta
+    })
+
+    if (enRango.length === 0) {
+      toast({ title: "Sin resultados", description: `No se encontraron facturas entre ${desde} y ${hasta}`, variant: "destructive" })
+      return
+    }
+
+    setBulkDescargando(true)
+    setBulkProgreso(0)
+    try {
+      const zip = new JSZip()
+      let errores = 0
+      for (let i = 0; i < enRango.length; i++) {
+        const f = enRango[i]
+        try {
+          const pdf = await handleDescargarFacturaPDF("blob", f, companyData)
+          if (pdf) {
+            const buffer = await pdf.output("arraybuffer")
+            zip.file(`${f.noFactura}.pdf`, buffer)
+          }
+        } catch (err) {
+          console.error(`[Descarga masiva] Error en ${f.noFactura}:`, err)
+          errores++
+        }
+        setBulkProgreso(Math.round(((i + 1) / enRango.length) * 100))
+      }
+
+      if (zip.file(/\.pdf$/).length === 0) {
+        throw new Error("No se pudo generar ningún PDF")
+      }
+
+      const zipBlob = await zip.generateAsync({ type: "blob" })
+      const url = URL.createObjectURL(zipBlob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `Facturas_${desde}_a_${hasta}.zip`
+      a.click()
+      URL.revokeObjectURL(url)
+
+      toast({
+        title: "Descarga masiva completada",
+        description: `${zip.file(/\.pdf$/).length} facturas descargadas en el ZIP${errores > 0 ? ` (${errores} con error)` : ""}.`,
+      })
+      setBulkOpen(false)
+      setBulkDesde("")
+      setBulkHasta("")
+    } catch (error) {
+      console.error("Error en descarga masiva:", error)
+      toast({ title: "Error", description: "No se pudo generar el archivo ZIP de facturas", variant: "destructive" })
+    } finally {
+      setBulkDescargando(false)
+      setBulkProgreso(0)
     }
   }
 
@@ -2215,8 +2303,91 @@ export default function FacturacionPage() {
                 Limpiar
               </Button>
             )}
+
+            {/* Descarga masiva */}
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 text-xs gap-1 border-blue-300 text-blue-700 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-400 dark:hover:bg-blue-950"
+              onClick={() => setBulkOpen(true)}
+            >
+              <FolderDown className="h-4 w-4" />
+              Descarga masiva
+            </Button>
           </div>
         </div>
+
+        {/* ── Dialog Descarga Masiva ── */}
+        <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <FolderDown className="h-5 w-5 text-blue-600" />
+                Descargar facturas en masivo
+              </DialogTitle>
+              <DialogDescription>
+                Descarga todas las facturas dentro de un rango de números en un archivo ZIP comprimido.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="grid gap-4 py-2">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="grid gap-1.5">
+                  <Label className="text-xs text-slate-500">Desde No.</Label>
+                  <Input
+                    placeholder="Ej: FAC-0001"
+                    value={bulkDesde}
+                    onChange={(e) => setBulkDesde(e.target.value)}
+                    disabled={bulkDescargando}
+                  />
+                </div>
+                <div className="grid gap-1.5">
+                  <Label className="text-xs text-slate-500">Hasta No.</Label>
+                  <Input
+                    placeholder="Ej: FAC-0050"
+                    value={bulkHasta}
+                    onChange={(e) => setBulkHasta(e.target.value)}
+                    disabled={bulkDescargando}
+                  />
+                </div>
+              </div>
+
+              {bulkDescargando && (
+                <div className="grid gap-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Generando PDFs... {bulkProgreso}%
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                    <div
+                      className="h-full bg-blue-600 transition-all duration-200"
+                      style={{ width: `${bulkProgreso}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setBulkOpen(false)} disabled={bulkDescargando}>
+                Cancelar
+              </Button>
+              <Button onClick={handleDescargaMasiva} disabled={bulkDescargando || !bulkDesde.trim() || !bulkHasta.trim()}>
+                {bulkDescargando ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Descargando...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-4 w-4" />
+                    Descargar ZIP
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         {/* ── Tabla ── */}
         <Card className="border-0 shadow-lg rounded-lg overflow-hidden">

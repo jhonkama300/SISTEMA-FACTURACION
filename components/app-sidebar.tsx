@@ -55,12 +55,11 @@ import { cn } from "@/lib/utils"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
 import { isSuperUser } from "@/lib/super-user"
+import { resolveImageUrl } from "@/lib/api-client"
 
 // Helper to normalize photo URL for display
 function getPhotoUrl(photo: string | undefined): string {
-  if (!photo) return ""
-  if (photo.startsWith("http")) return photo
-  return photo
+  return resolveImageUrl(photo)
 }
 
 const navItems = [

@@ -39,7 +39,7 @@ class StorageController extends Controller
             : 'storage';
 
         return response()->json([
-            'url' => url("/api/v1/{$prefixo}/{$key}"),
+            'url' => "/api/v1/{$prefixo}/{$key}",
             'key' => $key,
             'bucket' => $bucket,
         ], 201);

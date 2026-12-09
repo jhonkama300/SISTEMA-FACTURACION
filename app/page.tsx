@@ -28,13 +28,14 @@ import {
 import { Eye, EyeOff, AlertCircle, Loader2 } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
+import { resolveImageUrl } from "@/lib/api-client"
 import { getBackend } from "@/lib/backend"
 
 export default function LoginPage() {
   const router = useRouter()
   const { login, isAuthenticated, loading: authLoading } = useAuth()
   const { config } = useCompanyConfig()
-  const loginMediaUrl = (config?.loginMediaUrl || "/images/login-bg.jpg").trim() || "/images/login-bg.jpg"
+  const loginMediaUrl = resolveImageUrl((config?.loginMediaUrl || "/images/login-bg.jpg").trim()) || "/images/login-bg.jpg"
   const loginMediaTipo = config?.loginMediaTipo === "video" && !!config?.loginMediaUrl ? "video" : "image"
   const [showPassword, setShowPassword] = useState(false)
   const [identificacion, setIdentificacion] = useState("")
