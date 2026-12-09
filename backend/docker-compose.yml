@@ -9,8 +9,8 @@ services:
         required: false
     environment:
       RUN_MIGRATIONS: "true"
-    ports:
-      - "8080:8080"
+    expose:
+      - "8080"
     volumes:
       - storage_data:/var/www/html/storage/app
     depends_on:
@@ -72,8 +72,6 @@ services:
       - path: .env.docker
         required: false
     command: php artisan reverb:start --host=0.0.0.0 --port=8081
-    ports:
-      - "8081:8081"
     depends_on:
       api:
         condition: service_started
