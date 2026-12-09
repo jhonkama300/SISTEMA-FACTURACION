@@ -13,7 +13,6 @@ RUN apk add --no-cache \
         zip \
         unzip \
         icu-dev \
-        postgresql-dev \
         mariadb-client
 
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
@@ -25,8 +24,7 @@ RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
         zip \
         intl \
         opcache \
-        pcntl \
-        pdo_pgsql
+        pcntl
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

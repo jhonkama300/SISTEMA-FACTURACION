@@ -1,11 +1,12 @@
-﻿services:
+services:
   api:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - .env.docker
+      - path: .env.docker
+        required: false
     environment:
       RUN_MIGRATIONS: "true"
     ports:
@@ -30,7 +31,8 @@
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - .env.docker
+      - path: .env.docker
+        required: false
     command: php artisan queue:work --sleep=3 --tries=3 --timeout=120
     volumes:
       - storage_data:/var/www/html/storage/app
@@ -48,7 +50,8 @@
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - .env.docker
+      - path: .env.docker
+        required: false
     command: php artisan schedule:work
     volumes:
       - storage_data:/var/www/html/storage/app
@@ -66,7 +69,8 @@
       dockerfile: Dockerfile
     restart: unless-stopped
     env_file:
-      - .env.docker
+      - path: .env.docker
+        required: false
     command: php artisan reverb:start --host=0.0.0.0 --port=8081
     ports:
       - "8081:8081"
@@ -79,7 +83,6 @@
   mysql:
     image: mysql:8.0
     restart: unless-stopped
-    command: --default-authentication-plugin=mysql_native_password
     environment:
       MYSQL_DATABASE: ${DB_DATABASE:-facturacion}
       MYSQL_USER: ${DB_USERNAME:-facturacion}
@@ -88,7 +91,7 @@
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -p$$MYSQL_ROOT_PASSWORD || exit 1"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
       interval: 10s
       timeout: 5s
       retries: 10
