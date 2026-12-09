@@ -50,17 +50,13 @@ class FixEncodingCommand extends Command
             $rows = DB::table($table)->select(array_merge(['id'], $existing))->get();
 
             if ($rows->isEmpty()) {
-                $this->line("  {$table}: sin datos");
-
                 continue;
             }
 
             $updates = [];
-            $fixedCount = 0;
 
             foreach ($rows as $row) {
                 $updateData = [];
-                $changed = false;
 
                 foreach ($existing as $column) {
                     $value = $row->{$column};
@@ -77,13 +73,11 @@ class FixEncodingCommand extends Command
 
                     if ($fixed !== $value) {
                         $updateData[$column] = $fixed;
-                        $changed = true;
                     }
                 }
 
-                if ($changed) {
+                if (! empty($updateData)) {
                     $updates[$row->id] = $updateData;
-                    $fixedCount++;
                 }
             }
 
@@ -93,7 +87,7 @@ class FixEncodingCommand extends Command
                 continue;
             }
 
-            $this->line("  {$table}: ".count($updates).' registros con mojibake detectado');
+            $this->line("  {$table}: ".count($updates).' registros con mojibake');
 
             if (! $dryRun) {
                 foreach ($updates as $id => $data) {
@@ -105,7 +99,7 @@ class FixEncodingCommand extends Command
         }
 
         if ($dryRun) {
-            $this->info("Dry-run completado: {$totalFixed} registros con mojibake detectados. No se modificó nada.");
+            $this->info("Dry-run: {$totalFixed} registros con mojibake detectados.");
         } else {
             $this->info("Total registros corregidos: {$totalFixed}");
         }
@@ -113,42 +107,19 @@ class FixEncodingCommand extends Command
         return self::SUCCESS;
     }
 
-    /**
-     * Detecta mojibake buscando patrones típicos de double/triple encoding.
-     */
     private function hasMojibake(string $value): bool
     {
-        // "Ã" seguido de otro carácter multibyte (patrón double encoding)
-        if (preg_match('/Ã[¡-ÿ]/u', $value)) {
-            return true;
-        }
-
-        // "â€" (patrón triple encoding para comillas y dashes)
-        if (mb_strpos($value, 'â€') !== false) {
-            return true;
-        }
-
-        // "Ã‚" (patrón triple encoding)
-        if (mb_strpos($value, 'Ã‚') !== false) {
-            return true;
-        }
-
-        return false;
+        return str_contains($value, 'Ã')
+            || str_contains($value, 'Â')
+            || str_contains($value, 'â');
     }
 
-    /**
-     * Corrige mojibake revirtiendo el encoding nivel por nivel.
-     * Intenta hasta 5 niveles de decodificación.
-     */
     private function fixEncoding(string $value): string
     {
         $fixed = $value;
 
+        // Decodificar hasta 5 niveles de encoding
         for ($i = 0; $i < 5; $i++) {
-            if (! $this->hasMojibake($fixed)) {
-                break;
-            }
-
             $decoded = @iconv('UTF-8', 'Windows-1252', $fixed);
 
             if ($decoded === false || empty($decoded)) {
@@ -156,6 +127,10 @@ class FixEncodingCommand extends Command
             }
 
             $fixed = $decoded;
+
+            if (! $this->hasMojibake($fixed)) {
+                break;
+            }
         }
 
         return $fixed;
