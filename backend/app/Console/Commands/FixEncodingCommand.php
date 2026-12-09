@@ -11,11 +11,8 @@ class FixEncodingCommand extends Command
     protected $signature = 'db:fix-encoding
         {--dry-run : Muestra qué se corregiría sin modificar nada}';
 
-    protected $description = 'Corrige el doble encoding UTF-8 heredado de InsForge (mojibake)';
+    protected $description = 'Corrige el triple encoding UTF-8 heredado de InsForge (mojibake)';
 
-    /**
-     * Tablas y columnas de texto a revisar.
-     */
     private const TABLES = [
         'productos' => ['nombre', 'descripcion', 'categoria', 'proveedor'],
         'clientes' => ['nombre', 'negocio', 'direccion', 'poblacion', 'vendedor'],
@@ -30,45 +27,14 @@ class FixEncodingCommand extends Command
         'ventas' => ['cliente_nombre', 'vendedor'],
         'devoluciones' => ['cliente_nombre', 'vendedor', 'motivo'],
         'compras' => ['proveedor_nombre', 'proveedor_empresa'],
-        'gastos' => ['nombre', 'descripcion', 'proveedor', 'categoria'],
+        'gastos' => ['nombre', 'proveedor', 'categoria'],
         'liquidaciones_gastos' => ['vendedor'],
     ];
-
-    /**
-     * Detecta si un string tiene mojibake (UTF-8 double-encoded).
-     */
-    private function hasMojibake(string $value): bool
-    {
-        // Buscar caracteres típicos de double-encoding:
-        // Ã, Â, â, ï¿½, Ã±, Ã©, Ã­, Ã³, Ãº, Ã¡, etc.
-        return (bool) preg_match('/Ã[\x80-\xBF]/', $value)
-            || (bool) preg_match('/Â[\x80-\xBF]/', $value)
-            || (bool) preg_match('/â\x80[\x80-\xBF]/', $value);
-    }
-
-    /**
-     * Revierte el doble encoding UTF-8.
-     */
-    private function fixEncoding(string $value): string
-    {
-        $fixed = iconv('UTF-8', 'ISO-8859-1', $value);
-
-        if ($fixed === false) {
-            return $value;
-        }
-
-        if (! mb_check_encoding($fixed, 'UTF-8')) {
-            return $value;
-        }
-
-        return $fixed;
-    }
 
     public function handle(): int
     {
         $dryRun = (bool) $this->option('dry-run');
         $totalFixed = 0;
-        $totalChecked = 0;
 
         foreach (self::TABLES as $table => $columns) {
             if (! Schema::hasTable($table)) {
@@ -81,16 +47,20 @@ class FixEncodingCommand extends Command
                 continue;
             }
 
-            $selectCols = array_merge(['id'], $existing);
-            $rows = DB::table($table)->select($selectCols)->get();
+            $rows = DB::table($table)->select(array_merge(['id'], $existing))->get();
 
-            $tableFixed = 0;
+            if ($rows->isEmpty()) {
+                $this->line("  {$table}: sin datos");
+
+                continue;
+            }
+
             $updates = [];
+            $fixedCount = 0;
 
             foreach ($rows as $row) {
-                $totalChecked++;
-                $changed = false;
                 $updateData = [];
+                $changed = false;
 
                 foreach ($existing as $column) {
                     $value = $row->{$column};
@@ -113,30 +83,81 @@ class FixEncodingCommand extends Command
 
                 if ($changed) {
                     $updates[$row->id] = $updateData;
-                    $tableFixed++;
+                    $fixedCount++;
                 }
             }
 
-            if ($tableFixed > 0 && ! $dryRun) {
+            if (empty($updates)) {
+                $this->line("  {$table}: sin cambios");
+
+                continue;
+            }
+
+            $this->line("  {$table}: ".count($updates).' registros con mojibake detectado');
+
+            if (! $dryRun) {
                 foreach ($updates as $id => $data) {
                     DB::table($table)->where('id', $id)->update($data);
                 }
             }
 
-            if ($tableFixed > 0 || $errores = 0) {
-                $this->line("  {$table}: {$tableFixed} registros corregidos de {$rows->count()} revisados");
-                $totalFixed += $tableFixed;
-            } else {
-                $this->line("  {$table}: sin cambios");
-            }
+            $totalFixed += count($updates);
         }
 
         if ($dryRun) {
-            $this->info('Dry-run completado: no se modificó nada.');
+            $this->info("Dry-run completado: {$totalFixed} registros con mojibake detectados. No se modificó nada.");
         } else {
             $this->info("Total registros corregidos: {$totalFixed}");
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Detecta mojibake buscando patrones típicos de double/triple encoding.
+     */
+    private function hasMojibake(string $value): bool
+    {
+        // "Ã" seguido de otro carácter multibyte (patrón double encoding)
+        if (preg_match('/Ã[¡-ÿ]/u', $value)) {
+            return true;
+        }
+
+        // "â€" (patrón triple encoding para comillas y dashes)
+        if (mb_strpos($value, 'â€') !== false) {
+            return true;
+        }
+
+        // "Ã‚" (patrón triple encoding)
+        if (mb_strpos($value, 'Ã‚') !== false) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Corrige mojibake revirtiendo el encoding nivel por nivel.
+     * Intenta hasta 5 niveles de decodificación.
+     */
+    private function fixEncoding(string $value): string
+    {
+        $fixed = $value;
+
+        for ($i = 0; $i < 5; $i++) {
+            if (! $this->hasMojibake($fixed)) {
+                break;
+            }
+
+            $decoded = @iconv('UTF-8', 'Windows-1252', $fixed);
+
+            if ($decoded === false || empty($decoded)) {
+                break;
+            }
+
+            $fixed = $decoded;
+        }
+
+        return $fixed;
     }
 }
