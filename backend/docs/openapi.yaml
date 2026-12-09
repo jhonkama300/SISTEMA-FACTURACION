@@ -1,0 +1,1343 @@
+openapi: 3.0.3
+info:
+  title: Facturación API
+  description: |
+    Contrato base del backend Laravel (Fase 2).
+    Los esquemas detallados se congelaan en la Fase 4 junto con cada módulo.
+  version: 0.1.0
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Usuarios
+  - name: Catálogos
+  - name: Ventas
+  - name: Facturación
+  - name: Entregas
+  - name: Devoluciones
+  - name: Compras
+  - name: Gastos
+  - name: Liquidaciones
+  - name: Reportes
+  - name: Notificaciones
+  - name: Configuración
+  - name: Licencia
+  - name: Storage
+
+paths:
+  /health:
+    get:
+      tags: [Auth]
+      security: []
+      summary: Estado del servicio
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  app:
+                    type: string
+                  time:
+                    type: string
+                    format: date-time
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Login por identificación y contraseña
+      description: Limitado a 10 intentos por minuto por IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identificacion, password]
+              properties:
+                identificacion:
+                  type: string
+                  maxLength: 64
+                  example: '1003380205'
+                password:
+                  type: string
+                  format: password
+                device_name:
+                  type: string
+                  maxLength: 255
+                  example: web
+      responses:
+        '200':
+          description: Token emitido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthLoginResponse'
+        '401':
+          description: Credenciales inválidas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '403':
+          description: Usuario inactivo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Demasiados intentos (throttle)
+
+  /auth/password:
+    put:
+      tags: [Auth]
+      summary: Cambiar la propia contraseña (revoca otros tokens)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, password, password_confirmation]
+              properties:
+                current_password:
+                  type: string
+                  format: password
+                password:
+                  type: string
+                  format: password
+                password_confirmation:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Contraseña actualizada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '401':
+          description: No autenticado
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Usuario autenticado, roles, permisos y vistas permitidas
+      responses:
+        '200':
+          description: Perfil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthProfile'
+        '401':
+          description: No autenticado
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revocar el token actual
+      responses:
+        '200':
+          description: Sesión cerrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '401':
+          description: No autenticado
+
+  /usuarios:
+    get:
+      tags: [Usuarios]
+      summary: Listar usuarios (filtros q, rol, estado; paginado per_page)
+      responses:
+        '200':
+          description: Colección paginada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Usuario'
+                  meta:
+                    type: object
+        '403':
+          description: Sin permiso
+    post:
+      tags: [Usuarios]
+      summary: Crear usuario (hashea password y asigna rol)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identificacion, nombre, email, password, rol, estado]
+              properties:
+                identificacion:
+                  type: string
+                  maxLength: 64
+                nombre:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                telefono:
+                  type: string
+                  nullable: true
+                password:
+                  type: string
+                  format: password
+                  minLength: 6
+                rol:
+                  type: string
+                estado:
+                  type: string
+                  enum: [Activo, Inactivo]
+                foto:
+                  type: string
+                  nullable: true
+      responses:
+        '201':
+          description: Usuario creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usuario'
+        '403':
+          description: Sin permiso
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /usuarios/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Usuarios]
+      summary: Ver usuario
+      responses:
+        '200':
+          description: Usuario
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usuario'
+        '403':
+          description: Sin permiso o usuario protegido
+    put:
+      tags: [Usuarios]
+      summary: Actualizar usuario (rol, estado, password opcional; sincroniza nombre de vendedor en clientes)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                identificacion:
+                  type: string
+                nombre:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                telefono:
+                  type: string
+                  nullable: true
+                password:
+                  type: string
+                  format: password
+                  nullable: true
+                rol:
+                  type: string
+                estado:
+                  type: string
+                  enum: [Activo, Inactivo]
+                foto:
+                  type: string
+                  nullable: true
+      responses:
+        '200':
+          description: Usuario actualizado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usuario'
+        '403':
+          description: Sin permiso o usuario protegido
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [Usuarios]
+      summary: Eliminar usuario (soft delete)
+      responses:
+        '200':
+          description: Eliminado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '403':
+          description: Sin permiso
+        '422':
+          description: Auto-eliminación o usuario soporte protegido
+
+  /usuarios/{id}/restore:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Usuarios]
+      summary: Restaurar usuario eliminado
+      responses:
+        '200':
+          description: Restaurado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usuario'
+        '404':
+          description: No encontrado
+        '403':
+          description: Sin permiso
+
+  /clientes:
+    get:
+      tags: [Catálogos]
+      summary: Listar clientes (q, estado, vendedor_id, paginado)
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Catálogos]
+      summary: Crear cliente (genera snapshot vendedor)
+      responses:
+        '201':
+          description: Creado
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /clientes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Catálogos]
+      summary: Ver cliente
+      responses:
+        '200':
+          description: Cliente
+    put:
+      tags: [Catálogos]
+      summary: Actualizar cliente
+      responses:
+        '200':
+          description: Actualizado
+    delete:
+      tags: [Catálogos]
+      summary: Eliminar cliente (soft delete)
+      responses:
+        '200':
+          description: Eliminado
+
+  /categorias:
+    get:
+      tags: [Catálogos]
+      summary: Listar categorías
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Catálogos]
+      summary: Crear categoría
+      responses:
+        '201':
+          description: Creada
+  /categorias/{id}:
+    get:
+      tags: [Catálogos]
+      summary: Listar categorías
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Catálogos]
+      summary: Crear categoría
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Resource'
+      responses:
+        '201':
+          description: Creada
+  /categorias/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Catálogos]
+      summary: Ver categoría
+      responses:
+        '200':
+          description: Categoría
+    put:
+      tags: [Catálogos]
+      summary: Actualizar categoría
+      responses:
+        '200':
+          description: Actualizada
+    delete:
+      tags: [Catálogos]
+      summary: Eliminar producto (soft delete)
+      responses:
+        '200':
+          description: Eliminada
+
+  /proveedores:
+    get:
+      tags: [Catálogos]
+      summary: Listar proveedores (q, estado, categoria_id, paginado)
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Catálogos]
+      summary: Crear proveedor (genera snapshot categoria)
+      responses:
+        '201':
+          description: Creado
+  /proveedores/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Catálogos]
+      summary: Ver proveedor
+      responses:
+        '200':
+          description: Proveedor
+    put:
+      tags: [Catálogos]
+      summary: Actualizar proveedor
+      responses:
+        '200':
+          description: Actualizado
+    delete:
+      tags: [Catálogos]
+      summary: Eliminar proveedor (soft delete)
+      responses:
+        '200':
+          description: Eliminado
+
+  /clientes:
+    get:
+      tags: [Catálogos]
+      summary: Listar clientes
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Catálogos]
+      summary: Crear cliente
+      responses:
+        '201':
+          description: Creado
+  /clientes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Catálogos]
+      summary: Ver cliente
+      responses:
+        '200':
+          description: Cliente
+    put:
+      tags: [Catálogos]
+      summary: Actualizar cliente
+      responses:
+        '200':
+          description: Actualizado
+    delete:
+      tags: [Catálogos]
+      summary: Eliminar cliente
+      responses:
+        '204':
+          description: Eliminado
+
+  /productos:
+    get:
+      tags: [Catálogos]
+      summary: Listar productos (q, categoria_id, proveedor_id, paginado)
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Catálogos]
+      summary: Crear producto (genera snapshots categoria/proveedor; codigo y codigo_barras únicos)
+      responses:
+        '201':
+          description: Creado
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /productos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Catálogos]
+      summary: Ver producto
+      responses:
+        '200':
+          description: Producto
+    put:
+      tags: [Catálogos]
+      summary: Actualizar producto
+      responses:
+        '200':
+          description: Actualizado
+    delete:
+      tags: [Catálogos]
+      summary: Eliminar producto
+      responses:
+        '204':
+          description: Eliminado
+
+  /ventas:
+    get:
+      tags: [Ventas]
+      summary: Listar ventas (q, cliente_id, vendedor_id, estado, fecha_from/to, paginado)
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Ventas]
+      summary: Registrar venta transaccional (consecutivo FAC, items, stock, factura)
+      description: |
+        Crea venta + factura + items en una transacción, descuenta stock
+        (salvo `no_afecta_inventario`) y valida stock disponible con bloqueo
+        de filas. Los vendedores solo pueden vender a su propio nombre.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                cliente_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+                fecha:
+                  type: string
+                  format: date-time
+                  nullable: true
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [producto_id, cantidad, precio_unitario]
+                    properties:
+                      producto_id:
+                        type: string
+                        format: uuid
+                      cantidad:
+                        type: integer
+                        minimum: 1
+                      precio_unitario:
+                        type: number
+                      descuento_porcentaje:
+                        type: number
+                        nullable: true
+                descuento_global:
+                  type: number
+                  nullable: true
+                condicion_pago:
+                  type: string
+                  example: Contado
+                metodo_pago:
+                  type: string
+                  example: Efectivo
+                no_afecta_inventario:
+                  type: boolean
+                  nullable: true
+                vendedor_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+                distribuidor_id:
+                  type: string
+                  format: uuid
+                  nullable: true
+                  description: Si se envía junto a cliente_id, crea la entrega (consecutivo ENT-)
+      responses:
+        '201':
+          description: Venta creada (incluye items, factura y entrega opcional)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Resource'
+        '403':
+          description: Sin permiso o venta a nombre de otro vendedor
+        '422':
+          description: Validación o stock insuficiente
+  /ventas/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Ventas]
+      summary: Ver venta con items y factura
+      responses:
+        '200':
+          description: Venta
+    delete:
+      tags: [Ventas]
+      summary: Anular venta (restaura stock, anula factura)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                motivo:
+                  type: string
+      responses:
+        '200':
+          description: Anulada
+        '422':
+          description: Ya está anulada
+
+  /facturas:
+    get:
+      tags: [Facturación]
+      summary: Listar facturas (q, cliente_id, estado, tipo, anulada; paginado)
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+  /facturas/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Facturación]
+      summary: Ver factura con items, abonos y venta
+      responses:
+        '200':
+          description: Factura
+  /facturas/{id}/abonos:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Facturación]
+      summary: Registrar abono (actualiza abono y estado Pagada al cubrir el total)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [monto]
+              properties:
+                monto:
+                  type: number
+                  minimum: 0.01
+                fecha:
+                  type: string
+                  format: date-time
+                  nullable: true
+                metodo_pago:
+                  type: string
+                  nullable: true
+                referencia:
+                  type: string
+                  nullable: true
+                nota:
+                  type: string
+                  nullable: true
+      responses:
+        '201':
+          description: Abono registrado
+        '422':
+          description: Factura anulada o abono mayor al saldo
+  /facturas/{id}/pdf:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Facturación]
+      summary: Descargar PDF de la factura
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+  /facturas/{id}/anular:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Facturación]
+      summary: Anular factura
+      responses:
+        '200':
+          description: Anulada
+  /facturas/{id}/abonos:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Facturación]
+      summary: Registrar abono
+      responses:
+        '201':
+          description: Abono registrado
+  /facturas/{id}/pdf:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Facturación]
+      summary: Descargar PDF
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+
+  /entregas:
+    get:
+      tags: [Entregas]
+      summary: Listar entregas
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Entregas]
+      summary: Crear entrega
+      responses:
+        '201':
+          description: Entrega creada
+  /entregas/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Entregas]
+      summary: Ver entrega
+      responses:
+        '200':
+          description: Entrega
+    put:
+      tags: [Entregas]
+      summary: Actualizar entrega
+      responses:
+        '200':
+          description: Actualizada
+  /entregas/{id}/estado:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Entregas]
+      summary: Cambiar estado de entrega
+      responses:
+        '200':
+          description: Estado actualizado
+
+  /devoluciones:
+    get:
+      tags: [Devoluciones]
+      summary: Listar devoluciones
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Devoluciones]
+      summary: Crear devolución
+      responses:
+        '201':
+          description: Devolución creada
+  /devoluciones/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Devoluciones]
+      summary: Ver devolución
+      responses:
+        '200':
+          description: Devolución
+  /devoluciones/{id}/aprobar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Devoluciones]
+      summary: Aprobar devolución (restaura stock)
+      responses:
+        '200':
+          description: Aprobada
+  /devoluciones/{id}/rechazar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Devoluciones]
+      summary: Rechazar devolución
+      responses:
+        '200':
+          description: Rechazada
+  /devoluciones/{id}/nota-credito:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Devoluciones]
+      summary: Emitir nota crédito
+      responses:
+        '200':
+          description: Nota crédito emitida
+
+  /compras:
+    get:
+      tags: [Compras]
+      summary: Listar compras
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Compras]
+      summary: Crear compra (genera gasto)
+      responses:
+        '201':
+          description: Compra creada
+  /compras/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Compras]
+      summary: Ver compra
+      responses:
+        '200':
+          description: Compra
+  /compras/{id}/aprobar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Compras]
+      summary: Aprobar compra
+      responses:
+        '200':
+          description: Aprobada
+  /compras/{id}/rechazar:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Compras]
+      summary: Rechazar compra
+      responses:
+        '200':
+          description: Rechazada
+
+  /gastos:
+    get:
+      tags: [Gastos]
+      summary: Listar gastos
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Gastos]
+      summary: Crear gasto
+      responses:
+        '201':
+          description: Gasto creado
+  /gastos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Gastos]
+      summary: Ver gasto
+      responses:
+        '200':
+          description: Gasto
+    put:
+      tags: [Gastos]
+      summary: Actualizar gasto
+      responses:
+        '200':
+          description: Actualizado
+  /gastos/{id}/pagos:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Gastos]
+      summary: Registrar pago/abono
+      responses:
+        '201':
+          description: Pago registrado
+  /gastos/{id}/comprobantes:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Gastos]
+      summary: Adjuntar comprobante
+      responses:
+        '201':
+          description: Comprobante adjuntado
+
+  /liquidaciones:
+    get:
+      tags: [Liquidaciones]
+      summary: Listar liquidaciones
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Liquidaciones]
+      summary: Crear/actualizar liquidación
+      responses:
+        '201':
+          description: Liquidación guardada
+
+  /reportes/ventas:
+    get:
+      tags: [Reportes]
+      summary: Reporte agregado de ventas (fecha_from/to, vendedor_id; resumen + por vendedor)
+      responses:
+        '200':
+          description: Reporte
+  /reportes/inventario:
+    get:
+      tags: [Reportes]
+      summary: Reporte de inventario (resumen + bajo stock)
+      responses:
+        '200':
+          description: Reporte
+  /reportes/gastos:
+    get:
+      tags: [Reportes]
+      summary: Reporte de gastos (fecha_from/to; resumen + por categoría)
+      responses:
+        '200':
+          description: Reporte
+  /reportes/export:
+    get:
+      tags: [Reportes]
+      summary: Exportar reporte a Excel/CSV (ventas o inventario)
+      parameters:
+        - name: tipo
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [ventas, inventario]
+        - name: formato
+          in: query
+          schema:
+            type: string
+            enum: [xlsx, csv]
+            default: xlsx
+        - name: fecha_from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: fecha_to
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: vendedor_id
+          in: query
+          schema:
+            type: string
+        - name: solo_bajo_stock
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Archivo
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: Sin permiso
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /liquidaciones:
+    get:
+      tags: [Liquidaciones]
+      summary: Listar liquidaciones (vendedor, fecha_from/to; paginado)
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+  /liquidaciones/upsert:
+    post:
+      tags: [Liquidaciones]
+      summary: Crear o actualizar liquidación (única por vendedor+fecha)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vendedor, fecha]
+              properties:
+                vendedor:
+                  type: string
+                fecha:
+                  type: string
+                  format: date
+                gastos_viaje:
+                  type: number
+                  nullable: true
+                descuento_salud:
+                  type: number
+                  nullable: true
+                descuento_vendedor:
+                  type: number
+                  nullable: true
+                efectivo_recibido:
+                  type: number
+                  nullable: true
+      responses:
+        '200':
+          description: Guardada
+        '403':
+          description: Sin permiso
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /notificaciones:
+    get:
+      tags: [Notificaciones]
+      summary: Listar notificaciones del usuario
+      responses:
+        '200':
+          $ref: '#/components/responses/Collection'
+    post:
+      tags: [Notificaciones]
+      summary: Crear notificación
+      responses:
+        '201':
+          description: Creada
+  /notificaciones/{id}/leer:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    patch:
+      tags: [Notificaciones]
+      summary: Marcar como leída
+      responses:
+        '200':
+          description: Leída
+  /notificaciones/leer-todas:
+    post:
+      tags: [Notificaciones]
+      summary: Marcar todas las propias como leídas
+      responses:
+        '200':
+          description: Marcadas
+
+  /configuracion:
+    get:
+      tags: [Configuración]
+      summary: Obtener configuración singleton
+      responses:
+        '200':
+          description: Configuración
+    put:
+      tags: [Configuración]
+      summary: Actualizar configuración
+      responses:
+        '200':
+          description: Actualizada
+
+  /licencia:
+    get:
+      tags: [Licencia]
+      summary: Obtener licencia del servidor
+      security: []
+      responses:
+        '200':
+          description: Licencia
+    put:
+      tags: [Licencia]
+      summary: Actualizar licencia
+      responses:
+        '200':
+          description: Actualizada
+
+  /roles:
+    get:
+      tags: [Usuarios]
+      summary: Listar roles con allowed_views y users_count
+      responses:
+        '200':
+          description: Roles
+    post:
+      tags: [Usuarios]
+      summary: Crear rol (permisos derivados de allowed_views)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                  nullable: true
+                allowed_views:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Creado
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /roles/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [Usuarios]
+      summary: Actualizar rol (Administrador protegido; renombrar actualiza usuarios.rol)
+      responses:
+        '200':
+          description: Actualizado
+        '403':
+          description: Rol Administrador protegido
+        '422':
+          description: Renombrar rol del sistema
+    delete:
+      tags: [Usuarios]
+      summary: Eliminar rol (prohibido en roles del sistema o con usuarios)
+      responses:
+        '200':
+          description: Eliminado
+        '422':
+          description: Rol del sistema o con usuarios asignados
+
+  /storage/{bucket}:
+    post:
+      tags: [Storage]
+      summary: Subir archivo (jpg/jpeg/png/webp/pdf, máx 10 MB)
+      parameters:
+        - name: bucket
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [empresa-assets, inventario-fotos, usuarios-fotos, comprobantes-pago]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Archivo almacenado
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  key:
+                    type: string
+                  bucket:
+                    type: string
+        '404':
+          description: Bucket desconocido
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /storage/{bucket}/{path}:
+    parameters:
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+          enum: [empresa-assets, inventario-fotos, usuarios-fotos, comprobantes-pago]
+      - name: path
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [Storage]
+      summary: Descargar archivo
+      responses:
+        '200':
+          description: Archivo
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: No encontrado
+    delete:
+      tags: [Storage]
+      summary: Eliminar archivo
+      responses:
+        '200':
+          description: Eliminado
+        '404':
+          description: No encontrado
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum
+
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Collection:
+      description: Colección paginada
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Resource'
+              meta:
+                type: object
+    ValidationError:
+      description: Error de validación
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+              errors:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: string
+
+  schemas:
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+
+    Usuario:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        identificacion:
+          type: string
+        nombre:
+          type: string
+        email:
+          type: string
+          format: email
+          nullable: true
+        telefono:
+          type: string
+          nullable: true
+        rol:
+          type: string
+          example: Administrador
+        estado:
+          type: string
+          enum: [Activo, Inactivo]
+        ultimo_acceso:
+          type: string
+          nullable: true
+          example: '2026-12-08T02:34:42+00:00'
+        foto:
+          type: string
+          nullable: true
+        email_verified_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    AuthProfile:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/Usuario'
+        roles:
+          type: array
+          items:
+            type: string
+        permissions:
+          type: array
+          items:
+            type: string
+        allowed_views:
+          type: array
+          items:
+            type: string
+            example: /dashboard/ventas
+        is_super_user:
+          type: boolean
+
+    AuthLoginResponse:
+      allOf:
+        - type: object
+          properties:
+            token:
+              type: string
+            token_type:
+              type: string
+              example: Bearer
+        - $ref: '#/components/schemas/AuthProfile'
+
+    Resource:
+      type: object
+      additionalProperties: true
+      description: Estructura específica por módulo (se congela en Fase 4).

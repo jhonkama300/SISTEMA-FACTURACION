@@ -27,3 +27,16 @@ node_modules/
 # Local InsForge DB exports
 insforge_export*.sql
 insforge_schema*.sql
+
+# Entornos
+.env
+.env.*
+!.env.example
+
+# Respaldos de base de datos
+backup-insforge*
+*.sql
+*.sql.gz
+
+# Logs temporales
+next-server.log

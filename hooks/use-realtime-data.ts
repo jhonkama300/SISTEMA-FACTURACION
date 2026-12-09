@@ -1,8 +1,8 @@
-// Real-time synchronization hook for InsForge
+// Real-time synchronization hook for backend
 // Subscribes to table-level broadcast channels and auto-refetches on changes
 
 import { useEffect, useState, useCallback, useRef, useMemo } from "react"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 import { useRealtime } from "@/contexts/realtime-provider"
 
 /**
@@ -15,7 +15,7 @@ import { useRealtime } from "@/contexts/realtime-provider"
  *
  * @example
  * const loadClientes = useCallback(async () => {
- *   const { data } = await getInsforge().database.from("clientes").select()
+ *   const { data } = await getBackend().database.from("clientes").select()
  *   return data as Cliente[]
  * }, [])
  *
@@ -70,7 +70,7 @@ export function useRealtimeData<T>(
   useEffect(() => {
     if (!enabled || tables.length === 0 || !isConnected) return
 
-    const client = getInsforge()
+    const client = getBackend()
     let mounted = true
     let unsubscribeFns: (() => void)[] = []
 

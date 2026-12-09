@@ -1,6 +1,6 @@
 import jsPDF from "jspdf"
 import { defaultFacturaConfig, hexToRgb, normalizeFacturaConfig } from "@/lib/factura-config"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 
 const currencyFormatter = new Intl.NumberFormat("es-CO", {
   style: "currency",
@@ -47,8 +47,8 @@ export async function generateFacturaPdfBlob(
   let totalDevuelto = 0
   if (f.devolucionEstado === "Aprobada" && f.id) {
     try {
-      const insforge = getInsforge()
-      const { data: devData } = await insforge.database
+      const backend = getBackend()
+      const { data: devData } = await backend.database
         .from("devoluciones")
         .select("productos,total")
         .eq("factura_id", f.id)

@@ -6,7 +6,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { getInsforge, generateId, nowISO, getNextConsecutivo, selectAll } from "@/lib/insforge"
+import { getBackend, generateId, nowISO, getNextConsecutivo, selectAll } from "@/lib/backend"
 import { isSuperUser } from "@/lib/super-user"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
@@ -309,12 +309,12 @@ export default function FacturacionPage() {
 
   // Load productos and usuarios once
   useEffect(() => {
-    const insforge = getInsforge()
+    const backend = getBackend()
     ;(async () => {
       try {
         const [productosData, usuariosResp] = await Promise.all([
           selectAll("productos", { columns: "id,codigo,nombre,precio_venta,precio_unitario,stock,stock_minimo,codigo_barras" }),
-          insforge.database.from("usuarios").select("id,identificacion,nombre,rol"),
+          backend.database.from("usuarios").select("id,identificacion,nombre,rol"),
         ])
         setProductosInventario(productosData as any[])
         const usuariosData = (usuariosResp as any)?.data || usuariosResp
@@ -334,9 +334,9 @@ export default function FacturacionPage() {
 
   // Load initial 50 clientes for the edit popover
   useEffect(() => {
-    const insforge = getInsforge()
+    const backend = getBackend()
     const isVendedor = user?.rol === "Vendedor"
-    let query = insforge.database.from("clientes").select().order("created_at", { ascending: false }).limit(10000000)
+    let query = backend.database.from("clientes").select().order("created_at", { ascending: false }).limit(10000000)
     if (isVendedor && user?.id) query = query.eq("vendedor_id", user.id) as any
     query.then(({ data }) => {
       if (data) setEditClientesIniciales(data as any[])
@@ -348,10 +348,10 @@ export default function FacturacionPage() {
     if (!editClienteSearch.trim()) { setEditClientesBusqueda([]); return }
     if (editClienteSearchRef.current) clearTimeout(editClienteSearchRef.current)
     editClienteSearchRef.current = setTimeout(async () => {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const search = editClienteSearch.trim()
       const isVendedor = user?.rol === "Vendedor"
-      let query = insforge.database
+      let query = backend.database
         .from("clientes")
         .select()
         .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
@@ -430,11 +430,11 @@ export default function FacturacionPage() {
     setSelectedFactura(factura)
     setDetailOpen(true)
     try {
-      const insforge = getInsforge()
-      const { data } = await insforge.database.from("configuracion").select().limit(1)
+      const backend = getBackend()
+      const { data } = await backend.database.from("configuracion").select().limit(1)
       if (data && data.length > 0) setCompanyData(data[0])
       // Fetch devolucion data for this factura
-      const { data: devData } = await insforge.database
+      const { data: devData } = await backend.database
         .from("devoluciones")
         .select("productos")
         .eq("factura_id", factura.id)
@@ -492,8 +492,8 @@ export default function FacturacionPage() {
     // que la lista se muestre aunque el snapshot del realtime esté incompleto.
     if (!factura.productos || factura.productos.length === 0) {
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database
+        const backend = getBackend()
+        const { data } = await backend.database
           .from("facturas")
           .select("id,no_factura,productos,nombre_cliente,razon_social,poblacion,direccion,telefono,vendedor,descuento_global,iva_aplicable,metodo_pago,condicion_pago,subtotal,descuento_total,iva,vr_factura,total,no_afecta_inventario,cliente_id,venta_id,anulada")
           .eq("id", factura.id)
@@ -602,7 +602,7 @@ export default function FacturacionPage() {
     if (!facturaToEdit || !editFormData.nombreCliente) return
     setEditando(true)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       // ─── 1. Calculate new totals from products ─────────────────────────
       const nuevosProductos = editFormData.productos || []
@@ -654,7 +654,7 @@ export default function FacturacionPage() {
           if (diff === 0) continue // No change
 
           // Find the product in inventory by codigo or nombre
-          const { data: productoData } = await insforge.database
+          const { data: productoData } = await backend.database
             .from("productos")
             .select("id,stock,codigo,nombre,stock_minimo")
             .or(`codigo.eq.${key},nombre.eq.${key}`)
@@ -670,7 +670,7 @@ export default function FacturacionPage() {
               const returnQty = Math.abs(diff)
               const newStock = currentStock + returnQty
 
-              await insforge.database.from("productos").update({
+              await backend.database.from("productos").update({
                 stock: newStock,
                 updated_at: nowISO(),
               }).eq("id", producto.id)
@@ -686,7 +686,7 @@ export default function FacturacionPage() {
                 console.warn(`[Edit Factura] WARNING: Insufficient stock for ${producto.nombre}. Current: ${currentStock}, requested: ${deductQty}`)
               }
 
-              await insforge.database.from("productos").update({
+              await backend.database.from("productos").update({
                 stock: newStock,
                 updated_at: nowISO(),
               }).eq("id", producto.id)
@@ -704,7 +704,7 @@ export default function FacturacionPage() {
       }
 
       // ─── 3. Update factura in database ─────────────────────────────────
-      await insforge.database.from("facturas").update({
+      await backend.database.from("facturas").update({
         nombre_cliente: editFormData.nombreCliente,
         razon_social: editFormData.razonSocial || "",
         poblacion: editFormData.poblacion || "",
@@ -726,7 +726,7 @@ export default function FacturacionPage() {
 
       // ─── 4. Update delivery products if exists ─────────────────────────
       if (facturaToEdit.ventaId) {
-        const { data: entregasExistentes } = await insforge.database
+        const { data: entregasExistentes } = await backend.database
           .from("entregas")
           .select("id")
           .eq("venta_id", facturaToEdit.ventaId)
@@ -739,7 +739,7 @@ export default function FacturacionPage() {
             subtotal: p.total || 0,
           }))
           for (const entrega of entregasExistentes) {
-            await insforge.database.from("entregas").update({
+            await backend.database.from("entregas").update({
               productos: deliveryProductos,
               total: nuevoTotal,
               updated_at: nowISO(),
@@ -808,8 +808,8 @@ export default function FacturacionPage() {
     setFacturaPreviewUrl("")
     setCargandoVistaPrevia(true)
     try {
-      const insforge = getInsforge()
-      const { data } = await insforge.database.from("configuracion").select().limit(1)
+      const backend = getBackend()
+      const { data } = await backend.database.from("configuracion").select().limit(1)
       const configData = data && data.length > 0 ? data[0] : companyData
       if (data && data.length > 0) setCompanyData(data[0])
       await handleDescargarFacturaPDF("preview", factura, configData)
@@ -827,7 +827,7 @@ export default function FacturacionPage() {
     }
     setAnulando(true)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       // ─── 1. Restaurar inventario si la factura lo afectaba ────────────────
       if (!facturaToAnular.noAfectaInventario && facturaToAnular.productos) {
@@ -843,7 +843,7 @@ export default function FacturacionPage() {
           let prodData: any[] | null = null
 
           if (codigo) {
-            const { data } = await insforge.database
+            const { data } = await backend.database
               .from("productos")
               .select("id,stock,codigo,nombre")
               .eq("codigo", codigo)
@@ -852,7 +852,7 @@ export default function FacturacionPage() {
           }
 
           if ((!prodData || prodData.length === 0) && nombre) {
-            const { data } = await insforge.database
+            const { data } = await backend.database
               .from("productos")
               .select("id,stock,codigo,nombre")
               .eq("nombre", nombre)
@@ -863,7 +863,7 @@ export default function FacturacionPage() {
           if (prodData && prodData.length > 0) {
             const prod = prodData[0] as any
             const newStock = (prod.stock || 0) + cantidadDevolver
-            await insforge.database.from("productos").update({
+            await backend.database.from("productos").update({
               stock: newStock,
               updated_at: nowISO(),
             }).eq("id", prod.id)
@@ -875,7 +875,7 @@ export default function FacturacionPage() {
       }
 
       // ─── 2. Actualizar factura como anulada ───────────────────────────────
-      await insforge.database.from("facturas").update({
+      await backend.database.from("facturas").update({
         anulada: true,
         motivo_anulacion: motivoAnulacion.trim(),
         fecha_anulacion: nowISO(),
@@ -885,9 +885,9 @@ export default function FacturacionPage() {
 
       // ─── 3. Cancelar entregas asociadas ───────────────────────────────────
       if (facturaToAnular.ventaId) {
-        const { data: entregasData } = await insforge.database.from("entregas").select("id").eq("venta_id", facturaToAnular.ventaId)
+        const { data: entregasData } = await backend.database.from("entregas").select("id").eq("venta_id", facturaToAnular.ventaId)
         for (const entrega of (entregasData || [])) {
-          await insforge.database.from("entregas").update({
+          await backend.database.from("entregas").update({
             estado: "Cancelada",
             fecha_cancelacion: nowISO(),
             motivo_cancelacion: `Factura anulada: ${motivoAnulacion.trim()}`,
@@ -925,8 +925,8 @@ export default function FacturacionPage() {
     setDistribuidorSeleccionado("")
     if (distribuidores.length === 0) {
       try {
-        const insforge = getInsforge()
-        const { data } = await insforge.database.from("usuarios").select("id,identificacion,nombre").eq("rol", "Distribuidor")
+        const backend = getBackend()
+        const { data } = await backend.database.from("usuarios").select("id,identificacion,nombre").eq("rol", "Distribuidor")
         setDistribuidores(
           ((data as any[]) || [])
             .filter((d) => !isSuperUser(d.identificacion))
@@ -946,12 +946,12 @@ export default function FacturacionPage() {
     if (!facturaParaEntrega || !distribuidorSeleccionado) return
     setCreandoEntrega(true)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const dist = distribuidores.find((d) => d.id === distribuidorSeleccionado)
 
       let telefono = facturaParaEntrega.telefono || ""
       if (facturaParaEntrega.clienteId) {
-        const { data: clienteData } = await insforge.database.from("clientes").select().eq("id", facturaParaEntrega.clienteId).limit(1)
+        const { data: clienteData } = await backend.database.from("clientes").select().eq("id", facturaParaEntrega.clienteId).limit(1)
         if (clienteData && clienteData.length > 0) {
           const c = clienteData[0] as Record<string, unknown>
           telefono = (c.telefono as string) || (c.celular as string) || telefono
@@ -960,7 +960,7 @@ export default function FacturacionPage() {
 
       const consecutivo = await getNextConsecutivo("entregas", "consecutivo", "ENT-", 3)
 
-      const { error: entregaError } = await insforge.database.from("entregas").insert({
+      const { error: entregaError } = await backend.database.from("entregas").insert({
         consecutivo,
         venta_id: facturaParaEntrega.ventaId || "",
         cliente_id: facturaParaEntrega.clienteId || "",
@@ -985,7 +985,7 @@ export default function FacturacionPage() {
       })
       if (entregaError) throw new Error(String((entregaError as any)?.message || entregaError))
 
-      insforge.realtime.publish("entregas", "INSERT_entregas", { table: "entregas" }).catch(() => {})
+      backend.realtime.publish("entregas", "INSERT_entregas", { table: "entregas" }).catch(() => {})
 
       void notif.entregaCreada(consecutivo, facturaParaEntrega?.nombreCliente || "")
       toast({ title: "Entrega creada", description: `Entrega ${consecutivo} asignada a ${dist?.nombre}` })
@@ -1035,7 +1035,7 @@ export default function FacturacionPage() {
 
     setCreandoDevolucion(true)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       // Calculate total devolucion value
       let totalDevolucion = 0
@@ -1057,7 +1057,7 @@ export default function FacturacionPage() {
       })
 
       // Check if a devolucion already exists for this factura
-      const { data: existingDevoluciones } = await insforge.database
+      const { data: existingDevoluciones } = await backend.database
         .from("devoluciones")
         .select("id,consecutivo,productos,total")
         .eq("factura_id", facturaParaDevolucion.id)
@@ -1094,7 +1094,7 @@ export default function FacturacionPage() {
 
         nuevoTotalDevuelto = (Number(existingDev.total) || 0) + totalDevolucion
 
-        await insforge.database.from("devoluciones").update({
+        await backend.database.from("devoluciones").update({
           productos: mergedProductos,
           total: nuevoTotalDevuelto,
           motivo: devolucionMotivoGeneral || existingDev.motivo,
@@ -1105,7 +1105,7 @@ export default function FacturacionPage() {
         // CREATE new devolucion
         consecutivo = await getNextConsecutivo("devoluciones", "consecutivo", "DEV-", 3)
 
-        await insforge.database.from("devoluciones").insert({
+        await backend.database.from("devoluciones").insert({
           consecutivo,
           factura_id: facturaParaDevolucion.id,
           no_factura: facturaParaDevolucion.noFactura,
@@ -1127,7 +1127,7 @@ export default function FacturacionPage() {
       // Restore stock automatically
       for (const prod of productosDevolucion) {
         if (prod.cantidadDevuelta <= 0) continue
-        const { data: productoData } = await insforge.database
+        const { data: productoData } = await backend.database
           .from("productos")
           .select("id,stock")
           .or(`codigo.eq.${prod.codigo},nombre.eq.${prod.nombre}`)
@@ -1135,15 +1135,15 @@ export default function FacturacionPage() {
         if (productoData && productoData.length > 0) {
           const p = productoData[0] as any
           const newStock = (Number(p.stock) || 0) + prod.cantidadDevuelta
-          await insforge.database.from("productos").update({ stock: newStock, updated_at: nowISO() }).eq("id", p.id)
+          await backend.database.from("productos").update({ stock: newStock, updated_at: nowISO() }).eq("id", p.id)
         }
       }
       if (!existingDev) {
-        await insforge.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
+        await backend.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
       }
 
       // Update factura's devolucion fields
-      await insforge.database.from("facturas").update({
+      await backend.database.from("facturas").update({
         devolucion_estado: "Aprobada",
         devolucion_id: consecutivo,
         vr_devolucion: nuevoTotalDevuelto,
@@ -1153,7 +1153,7 @@ export default function FacturacionPage() {
 
       await notif.devolucionCreada(consecutivo, facturaParaDevolucion.nombreCliente || "Cliente Mostrador")
       try {
-        await insforge.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
+        await backend.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
       } catch {
         // best-effort
       }
@@ -1190,12 +1190,12 @@ export default function FacturacionPage() {
     if (!facturaParaNC) return
     try {
       setDescargandoNC(true)
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       // Fetch ALL devoluciones for this factura and merge them
       let devProductos: any[] = []
       let devTotal = facturaParaNC.vrDevolucion || 0
-      const { data: devData } = await insforge.database
+      const { data: devData } = await backend.database
         .from("devoluciones")
         .select("productos,total")
         .eq("factura_id", facturaParaNC.id)
@@ -1437,11 +1437,11 @@ export default function FacturacionPage() {
 
       let productos = factura.productos || []
       let totalDevuelto = 0
-      const pdfInsforge = getInsforge()
+      const pdfBackend = getBackend()
       if (factura.devolucionEstado === "Aprobada" && factura.id) {
         try {
           // Get fresh devolucion data from DB
-          const { data: devData } = await pdfInsforge.database
+          const { data: devData } = await pdfBackend.database
             .from("devoluciones")
             .select("productos,total")
             .eq("factura_id", factura.id)

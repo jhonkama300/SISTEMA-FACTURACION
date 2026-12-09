@@ -45,7 +45,7 @@ import {
 } from "@/components/ui/select"
 import { PageHeader } from "@/components/ui/page-header"
 import { ShoppingBag, Plus, Search, Package, DollarSign, Calendar, Building2, Loader2, Receipt, CheckCircle2, Eye, XCircle, Truck } from "lucide-react"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 
@@ -125,12 +125,12 @@ export default function ComprasPage() {
   const [compraToReceive, setCompraToReceive] = useState<Compra | null>(null)
 
   const loadComprasData = useCallback(async () => {
-    const insforge = getInsforge()
+    const backend = getBackend()
     const [{ data: proveedoresData }, { data: productosData }, { data: comprasData, error: comprasError }] =
       await Promise.all([
-        insforge.database.from("proveedores").select().limit(10000000),
-        insforge.database.from("productos").select("id,codigo,nombre,precio_compra").limit(10000000),
-        insforge.database.from("compras").select().order("created_at", { ascending: false }).limit(10000000),
+        backend.database.from("proveedores").select().limit(10000000),
+        backend.database.from("productos").select("id,codigo,nombre,precio_compra").limit(10000000),
+        backend.database.from("compras").select().order("created_at", { ascending: false }).limit(10000000),
       ])
 
     const proveedores: Proveedor[] = ((proveedoresData || []) as any[]).map(d => ({
@@ -287,8 +287,8 @@ export default function ComprasPage() {
       const { subtotal, iva, total } = calculateTotals()
       const numeroCompra = `COM-${Date.now().toString().slice(-8)}`
 
-      const insforge = getInsforge()
-      const { data: compraData, error: compraError } = await insforge.database.from("compras").insert({
+      const backend = getBackend()
+      const { data: compraData, error: compraError } = await backend.database.from("compras").insert({
         numero_compra: numeroCompra,
         proveedor_id: proveedor.id,
         proveedor_nombre: proveedor.nombre,
@@ -312,7 +312,7 @@ export default function ComprasPage() {
       const numeroComprobante = `Gas-${Date.now().toString().slice(-8)}`
       const itemsList = items.map(item => `${item.cantidad}x ${item.productoNombre}`).join(', ')
       
-      const { error: gastoError } = await insforge.database.from("gastos").insert({
+      const { error: gastoError } = await backend.database.from("gastos").insert({
         nombre: `Compra a ${proveedor.nombre} - ${numeroCompra}`,
         descripcion: `Pedido: ${itemsList}`,
         categoria: "Deuda",
@@ -335,7 +335,7 @@ export default function ComprasPage() {
       if (gastoError) {
         // Intentar rollback para no dejar compras sin gasto asociado.
         try {
-          await insforge.database.from("compras").delete().eq("id", compraId)
+          await backend.database.from("compras").delete().eq("id", compraId)
         } catch (rollbackError) {
           console.warn("[Compras] Compra creada pero fallo rollback:", rollbackError)
         }
@@ -345,11 +345,11 @@ export default function ComprasPage() {
       // Actualizar contador de pedidos y deuda del proveedor (fetch current, then update)
       const totalItems = items.reduce((sum, item) => sum + item.cantidad, 0)
       try {
-        const { data: provData, error: provSelectError } = await insforge.database.from("proveedores").select().eq("id", proveedor.id).limit(1)
+        const { data: provData, error: provSelectError } = await backend.database.from("proveedores").select().eq("id", proveedor.id).limit(1)
         if (provSelectError) throw provSelectError
         if (provData && provData.length > 0) {
           const p = provData[0] as any
-          const { error: provUpdateError } = await insforge.database.from("proveedores").update({
+          const { error: provUpdateError } = await backend.database.from("proveedores").update({
             pedidos: (p.pedidos || 0) + totalItems,
             deuda: (p.deuda || 0) + total,
           }).eq("id", proveedor.id)
@@ -387,8 +387,8 @@ export default function ComprasPage() {
     if (!compraToApprove) return
     
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("compras").update({
+      const backend = getBackend()
+      await backend.database.from("compras").update({
         estado: "Aprobada",
         aprobada_por: user?.id || "unknown",
         aprobada_fecha: new Date().toISOString(),
@@ -422,8 +422,8 @@ export default function ComprasPage() {
     }
 
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("compras").update({
+      const backend = getBackend()
+      await backend.database.from("compras").update({
         estado: "Rechazada",
         rechazado_por: user?.id || "unknown",
         rechazado_fecha: new Date().toISOString(),
@@ -432,18 +432,18 @@ export default function ComprasPage() {
 
       // Delete or cancel the associated expense
       if (selectedCompra.id) {
-        const { data: gastosData } = await insforge.database.from("gastos").select("id").eq("compra_id", selectedCompra.id).limit(1)
+        const { data: gastosData } = await backend.database.from("gastos").select("id").eq("compra_id", selectedCompra.id).limit(1)
         if (gastosData && gastosData.length > 0) {
-          await insforge.database.from("gastos").delete().eq("id", gastosData[0].id as string)
+          await backend.database.from("gastos").delete().eq("id", gastosData[0].id as string)
         }
       }
 
       // Decrementar pedidos y deuda del proveedor
-      const { data: provData } = await insforge.database.from("proveedores").select().eq("id", selectedCompra.proveedorId).limit(1)
+      const { data: provData } = await backend.database.from("proveedores").select().eq("id", selectedCompra.proveedorId).limit(1)
       if (provData && provData.length > 0) {
         const p = provData[0] as any
         const totalItems = selectedCompra.items.reduce((sum, item) => sum + item.cantidad, 0)
-        await insforge.database.from("proveedores").update({
+        await backend.database.from("proveedores").update({
           pedidos: Math.max(0, (p.pedidos || 0) - totalItems),
           deuda: Math.max(0, (p.deuda || 0) - selectedCompra.total),
         }).eq("id", selectedCompra.proveedorId)
@@ -485,15 +485,15 @@ export default function ComprasPage() {
     if (!compraToReceive) return
 
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("compras").update({ estado: "Recibida" }).eq("id", compraToReceive.id)
+      const backend = getBackend()
+      await backend.database.from("compras").update({ estado: "Recibida" }).eq("id", compraToReceive.id)
 
       // Update inventory for each item (fetch current stock, then increment)
       for (const item of compraToReceive.items) {
-        const { data: prodData } = await insforge.database.from("productos").select().eq("id", item.productoId).limit(1)
+        const { data: prodData } = await backend.database.from("productos").select().eq("id", item.productoId).limit(1)
         if (prodData && prodData.length > 0) {
           const prod = prodData[0] as any
-          await insforge.database.from("productos").update({
+          await backend.database.from("productos").update({
             stock: (prod.stock || 0) + item.cantidad,
           }).eq("id", item.productoId)
         }

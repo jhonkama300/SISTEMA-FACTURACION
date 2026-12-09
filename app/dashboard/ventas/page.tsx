@@ -63,7 +63,7 @@ import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { getInsforge, selectAll, getNextConsecutivo } from "@/lib/insforge"
+import { getBackend, selectAll, getNextConsecutivo } from "@/lib/backend"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
@@ -332,12 +332,12 @@ export default function VentasPage() {
     }
 
     clienteSearchRef.current = setTimeout(async () => {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const search = currentSearch
       lastSearchRef.current = search
       const isVendedor = user?.rol === "Vendedor"
 
-      let query = insforge.database
+      let query = backend.database
         .from("clientes")
         .select()
         .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
@@ -373,10 +373,10 @@ export default function VentasPage() {
 
   // Realtime data loading for ventas
   const loadVentasData = useCallback(async () => {
-    const insforge = getInsforge()
+    const backend = getBackend()
     const isVendedor = user?.rol === "Vendedor"
 
-    let clientesQuery = insforge.database
+    let clientesQuery = backend.database
       .from("clientes")
       .select()
       .order("created_at", { ascending: false })
@@ -478,11 +478,11 @@ export default function VentasPage() {
     }
 
     productoSearchRef.current = setTimeout(async () => {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const search = currentSearch
       lastProductoSearchRef.current = search
       try {
-        const { data } = await insforge.database
+        const { data } = await backend.database
           .from("productos")
           .select("id,codigo,codigo_barras,nombre,precio_venta,precio_venta_opcion1,precio_venta_opcion2,precio_venta_opcion3,precio_venta_opcion4,stock,categoria")
           .or(`codigo.ilike.%${search}%,nombre.ilike.%${search}%,codigo_barras.ilike.%${search}%`)
@@ -599,9 +599,9 @@ export default function VentasPage() {
 
     setIsLoading(true)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const uniqueCodes = [...new Set(codigos.map(c => c.toLowerCase()))]
-      const { data } = await insforge.database
+      const { data } = await backend.database
         .from("productos")
         .select("id,codigo,codigo_barras,nombre,precio_venta,precio_venta_opcion1,precio_venta_opcion2,precio_venta_opcion3,precio_venta_opcion4,stock,categoria")
         .or(`codigo.in.(${uniqueCodes.map(c => `"${c}"`).join(",")}),codigo_barras.in.(${uniqueCodes.map(c => `"${c}"`).join(",")})`)
@@ -744,12 +744,12 @@ export default function VentasPage() {
     setIsLoading(true)
     let ventaCreadaId: string | null = null
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const fechaISO = new Date().toISOString()
       const clienteNombre = clienteSeleccionado?.nombre || "Cliente Mostrador"
 
       // Obtener siguiente número de factura usando la secuencia atómica del servidor
-      const { data: nextNo, error: nextNoError } = await insforge.database.rpc("next_factura_no")
+      const { data: nextNo, error: nextNoError } = await backend.database.rpc("next_factura_no")
       if (nextNoError || !nextNo) {
         throw new Error(`No se pudo generar el consecutivo de factura: ${String(nextNoError ?? "desconocido")}`)
       }
@@ -762,7 +762,7 @@ export default function VentasPage() {
       }
 
       // 1. Insertar venta (necesitamos el ID para factura y entrega)
-      const { data: ventaInserted, error: ventaInsertError } = await insforge.database.from("ventas").insert({
+      const { data: ventaInserted, error: ventaInsertError } = await backend.database.from("ventas").insert({
         no_factura: noFactura,
         fecha: fechaISO,
         cliente_id: clienteSeleccionado?.id || "",
@@ -799,7 +799,7 @@ export default function VentasPage() {
 
       // 2. Parallel: factura + stock (no dependen entre sí, solo de ventaId)
       const pendientes: Promise<unknown>[] = [
-        insforge.database.from("facturas").insert({
+        backend.database.from("facturas").insert({
           venta_id: ventaId,
           no_factura: noFactura,
           fecha: fechaISO,
@@ -849,7 +849,7 @@ export default function VentasPage() {
       if (!noAfectaInventario) {
         pendientes.push(
           ...items.map(async (item) => {
-            const { data, error } = await insforge.database
+            const { data, error } = await backend.database
               .rpc("decrementar_stock", {
                 p_id: item.producto.id,
                 p_cantidad: item.cantidad,
@@ -880,7 +880,7 @@ export default function VentasPage() {
           descuentoPorcentaje: item.descuentoPorcentaje || 0,
         }))
         pendientes.push(
-          insforge.database.from("entregas").insert({
+          backend.database.from("entregas").insert({
             consecutivo: consecutivoEntrega,
             venta_id: ventaId,
             no_factura: noFactura,
@@ -907,7 +907,7 @@ export default function VentasPage() {
       // Notificar realtime para que el dashboard del vendedor refresque
       // inmediatamente y muestre la venta recién creada.
       try {
-        await insforge.realtime.publish("ventas", "INSERT_ventas", { table: "ventas" })
+        await backend.realtime.publish("ventas", "INSERT_ventas", { table: "ventas" })
       } catch {
         // best-effort — el polling de 60s del dashboard cubre fallos
       }
@@ -946,7 +946,7 @@ export default function VentasPage() {
       console.error("Error creating venta:", error)
       if (ventaCreadaId) {
         try {
-          await insforge.database.from("ventas").delete().eq("id", ventaCreadaId)
+          await getBackend().database.from("ventas").delete().eq("id", ventaCreadaId)
         } catch {
           // best-effort cleanup
         }

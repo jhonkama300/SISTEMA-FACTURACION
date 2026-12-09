@@ -1,7 +1,7 @@
 "use client"
 
 import React, { createContext, useContext, useCallback } from "react"
-import { getInsforge } from "@/lib/insforge"
+import { apiFetch } from "@/lib/api-client"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 interface CompanyConfig {
@@ -39,11 +39,13 @@ const CompanyConfigContext = createContext<CompanyConfigContextType>({
 export function CompanyConfigProvider({ children }: { children: React.ReactNode }) {
   const loadConfig = useCallback(async (): Promise<CompanyConfig> => {
     try {
-      const insforge = getInsforge()
-      const { data, error } = await insforge.database.from("configuracion").select().limit(1)
+      // Endpoint público: el login necesita el branding sin sesión.
+      const json = await apiFetch<{
+        data: Record<string, unknown> | null
+      }>("/config-public")
+      const row = json?.data
 
-      if (!error && data && data.length > 0) {
-        const row = data[0] as Record<string, unknown>
+      if (row) {
         const tipoRaw = (row.login_media_tipo ?? row.login_media_type) as string | undefined
         const loginMediaTipo: CompanyConfig["loginMediaTipo"] = tipoRaw === "video" ? "video" : "image"
         const loginMediaUrl =

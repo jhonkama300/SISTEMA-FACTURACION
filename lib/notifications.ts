@@ -1,4 +1,4 @@
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 
 type NotifTipo = "info" | "warning" | "success" | "error"
 
@@ -18,8 +18,8 @@ export async function createNotification({
   link,
 }: CreateNotifOptions): Promise<void> {
   try {
-    const insforge = getInsforge()
-    await insforge.database.from("notificaciones").insert({
+    const backend = getBackend()
+    await backend.database.from("notificaciones").insert({
       titulo,
       mensaje: mensaje ?? null,
       tipo,
@@ -29,7 +29,7 @@ export async function createNotification({
     })
     // Broadcast realtime event so all connected clients refetch immediately
     try {
-      await insforge.realtime.publish("notificaciones", "INSERT_notificaciones", { table: "notificaciones" })
+      await backend.realtime.publish("notificaciones", "INSERT_notificaciones", { table: "notificaciones" })
     } catch {
       // realtime publish is best-effort
     }

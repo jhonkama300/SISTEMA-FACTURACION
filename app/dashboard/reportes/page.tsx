@@ -32,7 +32,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts"
-import { getInsforge, selectAll } from "@/lib/insforge"
+import { getBackend, selectAll } from "@/lib/backend"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
 import { useRealtime } from "@/contexts/realtime-provider"
@@ -105,7 +105,7 @@ function hoyColombia(): Date {
 }
 
 async function fetchAllFrom<T = any>(table: string, orderField = "id"): Promise<T[]> {
-  const { selectAll } = await import("@/lib/insforge")
+  const { selectAll } = await import("@/lib/backend")
   return selectAll<T>(table, { order: { column: orderField, ascending: false } })
 }
 
@@ -372,7 +372,7 @@ export default function ReportesPage() {
   useEffect(() => {
     if (!isConnected) return
 
-    const client = getInsforge()
+    const client = getBackend()
     const tables = ["facturas", "compras", "productos", "entregas", "clientes", "gastos", "devoluciones"]
     const bump = () => setRefreshKey((k) => k + 1)
 
@@ -2140,6 +2140,7 @@ export default function ReportesPage() {
         await exportHtmlLikeReport({
           title: titulo,
           fileBase: "reporte-productos-devueltos",
+          filters: [],
           orientation: "l",
           columns: [
             { header: "#", align: "center" },
@@ -3664,7 +3665,7 @@ export default function ReportesPage() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="todos">Todos</SelectItem>
-                      {Array.from(new Set(devolucionesData.map((d) => d.distribuidor).filter(Boolean))).sort().map((d) => (
+                      {Array.from(new Set(devolucionesData.map((d) => d.distribuidor).filter(Boolean) as string[])).sort().map((d) => (
                         <SelectItem key={d} value={d}>{d}</SelectItem>
                       ))}
                     </SelectContent>

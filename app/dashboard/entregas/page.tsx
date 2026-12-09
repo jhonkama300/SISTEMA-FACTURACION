@@ -57,7 +57,7 @@ import {
   Loader2,
   RotateCcw,
 } from "lucide-react"
-import { getInsforge, nowISO, getNextConsecutivo, selectAll } from "@/lib/insforge"
+import { getBackend, nowISO, getNextConsecutivo, selectAll } from "@/lib/backend"
 import { isSuperUser } from "@/lib/super-user"
 import { useAuth } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
@@ -741,7 +741,7 @@ export default function EntregasPage() {
   // Load entregas with realtime sync
   const loadEntregasData = useCallback(async (): Promise<Entrega[]> => {
     if (!user?.id) return []
-    const insforge = getInsforge()
+    const backend = getBackend()
     const entregasData = await selectAll<Record<string, unknown>>("entregas")
     let entregasList: Entrega[] = (entregasData || []).map((d: Record<string, unknown>) => {
       const rawProductos = (d.productos as any[]) || []
@@ -789,7 +789,7 @@ export default function EntregasPage() {
       facturaById.set(f.id as string, { id: f.id, noFactura: f.no_factura, ventaId: f.venta_id, vendedor: f.vendedor as string })
     }
 
-    const { data: devolucionesData } = await insforge.database
+    const { data: devolucionesData } = await backend.database
       .from("devoluciones")
       .select("consecutivo,estado,total,entrega_id,no_factura,productos,factura_id")
     const devoluciones = (devolucionesData || []) as any[]
@@ -855,7 +855,7 @@ export default function EntregasPage() {
       })
       const vendedor = fac?.vendedor
       // Auto-corregir: si estaba "Anulada"/"Cancelada" pero tiene devolución total, mostrarla como "Devuelta"
-      let estadoFinal = e.estado
+      let estadoFinal: any = e.estado
       if ((estadoFinal === "Anulada" || estadoFinal === "Cancelada") && totalDevuelto >= e.total) {
         estadoFinal = "Devuelta"
       }
@@ -888,8 +888,8 @@ export default function EntregasPage() {
     if (!user?.id) return
     const loadDistribuidores = async () => {
       try {
-        const insforge = getInsforge()
-        const { data: distData } = await insforge.database
+        const backend = getBackend()
+        const { data: distData } = await backend.database
           .from("usuarios")
           .select("id,identificacion,nombre,rol")
           .eq("rol", "Distribuidor")
@@ -933,10 +933,10 @@ export default function EntregasPage() {
   const confirmMarcarEntregada = async () => {
     if (!entregaToDeliver) return
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const now = new Date()
       const horaFormato = now.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit", hour12: false })
-      const { error } = await insforge.database.from("entregas").update({
+      const { error } = await backend.database.from("entregas").update({
         estado: "Entregada",
         fecha_entrega: nowISO(),
         hora_entrega: horaFormato,
@@ -1010,10 +1010,10 @@ export default function EntregasPage() {
     }
     setCreandoDevolucion(true)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       // Buscar la factura asociada al venta_id
-      const { data: facturasData } = await insforge.database
+      const { data: facturasData } = await backend.database
         .from("facturas")
         .select("id,no_factura,cliente_id,nombre_cliente,vendedor")
         .eq("venta_id", entregaParaDevolucion.ventaId)
@@ -1053,10 +1053,10 @@ export default function EntregasPage() {
         fecha_aprobacion: nowISO(),
         aprobada_por: user?.email || "Sistema",
       }
-      const { error: err1 } = await insforge.database.from("devoluciones").insert(devPayload)
+      const { error: err1 } = await backend.database.from("devoluciones").insert(devPayload)
       if (err1) {
         const { entrega_id: _drop, ...payloadWithout } = devPayload
-        const { error: err2 } = await insforge.database.from("devoluciones").insert(payloadWithout)
+        const { error: err2 } = await backend.database.from("devoluciones").insert(payloadWithout)
         devInsertError = err2
       }
       if (devInsertError) throw new Error(String((devInsertError as any)?.message || devInsertError))
@@ -1064,7 +1064,7 @@ export default function EntregasPage() {
       // Restore stock automatically
       for (const prod of productosDevolucion) {
         if (prod.cantidadDevuelta <= 0) continue
-        const { data: productoData } = await insforge.database
+        const { data: productoData } = await backend.database
           .from("productos")
           .select("id,stock")
           .or(`codigo.eq.${prod.codigo},nombre.eq.${prod.nombre}`)
@@ -1072,10 +1072,10 @@ export default function EntregasPage() {
         if (productoData && productoData.length > 0) {
           const p = productoData[0] as any
           const newStock = (Number(p.stock) || 0) + prod.cantidadDevuelta
-          await insforge.database.from("productos").update({ stock: newStock, updated_at: nowISO() }).eq("id", p.id)
+          await backend.database.from("productos").update({ stock: newStock, updated_at: nowISO() }).eq("id", p.id)
         }
       }
-      await insforge.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
+      await backend.database.from("devoluciones").update({ stock_restaurado: true }).eq("consecutivo", consecutivo)
 
       // Actualizar la entrega: total_devuelto y cantidad_devuelta por producto
       const updatedProductos = entregaParaDevolucion.productos.map((p) => {
@@ -1094,11 +1094,11 @@ export default function EntregasPage() {
       if (esDevolucionTotal) {
         entregaUpdatePayload.estado = "Devuelta"
       }
-      const { error: errEntUpdate } = await insforge.database.from("entregas").update(entregaUpdatePayload).eq("id", entregaParaDevolucion.id)
+      const { error: errEntUpdate } = await backend.database.from("entregas").update(entregaUpdatePayload).eq("id", entregaParaDevolucion.id)
       if (errEntUpdate) {
         // If total_devuelto column doesn't exist, retry without it
         const { total_devuelto: _drop, ...payloadWithout } = entregaUpdatePayload
-        const { error: errEnt2 } = await insforge.database.from("entregas").update(payloadWithout).eq("id", entregaParaDevolucion.id)
+        const { error: errEnt2 } = await backend.database.from("entregas").update(payloadWithout).eq("id", entregaParaDevolucion.id)
         if (errEnt2) console.error("Error updating entrega (fallback):", errEnt2)
       }
 
@@ -1118,14 +1118,14 @@ export default function EntregasPage() {
 
       // Actualizar la factura original asociada a la entrega
       if (factura) {
-        const { data: facturaDevs } = await insforge.database
+        const { data: facturaDevs } = await backend.database
           .from("devoluciones")
           .select("total")
           .eq("factura_id", factura.id)
         const totalDevueltoFactura = (facturaDevs || []).reduce(
           (s: number, d: any) => s + Number(d.total || 0), 0
         )
-        await insforge.database.from("facturas").update({
+        await backend.database.from("facturas").update({
           devolucion_estado: "Aprobada",
           vr_devolucion: totalDevueltoFactura,
           total_devuelto: totalDevueltoFactura,
@@ -1135,7 +1135,7 @@ export default function EntregasPage() {
 
       await notif.devolucionCreada(consecutivo, entregaParaDevolucion.clienteNombre)
       try {
-        await insforge.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
+        await backend.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
       } catch {
         // best-effort
       }
@@ -1157,9 +1157,9 @@ export default function EntregasPage() {
     if (!selectedEntrega || !selectedDistribuidor) return
     try {
       setAssigningDistribuidor(true)
-      const insforge = getInsforge()
+      const backend = getBackend()
       const selectedDist = distribuidores.find((d) => d.id === selectedDistribuidor)
-      const { error } = await insforge.database.from("entregas").update({
+      const { error } = await backend.database.from("entregas").update({
         distribuidor_id: selectedDistribuidor,
         distribuidor_nombre: selectedDist?.nombre || "No asignado",
         updated_at: nowISO(),
@@ -1189,8 +1189,8 @@ export default function EntregasPage() {
     if (!entregaToSaveDesc) return
     try {
       setSavingDescription(true)
-      const insforge = getInsforge()
-      const { error } = await insforge.database.from("entregas").update({ descripcion: descToSave, updated_at: nowISO() }).eq("id", entregaToSaveDesc.id)
+      const backend = getBackend()
+      const { error } = await backend.database.from("entregas").update({ descripcion: descToSave, updated_at: nowISO() }).eq("id", entregaToSaveDesc.id)
       if (error) throw error
       setEntregas((prev) => prev.map((e) => (e.id === entregaToSaveDesc.id ? { ...e, descripcion: descToSave } : e)))
       if (selectedEntrega?.id === entregaToSaveDesc.id) setSelectedEntrega({ ...selectedEntrega, descripcion: descToSave })
@@ -1212,8 +1212,8 @@ export default function EntregasPage() {
     }
     try {
       setCancelingEntrega(true)
-      const insforge = getInsforge()
-      const { error } = await insforge.database.from("entregas").update({
+      const backend = getBackend()
+      const { error } = await backend.database.from("entregas").update({
         estado: "Anulada",
         fecha_cancelacion: nowISO(),
         motivo_cancelacion: cancelationReason,

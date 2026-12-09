@@ -3,7 +3,7 @@
 import { ProtectedRoute } from "@/components/protected-route"
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -189,10 +189,10 @@ export default function ProveedoresCategoriasPage() {
 
   // Realtime data loading
   const loadProvCatData = useCallback(async () => {
-    const insforge = getInsforge()
+    const backend = getBackend()
     const [{ data: categoriasData }, { data: proveedoresData }] = await Promise.all([
-      insforge.database.from("categorias").select(),
-      insforge.database.from("proveedores").select(),
+      backend.database.from("categorias").select(),
+      backend.database.from("proveedores").select(),
     ])
 
     // Map categorias from DB
@@ -274,8 +274,8 @@ export default function ProveedoresCategoriasPage() {
 
   const confirmAddCategoria = useCallback(async () => {
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("categorias").insert({
+      const backend = getBackend()
+      await backend.database.from("categorias").insert({
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
@@ -324,8 +324,8 @@ export default function ProveedoresCategoriasPage() {
     try {
       if (!selectedCategoria) return
       
-      const insforge = getInsforge()
-      await insforge.database.from("categorias").update({
+      const backend = getBackend()
+      await backend.database.from("categorias").update({
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
@@ -362,8 +362,8 @@ export default function ProveedoresCategoriasPage() {
     }
 
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("categorias").delete().eq("id", selectedCategoria.id)
+      const backend = getBackend()
+      await backend.database.from("categorias").delete().eq("id", selectedCategoria.id)
 
       toast({
         title: "Éxito",
@@ -437,9 +437,9 @@ export default function ProveedoresCategoriasPage() {
   const confirmAddProveedor = useCallback(async () => {
     try {
       const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
-      const insforge = getInsforge()
+      const backend = getBackend()
 
-      await insforge.database.from("proveedores").insert({
+      await backend.database.from("proveedores").insert({
         nombre: provNombre,
         empresa: provEmpresa,
         nit: provNit,
@@ -488,9 +488,9 @@ export default function ProveedoresCategoriasPage() {
       if (!selectedProveedor) return
       
       const categoria = categorias.find(c => c.id === provCategoriaId)?.nombre || ""
-      const insforge = getInsforge()
+      const backend = getBackend()
 
-      await insforge.database.from("proveedores").update({
+      await backend.database.from("proveedores").update({
         codigo: provCodigo,
         nombre: provNombre,
         empresa: provEmpresa,
@@ -530,8 +530,8 @@ export default function ProveedoresCategoriasPage() {
     if (!selectedProveedor) return
 
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("proveedores").delete().eq("id", selectedProveedor.id)
+      const backend = getBackend()
+      await backend.database.from("proveedores").delete().eq("id", selectedProveedor.id)
 
       toast({
         title: "Éxito",
@@ -620,8 +620,8 @@ export default function ProveedoresCategoriasPage() {
     setLoadingCompras(true)
     
     try {
-      const insforge = getInsforge()
-      const { data: todasCompras } = await insforge.database
+      const backend = getBackend()
+      const { data: todasCompras } = await backend.database
         .from("compras")
         .select()
         .order("created_at", { ascending: false })
@@ -662,8 +662,8 @@ export default function ProveedoresCategoriasPage() {
     setLoadingGastos(true)
     
     try {
-      const insforge = getInsforge()
-      const { data: rawGastos } = await insforge.database
+      const backend = getBackend()
+      const { data: rawGastos } = await backend.database
         .from("gastos")
         .select()
         .order("fecha", { ascending: false })
@@ -720,8 +720,8 @@ export default function ProveedoresCategoriasPage() {
 
     setSavingCategoria(true)
     try {
-      const insforge = getInsforge()
-      const { data: newCat, error } = await insforge.database.from("categorias").insert({
+      const backend = getBackend()
+      const { data: newCat, error } = await backend.database.from("categorias").insert({
         nombre: nuevaCatNombre.trim(),
         descripcion: "",
       }).select()

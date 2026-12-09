@@ -1,6 +1,6 @@
-// Hook para cargar datos de reportes desde InsForge
+// Hook para cargar datos de reportes desde backend
 
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 
 export interface ReportData {
   ventasMes: number
@@ -36,12 +36,12 @@ export const useReporteData = () => {
   // Get ventas del mes
   const getVentasMes = async (): Promise<number> => {
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const now = new Date()
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
       const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString()
 
-      const { data } = await insforge.database
+      const { data } = await backend.database
         .from("facturas")
         .select("vr_factura,total")
         .eq("anulada", false)
@@ -61,12 +61,12 @@ export const useReporteData = () => {
   // Get compras del mes
   const getComprasMes = async (): Promise<number> => {
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const now = new Date()
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
       const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString()
 
-      const { data } = await insforge.database
+      const { data } = await backend.database
         .from("compras")
         .select("total_compra,total")
         .eq("estado", "Recibida")
@@ -86,8 +86,8 @@ export const useReporteData = () => {
   // Get inventory total
   const getInventarioTotal = async (): Promise<number> => {
     try {
-      const insforge = getInsforge()
-      const { data } = await insforge.database.from("productos").select("stock")
+      const backend = getBackend()
+      const { data } = await backend.database.from("productos").select("stock")
       let total = 0
       ;(data || []).forEach((d: Record<string, unknown>) => {
         total += Number(d.stock || 0)
@@ -102,8 +102,8 @@ export const useReporteData = () => {
   // Get pending entregas
   const getEntregasPendientes = async (): Promise<number> => {
     try {
-      const insforge = getInsforge()
-      const { data } = await insforge.database.from("entregas").select("id").eq("estado", "Pendiente")
+      const backend = getBackend()
+      const { data } = await backend.database.from("entregas").select("id").eq("estado", "Pendiente")
       return (data || []).length
     } catch (error) {
       console.error("Error getEntregasPendientes:", error)
@@ -114,8 +114,8 @@ export const useReporteData = () => {
   // Get top 10 productos vendidos
   const getProductosMasVendidos = async (startDate: Date, endDate: Date): Promise<ProductoVendido[]> => {
     try {
-      const insforge = getInsforge()
-      const { data } = await insforge.database
+      const backend = getBackend()
+      const { data } = await backend.database
         .from("facturas")
         .select("fecha,anulada,productos")
         .eq("anulada", false)
@@ -156,8 +156,8 @@ export const useReporteData = () => {
   // Get ventas por vendedor
   const getVentasPorVendedor = async (startDate: Date, endDate: Date): Promise<VentaPorVendedor[]> => {
     try {
-      const insforge = getInsforge()
-      const { data } = await insforge.database
+      const backend = getBackend()
+      const { data } = await backend.database
         .from("facturas")
         .select("fecha,anulada,vendedor,vr_factura,total")
         .eq("anulada", false)
@@ -184,8 +184,8 @@ export const useReporteData = () => {
   // Get bajo stock productos
   const getProductosBajoStock = async (): Promise<ProductoInventario[]> => {
     try {
-      const insforge = getInsforge()
-      const { data } = await insforge.database.from("productos").select("nombre,codigo,stock,precio_venta,stock_minimo,categoria")
+      const backend = getBackend()
+      const { data } = await backend.database.from("productos").select("nombre,codigo,stock,precio_venta,stock_minimo,categoria")
       const productos: ProductoInventario[] = []
 
       ;(data || []).forEach((d: Record<string, unknown>) => {
@@ -214,8 +214,8 @@ export const useReporteData = () => {
   // Get valor total inventario
   const getValorInventario = async (): Promise<number> => {
     try {
-      const insforge = getInsforge()
-      const { data } = await insforge.database.from("productos").select("stock,precio_venta")
+      const backend = getBackend()
+      const { data } = await backend.database.from("productos").select("stock,precio_venta")
       let total = 0
 
       ;(data || []).forEach((d: Record<string, unknown>) => {

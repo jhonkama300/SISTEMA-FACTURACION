@@ -1,9 +1,9 @@
-// Global Realtime Provider - connects to InsForge realtime server once
+// Global Realtime Provider - connects to backend realtime server once
 
 "use client"
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 
 interface RealtimeState {
   isConnected: boolean
@@ -45,7 +45,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   useEffect(() => {
-    const client = getInsforge()
+    const client = getBackend()
     let mounted = true
     let disconnectHandler: () => void
     let connectHandler: () => void
@@ -115,7 +115,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const subscribe = useCallback(async (channel: string) => {
-    const client = getInsforge()
+    const client = getBackend()
     const entry = channelRefCounts.current[channel] || { count: 0 as number }
     entry.count += 1
     channelRefCounts.current[channel] = entry
@@ -153,7 +153,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, [syncSubscribedChannels])
 
   const unsubscribe = useCallback((channel: string) => {
-    const client = getInsforge()
+    const client = getBackend()
 
     const entry = channelRefCounts.current[channel]
     if (!entry) return
@@ -188,7 +188,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   }, [syncSubscribedChannels])
 
   const publish = useCallback(async (channel: string, event: string, payload: unknown) => {
-    const client = getInsforge()
+    const client = getBackend()
     try {
       await client.realtime.publish(channel, event, payload)
     } catch (error) {

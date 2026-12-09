@@ -47,7 +47,7 @@ import {
   Eye,
   X,
 } from "lucide-react"
-import { getInsforge, nowISO, selectAll } from "@/lib/insforge"
+import { getBackend, nowISO, selectAll } from "@/lib/backend"
 import { generateFacturaPdfBlob } from "@/lib/factura-pdf"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
@@ -225,8 +225,8 @@ export default function LiquidacionesPage() {
 
   const saveGastosConfig = useCallback(async (vendedor: string, fecha: string, gastosViaje: number, descuentoSalud: number, descuentoVendedor: number, efectivoRecibido: number) => {
     try {
-      const insforge = getInsforge()
-      const { error } = await insforge.database.rpc("upsert_liquidaciones_gastos", {
+      const backend = getBackend()
+      const { error } = await backend.database.rpc("upsert_liquidaciones_gastos", {
         p_vendedor: vendedor,
         p_fecha: fecha,
         p_gastos_viaje: gastosViaje,
@@ -249,8 +249,8 @@ export default function LiquidacionesPage() {
     if (debounceAbono.current[facturaId]) clearTimeout(debounceAbono.current[facturaId])
     debounceAbono.current[facturaId] = setTimeout(async () => {
       try {
-        const insforge = getInsforge()
-        await insforge.database.from("facturas").update({ abono: Number(cleaned || "0") }).eq("id", facturaId)
+        const backend = getBackend()
+        await backend.database.from("facturas").update({ abono: Number(cleaned || "0") }).eq("id", facturaId)
       } catch (err) {
         toast({ title: "Error al guardar abono", description: "No se pudo guardar el abono", variant: "destructive" })
       }
@@ -276,8 +276,8 @@ export default function LiquidacionesPage() {
 
   // ── Cargar liquidaciones_gastos (realtime) ──
   const loadGastos = useCallback(async () => {
-    const insforge = getInsforge()
-    const { data } = await insforge.database.from("liquidaciones_gastos").select().limit(10000000)
+    const backend = getBackend()
+    const { data } = await backend.database.from("liquidaciones_gastos").select().limit(10000000)
     if (data) {
       const gastos: Record<string, string> = {}
       const salud: Record<string, string> = {}
@@ -369,8 +369,8 @@ export default function LiquidacionesPage() {
   const loadLiquidacionesData = useCallback(async () => {
     const facturasData = await selectAll("facturas")
 
-    const mappedFacturas: Factura[] = (facturasData || [])
-      .filter((row) => !Boolean(row.anulada))
+    const mappedFacturas = ((facturasData || [])
+      .filter((row: any) => !Boolean(row.anulada))
       .map((row: Record<string, unknown>) => ({
       id: row.id as string,
       noFactura: (row.no_factura as string) || "",
@@ -398,7 +398,7 @@ export default function LiquidacionesPage() {
       totalDevuelto: Number(row.total_devuelto || 0),
       abono: Number(row.abono || 0),
       noAfectaInventario: Boolean(row.no_afecta_inventario || false),
-    }))
+    })) as unknown as Factura[])
 
     // Agrupar por vendedor (con facturas organizadas por día en zona horaria Colombia UTC-5)
     const grupos: GrupoLiquidacion[] = []
@@ -703,14 +703,14 @@ export default function LiquidacionesPage() {
           yOffset = 15
         }
         doc.setFontSize(12)
-        doc.setFont(undefined, "bold")
+        doc.setFont("helvetica", "bold")
         const diasLabel = dias.length > 1
           ? `${formatColombiaDate(dias[0][0])} – ${formatColombiaDate(dias[dias.length - 1][0])}`
           : formatColombiaDate(dias[0][0])
         doc.text(`${grupo.vendedor} (${diasLabel})`, 14, yOffset)
         yOffset += 6
 
-        doc.setFont(undefined, "normal")
+        doc.setFont("helvetica", "normal")
         doc.setFontSize(7)
 
         const tableHead = ["No. Factura", "Población", "Cliente", "Razón Social", "Estado", "Vr. Factura", "Vr. Devolución", "Abono", "Neto"]
@@ -723,11 +723,11 @@ export default function LiquidacionesPage() {
 
           // Day sub-header
           doc.setFontSize(8)
-          doc.setFont(undefined, "bold")
+          doc.setFont("helvetica", "bold")
           doc.setTextColor(59, 130, 246)
           doc.text(formatColombiaDate(fechaKey), 14, yOffset)
           yOffset += 4
-          doc.setFont(undefined, "normal")
+          doc.setFont("helvetica", "normal")
           doc.setFontSize(7)
           doc.setTextColor(0)
 
@@ -789,7 +789,7 @@ export default function LiquidacionesPage() {
           yOffset = 15
         }
         doc.setFontSize(8)
-        doc.setFont(undefined, "bold")
+        doc.setFont("helvetica", "bold")
         doc.text(`Total ${grupo.vendedor}: Entregado ${formatCurrency(grupo.totalVrFactura - grupo.totalDevoluciones)}  |  Neto ${formatCurrency(grupo.totalNeto)}`, 14, yOffset)
         yOffset += 5
         const gKey = grupo.vendedor
@@ -806,7 +806,7 @@ export default function LiquidacionesPage() {
           .filter((f) => f.condicionPago === "Credito")
           .reduce((s, f) => s + (f.vrDevolucion || 0), 0)
         const totalARecibir = grupo.totalNeto - gastos - salud - descVendedor + grupo.totalAbonos - creditos - efectivo
-        doc.setFont(undefined, "normal")
+        doc.setFont("helvetica", "normal")
         doc.setFontSize(7)
         doc.text(`Gastos Viaje: ${formatCurrency(gastos)}  |  Desc. Salud: ${formatCurrency(salud)}  |  Desc. Vendedor: ${formatCurrency(descVendedor)}  |  Efectivo Recibido: ${formatCurrency(efectivo)}  |  Total a Recibir: ${formatCurrency(totalARecibir)}`, 14, yOffset)
         yOffset += 5
@@ -972,10 +972,10 @@ export default function LiquidacionesPage() {
         }
 
         doc.setFontSize(12)
-        doc.setFont(undefined, "bold")
+        doc.setFont("helvetica", "bold")
         doc.text(vendedor, 14, yOffset)
         yOffset += 6
-        doc.setFont(undefined, "normal")
+        doc.setFont("helvetica", "normal")
         doc.setFontSize(7)
 
         const tableBody = rows.map((r) => [
@@ -1035,7 +1035,7 @@ export default function LiquidacionesPage() {
         const descVendedor = getDescuentoVendedor(vendedor)
         if (descSalud > 0 || descVendedor > 0) {
           doc.setFontSize(7)
-          doc.setFont(undefined, "normal")
+          doc.setFont("helvetica", "normal")
           let descLine = ""
           if (descSalud > 0) descLine += `Desc. Salud: -${formatCurrency(descSalud)}  `
           if (descVendedor > 0) descLine += `Desc. Vendedor: -${formatCurrency(descVendedor)}  `
@@ -1051,7 +1051,7 @@ export default function LiquidacionesPage() {
         yOffset = 15
       }
       doc.setFontSize(10)
-      doc.setFont(undefined, "bold")
+      doc.setFont("helvetica", "bold")
       doc.text(
         `Totales generales — Ventas: ${formatCurrency(comisionRows.reduce((s, r) => s + r.totalVenta, 0))}  |  Costos: ${formatCurrency(comisionRows.reduce((s, r) => s + r.totalCosto, 0))}  |  Comisiones: ${formatCurrency(comisionRows.reduce((s, r) => s + r.comision, 0))}  |  Utilidad: ${formatCurrency(comisionRows.reduce((s, r) => s + r.utilidad, 0))}`,
         14, yOffset

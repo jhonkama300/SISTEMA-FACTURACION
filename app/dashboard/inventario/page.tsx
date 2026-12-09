@@ -8,7 +8,7 @@ import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 import React, { useState, useCallback, useEffect } from "react"
 import Link from "next/link"
-import { getInsforge, uploadToStorage, deleteFromStorage, selectAll } from "@/lib/insforge"
+import { getBackend, uploadToStorage, deleteFromStorage, selectAll } from "@/lib/backend"
 import { AuthedImage } from "@/components/authed-image"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
@@ -267,13 +267,13 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
 
   const loadData = useCallback(async () => {
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       const [productosData, categoriasData, proveedoresData, configResult] = await Promise.all([
         selectAll("productos", { order: { column: "nombre", ascending: true } }),
         selectAll("categorias", { order: { column: "nombre", ascending: true } }),
         selectAll("proveedores", { order: { column: "empresa", ascending: true } }),
-        insforge.database.from("configuracion").select(),
+        backend.database.from("configuracion").select(),
       ])
       const configData = configResult.data || []
 
@@ -598,7 +598,7 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
       const imagen = await uploadPendingProductImageIfNeeded()
       uploadedImageUrl = pendingImageFile ? imagen || "" : ""
 
-      const insforge = getInsforge()
+      const backend = getBackend()
       const codigoBarras = formCodigoBarras.trim()
       const payload: Record<string, unknown> = {
         codigo: formCodigo,
@@ -621,7 +621,7 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
 
       console.log("[Inventario] Insert payload:", JSON.stringify(payload, null, 2))
 
-      const { data: insertedData, error } = await insforge.database.from("productos").insert(payload).select()
+      const { data: insertedData, error } = await backend.database.from("productos").insert(payload).select()
 
       console.log("[Inventario] Insert response - data:", insertedData, "error:", error)
 
@@ -687,7 +687,7 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
       const imagen = await uploadPendingProductImageIfNeeded()
       uploadedImageUrl = pendingImageFile ? imagen || "" : ""
 
-      const insforge = getInsforge()
+      const backend = getBackend()
       const codigoBarras = formCodigoBarras.trim()
       const payload: Record<string, unknown> = {
         codigo: formCodigo,
@@ -707,7 +707,7 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
       if (formCategoriaId !== "default") payload.categoria_id = formCategoriaId
       if (formProveedorId !== "default") payload.proveedor_id = formProveedorId
 
-      const { error: updateError } = await insforge.database.from("productos").update(payload).eq("id", selectedProduct.id)
+      const { error: updateError } = await backend.database.from("productos").update(payload).eq("id", selectedProduct.id)
       if (updateError) throw updateError
 
       // Delete old image fire-and-forget — never block the update on this
@@ -794,14 +794,14 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
     if (!selectedProduct) return
 
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       // Delete product image from storage if it exists
       if (selectedProduct.imagen) {
         await deleteOldImage(selectedProduct.imagen, "")
       }
 
-      await insforge.database.from("productos").delete().eq("id", selectedProduct.id)
+      await backend.database.from("productos").delete().eq("id", selectedProduct.id)
 
       // productosCount se calcula dinámicamente al recargar
 
@@ -854,8 +854,8 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
 
   const confirmAddCategoria = useCallback(async () => {
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("categorias").insert({
+      const backend = getBackend()
+      await backend.database.from("categorias").insert({
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
@@ -899,8 +899,8 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
     try {
       if (!selectedCategoria) return
       
-      const insforge = getInsforge()
-      await insforge.database.from("categorias").update({
+      const backend = getBackend()
+      await backend.database.from("categorias").update({
         nombre: catNombre,
         descripcion: catDescripcion,
         color: catColor,
@@ -943,8 +943,8 @@ const [formPorcentajeComision, setFormPorcentajeComision] = useState("")
     if (!selectedCategoria) return
 
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("categorias").delete().eq("id", selectedCategoria.id)
+      const backend = getBackend()
+      await backend.database.from("categorias").delete().eq("id", selectedCategoria.id)
 
       toast({
         title: "Éxito",

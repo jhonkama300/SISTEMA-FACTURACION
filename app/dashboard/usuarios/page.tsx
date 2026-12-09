@@ -53,7 +53,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PageHeader } from "@/components/ui/page-header"
 import { PaginationControls } from "@/components/ui/pagination-controls"
 import { Users, Plus, Search, Edit, Trash2, Mail, Phone, Calendar, Shield, Upload, X, UserCheck, UserX, Crown, Loader2, AlertCircle, CheckCircle2, Eye, EyeOff, Award as IdCard, Truck, MoreVertical } from "lucide-react"
-import { getInsforge, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/insforge"
+import { getBackend, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/backend"
+import { apiFetch } from "@/lib/api-client"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { useAuth, type UserRole } from "@/contexts/auth-context"
 import { ProtectedRoute } from "@/components/protected-route"
@@ -136,8 +137,8 @@ export default function UsuariosPage() {
 
   const loadRolesList = useCallback(async () => {
     try {
-      const insforge = getInsforge()
-      const { data, error } = await insforge.database.from("roles").select("name").order("name")
+      const backend = getBackend()
+      const { data, error } = await backend.database.from("roles").select("name").order("name")
       if (error) throw error
 
       const names = ((data as any[]) || [])
@@ -158,8 +159,8 @@ export default function UsuariosPage() {
   }, [loadRolesList])
 
   const loadUsuariosData = useCallback(async () => {
-    const insforge = getInsforge()
-    const { data, error } = await insforge.database.from("usuarios").select().limit(10000000)
+    const backend = getBackend()
+    const { data, error } = await backend.database.from("usuarios").select().limit(10000000)
     if (error) {
       console.error("Error loading users:", error)
       toast({ title: "Error", description: "Error al cargar los usuarios", variant: "destructive" })
@@ -365,7 +366,7 @@ export default function UsuariosPage() {
     // Already a full URL from upload
     if (photo.startsWith("http")) return photo
     // Relative path - construct full URL
-    return `${process.env.NEXT_PUBLIC_INSFORGE_URL}/api/storage/buckets/usuarios-fotos/objects/${photo}`
+    return `${process.env.NEXT_PUBLIC_Backend_URL}/api/storage/buckets/usuarios-fotos/objects/${photo}`
   }
 
   const uploadPendingPhotoIfNeeded = useCallback(async () => {
@@ -448,12 +449,12 @@ export default function UsuariosPage() {
     try {
       setSaving(true)
 
-      const insforge = getInsforge()
+      const backend = getBackend()
       const email = normalizeEmail(formData.email)
       const foto = await uploadPendingPhotoIfNeeded()
       uploadedPhotoUrl = foto || ""
 
-      const { data, error } = await insforge.functions.invoke("usuarios-admin", {
+      const { data, error } = await backend.functions.invoke("usuarios-admin", {
         body: {
           action: "create",
           identificacion: formData.identificacion,
@@ -582,7 +583,7 @@ export default function UsuariosPage() {
 
       setSaving(true)
 
-      const insforge = getInsforge()
+      const backend = getBackend()
       const foto = await uploadPendingPhotoIfNeeded()
       uploadedPhotoUrl = pendingPhotoFile ? foto || "" : ""
 
@@ -618,7 +619,7 @@ export default function UsuariosPage() {
         foto,
       }
 
-      // Email sync: if the user is already linked to InsForge Auth, update email via function.
+      // Email sync: if the user is already linked to backend Auth, update email via function.
       // For legacy users (no auth_user_id), allow updating the email on the app table.
       if (!emailChanged || !selectedUser.auth_user_id) {
         updateData.email = nextEmail
@@ -626,7 +627,7 @@ export default function UsuariosPage() {
 
       console.log("[Usuarios] Updating user:", selectedUser.id, "with data:", updateData)
 
-      const { error: updateError } = await insforge.database
+      const { error: updateError } = await backend.database
         .from("usuarios")
         .update(updateData)
         .eq("id", selectedUser.id)
@@ -638,7 +639,7 @@ export default function UsuariosPage() {
 
       // Legacy migration only: when there is no auth_user_id, setting a password migrates the user.
       if (newPassword && !selectedUser.auth_user_id) {
-        const { data, error } = await insforge.functions.invoke("usuarios-admin", {
+        const { data, error } = await backend.functions.invoke("usuarios-admin", {
           body: {
             action: "set_password",
             usuarioId: selectedUser.id,
@@ -667,7 +668,7 @@ export default function UsuariosPage() {
       if ((selectedUser.rol === "Vendedor" || formData.rol === "Vendedor") &&
           formData.nombre !== selectedUser.nombre) {
         try {
-          const { data: clientesData } = await insforge.database
+          const { data: clientesData } = await backend.database
             .from("clientes")
             .select()
             .eq("vendedor_id", selectedUser.id)
@@ -675,7 +676,7 @@ export default function UsuariosPage() {
           if (clientesData && clientesData.length > 0) {
             await Promise.all(
               (clientesData as any[]).map(c =>
-                insforge.database.from("clientes").update({
+                backend.database.from("clientes").update({
                   vendedor: formData.nombre,
                   updated_at: new Date().toISOString()
                 }).eq("id", c.id)
@@ -767,8 +768,8 @@ export default function UsuariosPage() {
         return
       }
 
-      const insforge = getInsforge()
-      const { data, error } = await insforge.functions.invoke("usuarios-admin", {
+      const backend = getBackend()
+      const { data, error } = await backend.functions.invoke("usuarios-admin", {
         body: {
           action: "delete",
           usuarioId: selectedUser.id,
@@ -1551,15 +1552,8 @@ export default function UsuariosPage() {
                         disabled={saving}
                         className="gap-2"
                         onClick={async () => {
-                          try {
-                            const email = (formData.email || "").trim().toLowerCase()
-                            if (!email) { toast({ title: "Error", description: "Usuario sin correo configurado.", variant: "destructive" }); return }
-                            const insforge = getInsforge()
-                            const { error } = await insforge.auth.sendResetPasswordEmail({ email })
-                            if (error) { toast({ title: "Error", description: (error as any)?.message || "No se pudo enviar el correo", variant: "destructive" }); return }
-                            setResetEmailCode(""); setResetEmailNewPwd(""); setResetEmailConfirm(""); setResetEmailError(null)
-                            setShowResetEmailDialog(true)
-                          } catch { toast({ title: "Error", description: "No se pudo enviar el correo de restablecimiento", variant: "destructive" }) }
+                          setResetEmailCode(""); setResetEmailNewPwd(""); setResetEmailConfirm(""); setResetEmailError(null)
+                          setShowResetEmailDialog(true)
                         }}
                       >
                         <Shield className="h-4 w-4" />
@@ -1593,7 +1587,7 @@ export default function UsuariosPage() {
                       </Button>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Si el usuario no esta migrado, asignar una contrasena lo migrara a InsForge Auth.
+                      Si el usuario no esta migrado, asignar una contrasena lo migrara a backend Auth.
                     </p>
                   </div>
                 )}
@@ -1878,16 +1872,6 @@ export default function UsuariosPage() {
 
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label>Código de verificación</Label>
-              <Input
-                placeholder="000000"
-                maxLength={6}
-                value={resetEmailCode}
-                onChange={(e) => setResetEmailCode(e.target.value.replace(/\D/g, ""))}
-                className="text-center text-lg tracking-widest font-mono"
-              />
-            </div>
-            <div className="space-y-2">
               <Label>Nueva contraseña</Label>
               <div className="relative">
                 <Input
@@ -1924,30 +1908,24 @@ export default function UsuariosPage() {
               Cancelar
             </Button>
             <Button
-              disabled={resetEmailLoading || resetEmailCode.length !== 6 || resetEmailNewPwd.length < 6 || resetEmailNewPwd !== resetEmailConfirm}
+              disabled={resetEmailLoading || resetEmailNewPwd.length < 6 || resetEmailNewPwd !== resetEmailConfirm}
               className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
               onClick={async () => {
-                if (!selectedUser?.email) return
+                if (!selectedUser?.id) return
                 setResetEmailLoading(true); setResetEmailError(null)
                 try {
-                  const insforge = getInsforge()
-                  const { data: exData, error: exErr } = await insforge.auth.exchangeResetPasswordToken({
-                    email: selectedUser.email,
-                    code: resetEmailCode,
+                  await apiFetch(`/usuarios/${selectedUser.id}`, {
+                    method: "PATCH",
+                    body: JSON.stringify({ password: resetEmailNewPwd }),
                   })
-                  if (exErr) throw exErr
-                  const token = (exData as any)?.token as string
-                  if (!token) throw new Error("Token inválido")
-                  const { error: resetErr } = await insforge.auth.resetPassword({ newPassword: resetEmailNewPwd, otp: token })
-                  if (resetErr) throw resetErr
                   setShowResetEmailDialog(false)
                   setPwdResultOk(true)
-                  setPwdResultMsg(`Contraseña de ${selectedUser.nombre} actualizada exitosamente.`)
+                  setPwdResultMsg(`Contrase��a de ${selectedUser.nombre} actualizada exitosamente.`)
                   setShowPwdResult(true)
                 } catch (err: any) {
                   setShowResetEmailDialog(false)
                   setPwdResultOk(false)
-                  setPwdResultMsg(err?.message || "Código inválido o expirado. Intenta de nuevo.")
+                  setPwdResultMsg(err?.message || "No se pudo actualizar la contrase��a")
                   setShowPwdResult(true)
                 } finally { setResetEmailLoading(false) }
               }}

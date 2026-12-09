@@ -1,7 +1,8 @@
 "use client"
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react"
-import { getInsforge, loadInsforgeSession, clearInsforgeSession, persistInsforgeSession, refreshStoredInsforgeSession } from "@/lib/insforge"
+import { apiFetch, ApiError, clearSession, loadSession, persistSession } from "@/lib/api-client"
+import { getBackend } from "@/lib/backend"
 import { useRealtime } from "@/contexts/realtime-provider"
 import { DEFAULT_ROLE_VIEW_ACCESS, normalizeViewKey, hasCrudPermission, type CrudAction, filterCrudSuffixes } from "@/lib/app-views"
 import { isSuperUser } from "@/lib/super-user"
@@ -83,8 +84,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setPermissionsLoading(true)
     try {
-      const insforge = getInsforge()
-      const { data, error } = await insforge.database
+      const backend = getBackend()
+      const { data, error } = await backend.database
         .from("roles")
         .select("allowed_views")
         .eq("name", normalizedRole)
@@ -156,31 +157,39 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(restored)
         await loadRoleViews(restored.rol)
 
-        // Restaurar sesión InsForge. Sin sesión SDK válida, las edge
-        // functions (usuarios-admin) devuelven 401 y el usuario vería
-        // "logueado" sin poder actuar. Si falla la restauración, forzamos
-        // re-login (igual que el proyecto Palacio Aseo).
+        // Validar el token contra el backend: sin sesión válida forzamos
+        // re-login para que las acciones autenticadas funcionen.
         let sessionOk = false
         try {
-          const insforge = getInsforge()
-          const stored = loadInsforgeSession()
-          if (stored) {
-            sessionOk = await refreshStoredInsforgeSession()
-          } else {
-            const res = await insforge.auth.refreshSession()
-            sessionOk = Boolean(res?.data?.accessToken)
+          if (loadSession()) {
+            const me = await apiFetch<{ user: Record<string, unknown> }>("/auth/me")
+            const row = me.user as Record<string, unknown>
+            sessionOk = Boolean(row?.id)
+
+            if (sessionOk) {
+              restored.nombre = (row.nombre as string) || restored.nombre
+              restored.rol = ((row.rol as string) || restored.rol) as UserRole
+              restored.estado = ((row.estado as string) || restored.estado) as "Activo" | "Inactivo"
+              restored.foto = (row.foto as string) || restored.foto
+              restored.telefono = (row.telefono as string) || restored.telefono
+              restored.email = (row.email as string) || restored.email
+              restored.ultimoAcceso = (row.ultimo_acceso as string) || restored.ultimoAcceso
+              setUser({ ...restored })
+              persistUser(restored)
+            }
           }
         } catch {
           sessionOk = false
         }
+
         if (!sessionOk) {
           if (cancelled) return
           setUser(null)
           setAllowedViews([])
+          clearSession()
           localStorage.removeItem("currentUser")
           return
         }
-
       } catch (err) {
         console.warn("[Auth] Failed to restore session:", err)
         const cached = localStorage.getItem("currentUser")
@@ -211,106 +220,58 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (identificacion: string, password: string): Promise<{ success: boolean; error?: string }> => {
     try {
       setLoading(true)
-      const insforge = getInsforge()
 
-      const { data: rows, error } = await insforge.database
-        .from("usuarios")
-        .select()
-        .eq("identificacion", identificacion)
-        .limit(1)
-
-      if (error) return { success: false, error: "Error de conexión con la base de datos" }
-      if (!rows || rows.length === 0) return { success: false, error: "Usuario no encontrado" }
-
-      const row = rows[0] as Record<string, unknown>
-      if (row.estado !== "Activo") return { success: false, error: "Usuario inactivo. Contacte al administrador." }
-      if (!(row.email as string)) return { success: false, error: "Usuario sin correo configurado. Contacte al administrador." }
-
-      const email = (row.email as string).trim().toLowerCase()
-      const authUserId = (row.auth_user_id as string) || ""
-
-      if (!authUserId) {
-        // Public registration is disabled: only admins can migrate/create auth users.
-        return { success: false, error: "Usuario no migrado. Contacte al administrador." }
-      }
-
-      const { data: authData, error: authError } = await insforge.auth.signInWithPassword({
-        email,
-        password,
+      const res = await apiFetch<{
+        token: string
+        user: Record<string, unknown>
+        allowed_views: string[]
+      }>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ identificacion, password, device_name: "web" }),
       })
 
-      if (authError) {
-        const message = (authError as any)?.message || "Credenciales inválidas"
-        return { success: false, error: message }
-      }
+      persistSession({ token: res.token })
 
-      // Persistir sesión InsForge (access+refresh token) para que las edge
-      // functions sigan funcionando incluso si la cookie de terceros se bloquea.
-      try {
-        const http = insforge.getHttpClient()
-        const mobile = await http.post<{ accessToken?: string; refreshToken?: string }>(
-          "/api/auth/sessions?client_type=mobile",
-          { email, password },
-          { skipAuthRefresh: true }
-        )
-        if (mobile?.accessToken && mobile?.refreshToken) {
-          persistInsforgeSession({ accessToken: mobile.accessToken, refreshToken: mobile.refreshToken })
-          insforge.setAccessToken(mobile.accessToken)
-          http.setRefreshToken(mobile.refreshToken)
-        }
-      } catch {
-        // Non-blocking: la sesión vía cookie del SDK también puede funcionar.
-      }
-
-      const signedId = (authData as any)?.user?.id as string | undefined
-      if (signedId && signedId !== authUserId) {
-        await insforge.auth.signOut()
-        return { success: false, error: "La cuenta autenticada no coincide con el usuario del sistema." }
-      }
-
-      const linkedAuthUserId = signedId || authUserId
-
-      const ultimoAcceso = formatBogotaTimestamp()
-      await insforge.database
-        .from("usuarios")
-        .update({ ultimo_acceso: ultimoAcceso, updated_at: new Date().toISOString() })
-        .eq("id", row.id as string)
+      const row = res.user as Record<string, unknown>
 
       const loggedInUser: Usuario = {
         id: row.id as string,
-        identificacion: row.identificacion as string,
-        nombre: row.nombre as string,
-        email: email,
+        identificacion: (row.identificacion as string) || "",
+        nombre: (row.nombre as string) || "",
+        email: (row.email as string) || "",
         telefono: (row.telefono as string) || "",
         rol: (row.rol as UserRole) || "Vendedor",
-        estado: (row.estado as "Activo" | "Inactivo") || "Activo",
-        ultimoAcceso,
+        estado: ((row.estado as string) || "Activo") as "Activo" | "Inactivo",
+        ultimoAcceso: (row.ultimo_acceso as string) || "-",
         foto: (row.foto as string) || "",
-        auth_user_id: linkedAuthUserId || undefined,
       }
 
       setUser(loggedInUser)
       persistUser(loggedInUser)
 
-      await loadRoleViews(loggedInUser.rol)
+      setRawAllowedViews(res.allowed_views ?? [])
+      setAllowedViews(filterCrudSuffixes(res.allowed_views ?? []))
+      setPermissionsLoading(false)
+
       return { success: true }
     } catch (err) {
-      console.error("Error during login:", err)
-      return { success: false, error: "Error al iniciar sesión. Intente nuevamente." }
+      const message = err instanceof ApiError ? err.message : "Error al iniciar sesión. Intente nuevamente."
+      return { success: false, error: message }
     } finally {
       setLoading(false)
     }
-  }, [persistUser, loadRoleViews])
+  }, [persistUser])
 
   const logout = useCallback(() => {
     try {
-      clearInsforgeSession()
-      void getInsforge().auth.signOut()
+      void apiFetch("/auth/logout", { method: "POST" })
     } catch {
       // ignore
     }
+    clearSession()
     setUser(null)
     setAllowedViews([])
+    setRawAllowedViews([])
     localStorage.removeItem("currentUser")
   }, [])
 
@@ -446,7 +407,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!user?.rol) return
     if (!isConnected) return
 
-    const client = getInsforge()
+    const client = getBackend()
     let cancelled = false
 
     const handleUpdate = () => {
@@ -474,44 +435,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!user?.id) return
 
-    const client = getInsforge()
     let cancelled = false
 
     const refresh = async () => {
       try {
-        const { data, error } = await client.database
-          .from("usuarios")
-          .select("id,identificacion,nombre,email,telefono,rol,estado,ultimo_acceso,foto,auth_user_id")
-          .eq("id", user.id)
-          .limit(1)
+        const res = await apiFetch<{ user: Record<string, unknown> }>("/auth/me")
 
         if (cancelled) return
-        if (error || !data || data.length === 0) return
 
-        const row = data[0] as Record<string, unknown>
+        const row = res.user as Record<string, unknown>
         const next: Usuario = {
           id: (row.id as string) || user.id,
           identificacion: (row.identificacion as string) || user.identificacion,
           nombre: (row.nombre as string) || user.nombre,
           email: (row.email as string) || "",
           telefono: (row.telefono as string) || "",
-          rol: (row.rol as UserRole) || user.rol,
-          estado: (row.estado as "Activo" | "Inactivo") || user.estado,
+          rol: ((row.rol as string) || user.rol) as UserRole,
+          estado: (((row.estado as string) || user.estado) as "Activo" | "Inactivo"),
           ultimoAcceso: (row.ultimo_acceso as string) || user.ultimoAcceso,
           foto: (row.foto as string) || "",
-          auth_user_id: (row.auth_user_id as string) || "",
-          password: user.password,
         }
 
         setUser((prev) => {
           if (!prev) return next
-          // Preserve in-memory password and any fields not returned by DB.
           const merged = { ...prev, ...next, password: prev.password }
           persistUser(merged)
           return merged
         })
 
-        // If the role changed, refresh view permissions.
         if (String(row.rol || "").trim() && String(row.rol) !== String(user.rol)) {
           await loadRoleViews(String(row.rol))
         }
@@ -520,27 +471,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    const handleUpdate = () => { void refresh() }
-
-    // Initial refresh (covers stale localStorage values)
     void refresh()
 
-    // Subscribe only when realtime connection is ready.
-    if (!isConnected) {
-      return () => { cancelled = true }
-    }
-
-    void subscribe("usuarios")
-    client.realtime.on("usuarios:*", handleUpdate)
-    client.realtime.on("UPDATE_usuarios", handleUpdate)
-
-    return () => {
-      cancelled = true
-      client.realtime.off("usuarios:*", handleUpdate)
-      client.realtime.off("UPDATE_usuarios", handleUpdate)
-      unsubscribe("usuarios")
-    }
-  }, [user?.id, user?.rol, isConnected, subscribe, unsubscribe, persistUser, loadRoleViews])
+    return () => { cancelled = true }
+  }, [user?.id, user?.rol, persistUser, loadRoleViews])
 
   return (
     <AuthContext.Provider value={{ user, loading, login, logout, updateUser, isAuthenticated: !!user, permissionsLoading, allowedViews, canAccessView, can }}>

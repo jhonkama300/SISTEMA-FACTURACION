@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Loader2, Plus, Trash2, ShieldCheck, Eye, PenSquare, PlusCircle, XCircle } from "lucide-react"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 import {
   APP_VIEWS,
   CRUD_ACTIONS,
@@ -79,7 +79,7 @@ const CRUD_ICONS: Record<CrudAction, React.ReactNode> = {
 
 export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: () => void }) {
   const { toast } = useToast()
-  const insforge = getInsforge()
+  const backend = getBackend()
 
   const [selectedRoleId, setSelectedRoleId] = useState<string>("")
   const [draftCrud, setDraftCrud] = useState<CrudDraft>({})
@@ -96,7 +96,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
   const [showSaveConfirm, setShowSaveConfirm] = useState(false)
 
   const loadRoles = useCallback(async (): Promise<RoleRow[]> => {
-    const { data, error } = await insforge.database
+    const { data, error } = await backend.database
       .from("roles")
       .select("id,name,description,allowed_views")
       .order("name")
@@ -112,7 +112,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
       description: (r.description as string | null) ?? "",
       allowed_views: Array.isArray(r.allowed_views) ? r.allowed_views.map((v: any) => String(v)) : [],
     }))
-  }, [insforge])
+  }, [backend])
 
   const { data: roles, loading, refetch } = useRealtimeData(loadRoles, ["roles"])
 
@@ -220,7 +220,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
 
     try {
       setCreating(true)
-      const { error } = await insforge.database.from("roles").insert({
+      const { error } = await backend.database.from("roles").insert({
         name,
         description,
         allowed_views: ["/dashboard", "/dashboard:create", "/dashboard:update", "/dashboard:delete"],
@@ -283,7 +283,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
         updates.name = trimmedName
       }
 
-      const { error } = await insforge.database
+      const { error } = await backend.database
         .from("roles")
         .update(updates)
         .eq("id", selectedRole.id)
@@ -291,7 +291,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
       if (error) throw error
 
       if (nameChanged) {
-        const { error: userError } = await insforge.database
+        const { error: userError } = await backend.database
           .from("usuarios")
           .update({ rol: trimmedName, updated_at: new Date().toISOString() })
           .eq("rol", selectedRole.name)
@@ -326,7 +326,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
     try {
       setDeleteBusy(true)
 
-      const { data: inUse } = await insforge.database
+      const { data: inUse } = await backend.database
         .from("usuarios")
         .select("id")
         .eq("rol", selectedRole.name)
@@ -341,7 +341,7 @@ export function RolesPermissionsManager({ onRolesChanged }: { onRolesChanged?: (
         return
       }
 
-      const { error } = await insforge.database.from("roles").delete().eq("id", selectedRole.id)
+      const { error } = await backend.database.from("roles").delete().eq("id", selectedRole.id)
       if (error) throw error
 
       toast({ title: "Rol eliminado", description: "El rol se elimino exitosamente" })

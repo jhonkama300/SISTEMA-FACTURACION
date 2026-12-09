@@ -59,7 +59,7 @@ import {
   Upload,
   FileCheck,
 } from "lucide-react"
-import { getInsforge, generateId, nowISO } from "@/lib/insforge"
+import { getBackend, generateId, nowISO } from "@/lib/backend"
 import { useAuth } from "@/contexts/auth-context"
 import { useToast } from "@/hooks/use-toast"
 import { ProtectedRoute } from "@/components/protected-route"
@@ -194,14 +194,14 @@ export default function GastosPage() {
 
   // Load gastos + proveedores with real-time synchronization
   const loadGastosData = useCallback(async () => {
-    const insforge = getInsforge()
+    const backend = getBackend()
 
     // Load proveedores
-    const { data: proveedoresData } = await insforge.database.from("proveedores").select("id,nombre")
+    const { data: proveedoresData } = await backend.database.from("proveedores").select("id,nombre")
     const proveedoresList = (proveedoresData || []).map((p: Record<string, unknown>) => ({ id: p.id as string, nombre: p.nombre as string }))
 
     // Load gastos
-    const { data: gastosData } = await insforge.database.from("gastos").select().limit(10000000)
+    const { data: gastosData } = await backend.database.from("gastos").select().limit(10000000)
     const gastosList = (gastosData || []).map((row: Record<string, unknown>) => {
       const historialPagos = (row.historial_pagos as Record<string, unknown>[]) || []
       const parsedHistorial = historialPagos.map((pago: Record<string, unknown>) => ({
@@ -293,7 +293,7 @@ export default function GastosPage() {
 
     try {
       setSaving(true)
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       const saldoPendiente = formData.valor - formData.montoPagado
 
@@ -319,7 +319,7 @@ export default function GastosPage() {
 
       const numeroComprobante = `Gas-${Date.now().toString().slice(-8)}`
 
-      await insforge.database.from("gastos").insert({
+      await backend.database.from("gastos").insert({
         nombre: formData.nombre,
         descripcion: formData.descripcion,
         categoria: formData.categoria,
@@ -338,13 +338,13 @@ export default function GastosPage() {
 
       // Update provider debt if provider is selected
       if (proveedorNombre !== "Sin proveedor") {
-        const { data: proveedorData } = await insforge.database.from("proveedores").select().eq("nombre", proveedorNombre).limit(1)
+        const { data: proveedorData } = await backend.database.from("proveedores").select().eq("nombre", proveedorNombre).limit(1)
 
         if (proveedorData && proveedorData.length > 0) {
           const proveedor = proveedorData[0] as Record<string, unknown>
           const nuevaDeuda = (Number(proveedor.deuda) || 0) + saldoPendiente
 
-          await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
+          await backend.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
         }
       }
 
@@ -374,12 +374,12 @@ export default function GastosPage() {
 
     try {
       setSaving(true)
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       const nuevoProveedor = formData.proveedor || "Sin proveedor"
       const proveedorAnterior = selectedGasto.proveedor
 
-      await insforge.database.from("gastos").update({
+      await backend.database.from("gastos").update({
         nombre: formData.nombre,
         descripcion: formData.descripcion,
         categoria: formData.categoria,
@@ -391,24 +391,24 @@ export default function GastosPage() {
 
       if (proveedorAnterior !== nuevoProveedor) {
         if (proveedorAnterior !== "Sin proveedor") {
-          const { data: proveedorAnteriorData } = await insforge.database.from("proveedores").select().eq("nombre", proveedorAnterior).limit(1)
+          const { data: proveedorAnteriorData } = await backend.database.from("proveedores").select().eq("nombre", proveedorAnterior).limit(1)
 
           if (proveedorAnteriorData && proveedorAnteriorData.length > 0) {
             const proveedor = proveedorAnteriorData[0] as Record<string, unknown>
             const nuevaDeuda = Math.max(0, (Number(proveedor.deuda) || 0) - selectedGasto.saldoPendiente)
 
-            await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
+            await backend.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
           }
         }
 
         if (nuevoProveedor !== "Sin proveedor") {
-          const { data: proveedorNuevoData } = await insforge.database.from("proveedores").select().eq("nombre", nuevoProveedor).limit(1)
+          const { data: proveedorNuevoData } = await backend.database.from("proveedores").select().eq("nombre", nuevoProveedor).limit(1)
 
           if (proveedorNuevoData && proveedorNuevoData.length > 0) {
             const proveedor = proveedorNuevoData[0] as Record<string, unknown>
             const nuevaDeuda = (Number(proveedor.deuda) || 0) + selectedGasto.saldoPendiente
 
-            await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
+            await backend.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
           }
         }
       }
@@ -439,20 +439,20 @@ export default function GastosPage() {
 
     try {
       setSaving(true)
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       if (gastoToDelete.proveedor && gastoToDelete.proveedor !== "Sin proveedor") {
-        const { data: proveedorData } = await insforge.database.from("proveedores").select().eq("nombre", gastoToDelete.proveedor).limit(1)
+        const { data: proveedorData } = await backend.database.from("proveedores").select().eq("nombre", gastoToDelete.proveedor).limit(1)
 
         if (proveedorData && proveedorData.length > 0) {
           const proveedor = proveedorData[0] as Record<string, unknown>
           const nuevaDeuda = Math.max(0, (Number(proveedor.deuda) || 0) - gastoToDelete.saldoPendiente)
 
-          await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
+          await backend.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
         }
       }
 
-      await insforge.database.from("gastos").delete().eq("id", gastoToDelete.id)
+      await backend.database.from("gastos").delete().eq("id", gastoToDelete.id)
 
       toast({ title: "Éxito", description: "Gasto eliminado correctamente" })
       setIsDeleteOpen(false)
@@ -491,7 +491,7 @@ export default function GastosPage() {
     
     try {
       setSaving(true)
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       // Upload receipt if provided
       let comprobanteUrl = ""
@@ -499,7 +499,7 @@ export default function GastosPage() {
 
       if (abonoData.comprobante) {
         try {
-          const { uploadToStorage } = await import("@/lib/insforge")
+          const { uploadToStorage } = await import("@/lib/backend")
           comprobanteUrl = await uploadToStorage(
             abonoData.comprobante,
             "comprobantes-pago",
@@ -555,7 +555,7 @@ export default function GastosPage() {
         ...(comprobanteUrl ? [nuevoComprobante] : []),
       ]
 
-      await insforge.database.from("gastos").update({
+      await backend.database.from("gastos").update({
         estado_pago: nuevoEstadoPago,
         monto_pagado: nuevoMontoPagado,
         saldo_pendiente: nuevoSaldoPendiente,
@@ -566,21 +566,21 @@ export default function GastosPage() {
 
       // Update supplier debt
       if (selectedGasto.proveedor && selectedGasto.proveedor !== "Sin proveedor") {
-        const { data: proveedorData } = await insforge.database.from("proveedores").select().eq("nombre", selectedGasto.proveedor).limit(1)
+        const { data: proveedorData } = await backend.database.from("proveedores").select().eq("nombre", selectedGasto.proveedor).limit(1)
 
         if (proveedorData && proveedorData.length > 0) {
           const proveedor = proveedorData[0] as Record<string, unknown>
           const nuevaDeuda = Math.max(0, (Number(proveedor.deuda) || 0) - abonoData.monto)
 
-          await insforge.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
+          await backend.database.from("proveedores").update({ deuda: nuevaDeuda, updated_at: nowISO() }).eq("id", proveedor.id as string)
         }
       }
 
       // If this is a purchase-related expense, also update the compra status if fully paid
       if (selectedGasto.esCompra && selectedGasto.compraId && nuevoEstadoPago === "Pagado") {
-        const { data: compraData } = await insforge.database.from("compras").select("estado").eq("id", selectedGasto.compraId).limit(1)
+        const { data: compraData } = await backend.database.from("compras").select("estado").eq("id", selectedGasto.compraId).limit(1)
         if (compraData && compraData.length > 0 && (compraData[0] as Record<string, unknown>).estado !== "Cancelada") {
-          await insforge.database.from("compras").update({
+          await backend.database.from("compras").update({
             estado: "Recibida",
             updated_at: nowISO(),
           }).eq("id", selectedGasto.compraId)

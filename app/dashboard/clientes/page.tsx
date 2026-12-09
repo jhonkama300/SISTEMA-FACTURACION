@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react"
 import { useAuth } from "@/contexts/auth-context"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 import { isSuperUser } from "@/lib/super-user"
 import { notif } from "@/lib/notifications"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -127,26 +127,26 @@ export default function ClientesPage() {
 
   // Realtime data loading
   const loadClientesData = useCallback(async () => {
-    const insforge = getInsforge()
+    const backend = getBackend()
 
-    // Cargar todos los clientes en páginas de 1000 para superar el límite del SDK
-    let allClientes: any[] = []
-    let offset = 0
+    // Cargar todos los clientes: páginas en paralelo (más rápido que en serie)
     const pageSize = 1000
-    while (true) {
-      const { data: page } = await insforge.database
-        .from("clientes")
-        .select()
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: true })
-        .range(offset, offset + pageSize - 1)
-      if (!page || (page as any[]).length === 0) break
-      allClientes = allClientes.concat(page as any[])
-      if ((page as any[]).length < pageSize) break
-      offset += pageSize
-    }
+    const offsets = [0, 1000, 2000, 3000, 4000, 5000]
 
-    const { data: usuariosData } = await insforge.database.from("usuarios").select("id,nombre,rol").limit(10000000)
+    const paginas = await Promise.all(
+      offsets.map((offset) =>
+        backend.database
+          .from("clientes")
+          .select("id,codigo,poblacion,nombre,negocio,direccion,telefono,nit,vendedor,vendedor_id,estado,created_at")
+          .order("created_at", { ascending: false })
+          .range(offset, offset + pageSize - 1)
+          .then((r: { data: unknown[] }) => (r?.data as any[]) || [])
+          .catch(() => [])
+      )
+    )
+
+    const allClientes = paginas.flat().filter((c) => !!c)
+    const { data: usuariosData } = await backend.database.from("usuarios").select("id,nombre,rol").limit(10000000)
 
     const vendedoresData = (usuariosData as any[] || [])
       .filter(u => !isSuperUser(u.identificacion) && u.rol === "Vendedor")
@@ -263,14 +263,14 @@ export default function ClientesPage() {
       const vendedorId = isVendedor ? user?.id : cliVendedor || ""
       const vendedorNombre = isVendedor ? user?.nombre : vendedores.find(v => v.id === vendedorId)?.nombre || "Sin asignar"
 
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       if (clientes.some(c => c.codigo === codigo)) {
         toast({ title: "Error", description: `El código '${codigo}' ya está en uso`, variant: "destructive" })
         return
       }
 
-      const { error } = await insforge.database.from("clientes").insert([{
+      const { error } = await backend.database.from("clientes").insert([{
         codigo,
         poblacion: cliPoblacion,
         nombre: cliNombre,
@@ -353,8 +353,8 @@ export default function ClientesPage() {
         return
       }
 
-      const insforge = getInsforge()
-      await insforge.database.from("clientes").update({
+      const backend = getBackend()
+      await backend.database.from("clientes").update({
         codigo: cliCodigo,
         poblacion: cliPoblacion,
         nombre: cliNombre,
@@ -401,8 +401,8 @@ export default function ClientesPage() {
     }
     
     try {
-      const insforge = getInsforge()
-      await insforge.database.from("clientes").delete().eq("id", selectedCliente.id)
+      const backend = getBackend()
+      await backend.database.from("clientes").delete().eq("id", selectedCliente.id)
 
       void notif.clienteEliminado(selectedCliente.nombre || "")
       toast({
@@ -425,14 +425,14 @@ export default function ClientesPage() {
 
   const openEditDialog = useCallback((cliente: Cliente) => {
     setSelectedCliente(cliente)
-    setCliCodigo(cliente.codigo)
-    setCliPoblacion(cliente.poblacion)
-    setCliNombre(cliente.nombre)
-    setCliNegocio(cliente.negocio)
-    setCliDireccion(cliente.direccion)
-    setCliTelefono(cliente.telefono)
-    setCliNit(cliente.nit)
-    setCliVendedor(cliente.vendedor_id)
+    setCliCodigo(cliente.codigo || "")
+    setCliPoblacion(cliente.poblacion || "")
+    setCliNombre(cliente.nombre || "")
+    setCliNegocio(cliente.negocio || "")
+    setCliDireccion(cliente.direccion || "")
+    setCliTelefono(cliente.telefono || "")
+    setCliNit(cliente.nit || "")
+    setCliVendedor(cliente.vendedor_id || "")
     setEditClienteOpen(true)
   }, [])
 

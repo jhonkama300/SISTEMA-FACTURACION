@@ -2,7 +2,7 @@
 
 import { ProtectedRoute } from "@/components/protected-route"
 import { useState, useEffect, useCallback, useMemo } from "react"
-import { getInsforge, selectAll } from "@/lib/insforge"
+import { getBackend, selectAll } from "@/lib/backend"
 import { isSuperUser } from "@/lib/super-user"
 import { useToast } from "@/hooks/use-toast"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
@@ -126,8 +126,8 @@ export default function CarguePage() {
 
   // Cargar vendedores
   useEffect(() => {
-    const insforge = getInsforge()
-    insforge.database.from("usuarios")
+    const backend = getBackend()
+    backend.database.from("usuarios")
       .select("identificacion,nombre,rol")
       .eq("rol", "Vendedor")
       .then(({ data }) => {

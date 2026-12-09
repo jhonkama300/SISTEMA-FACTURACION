@@ -53,11 +53,13 @@ import {
   Database,
   Trash2,
   ShoppingCart,
+  Archive,
 } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
 import Image from "next/image"
-import { getInsforge, nowISO, deleteAllBucketFiles, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/insforge"
+import { getBackend, nowISO, deleteAllBucketFiles, uploadToStorage, deleteFromStorage, getStorageObjectKey } from "@/lib/backend"
+import { createFullBackup, downloadBlob, type BackupProgress } from "@/lib/backup"
 import { isSuperUser } from "@/lib/super-user"
 import { defaultFacturaConfig, type FacturaConfig, normalizeFacturaConfig } from "@/lib/factura-config"
 import { useAuth } from "@/contexts/auth-context"
@@ -200,11 +202,14 @@ export default function ConfiguracionPage() {
   const [tableToDelete, setTableToDelete] = useState<string>("")
   const [deleting, setDeleting] = useState(false)
   const [dbResult, setDbResult] = useState<{ success: boolean; message: string; deletedCount: number; deletedFiles: number } | null>(null)
+  const [backupLoading, setBackupLoading] = useState(false)
+  const [backupProgress, setBackupProgress] = useState<BackupProgress | null>(null)
+  const [backupResult, setBackupResult] = useState<{ success: boolean; message: string } | null>(null)
 
   // Load config data function for realtime
   const loadConfigData = useCallback(async () => {
-    const insforge = getInsforge()
-    const { data: configData } = await insforge.database.from("configuracion").select().limit(1)
+    const backend = getBackend()
+    const { data: configData } = await backend.database.from("configuracion").select().limit(1)
     if (configData && configData.length > 0) {
       const data = configData[0] as Record<string, unknown>
       const tipoRaw = (data.login_media_tipo ?? data.login_media_type) as string | undefined
@@ -350,10 +355,10 @@ export default function ConfiguracionPage() {
       })
     } catch (err) {
       console.error("Error uploading login media:", err)
-      setErrorMessage("No se pudo subir el archivo. Verifica el bucket en InsForge.")
+      setErrorMessage("No se pudo subir el archivo. Verifica el bucket en backend.")
       toast({
         title: "Error al subir",
-        description: "No se pudo subir el archivo. Verifica el bucket en InsForge.",
+        description: "No se pudo subir el archivo. Verifica el bucket en backend.",
         variant: "destructive",
       })
     } finally {
@@ -392,10 +397,10 @@ export default function ConfiguracionPage() {
       const previousLoginMediaUrl = originalData.loginMediaUrl
       const nextLoginMediaUrl = formData.loginMediaUrl
 
-      const insforge = getInsforge()
+      const backend = getBackend()
 
       // Update company config - check if row exists
-      const { data: existingData } = await insforge.database.from("configuracion").select("id").limit(1)
+      const { data: existingData } = await backend.database.from("configuracion").select("id").limit(1)
 
       const configPayload = {
         nombre: formData.nombre,
@@ -418,9 +423,9 @@ export default function ConfiguracionPage() {
       }
 
       if (existingData && existingData.length > 0) {
-        await insforge.database.from("configuracion").update(configPayload).eq("id", existingData[0].id as string)
+        await backend.database.from("configuracion").update(configPayload).eq("id", existingData[0].id as string)
       } else {
-        await insforge.database.from("configuracion").insert(configPayload)
+        await backend.database.from("configuracion").insert(configPayload)
       }
 
       setOriginalData(formData)
@@ -514,12 +519,12 @@ export default function ConfiguracionPage() {
   const downloadExistingData = useCallback(async (tab: string) => {
     setImportExportLoading(true)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const fetchAll = async (table: string, select = "*") => {
         let all: any[] = []
         let off = 0
         while (true) {
-          const { data } = await insforge.database.from(table).select(select).range(off, off + 999)
+          const { data } = await backend.database.from(table).select(select).range(off, off + 999)
           if (!data || data.length === 0) break
           all = all.concat(data as any[])
           off += 1000
@@ -633,7 +638,7 @@ export default function ConfiguracionPage() {
     setImportResult(null)
 
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const { rows } = await parseXLSX(importFile)
 
       if (rows.length === 0) {
@@ -654,8 +659,8 @@ export default function ConfiguracionPage() {
       let existingClientCount = 0
       if (importTab === "clientes") {
         const [{ data: usuariosData }, { data: clientesCount }] = await Promise.all([
-          insforge.database.from("usuarios").select(),
-          insforge.database.from("clientes").select("id"),
+          backend.database.from("usuarios").select(),
+          backend.database.from("clientes").select("id"),
         ])
         const vendedoresList = (usuariosData as any[] || [])
           .filter(u => !isSuperUser(u.identificacion) && u.rol === "Vendedor")
@@ -670,7 +675,7 @@ export default function ConfiguracionPage() {
         let all: any[] = []
         let off = 0
         while (true) {
-          const { data } = await insforge.database.from(table).select(select).range(off, off + 999)
+          const { data } = await backend.database.from(table).select(select).range(off, off + 999)
           if (!data || data.length === 0) break
           all = all.concat(data as any[])
           off += 1000
@@ -722,7 +727,7 @@ export default function ConfiguracionPage() {
         let clientesDB: any[] = []
         let cOffset = 0
         while (true) {
-          const { data } = await insforge.database.from("clientes").select("id,codigo,nombre,negocio,direccion,telefono,nit,poblacion,vendedor,vendedor_id").range(cOffset, cOffset + 999)
+          const { data } = await backend.database.from("clientes").select("id,codigo,nombre,negocio,direccion,telefono,nit,poblacion,vendedor,vendedor_id").range(cOffset, cOffset + 999)
           if (!data || data.length === 0) break
           clientesDB = clientesDB.concat(data as any[])
           cOffset += 1000
@@ -810,7 +815,7 @@ export default function ConfiguracionPage() {
         for (let i = 0; i < toInsert.length; i += batchSize) {
           const batch = toInsert.slice(i, i + batchSize)
           try {
-            const { error: insertError } = await insforge.database.from("clientes").insert(batch)
+            const { error: insertError } = await backend.database.from("clientes").insert(batch)
             if (insertError) {
               const msg = typeof insertError === "string" ? insertError : (insertError as any)?.message || (insertError as any)?.error || JSON.stringify(insertError)
               errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${msg}`)
@@ -828,7 +833,7 @@ export default function ConfiguracionPage() {
           const batch = toUpdate.slice(i, i + 10)
           await Promise.all(batch.map(async (item) => {
             try {
-              const { error: updateError } = await insforge.database.from("clientes").update(item.changes).eq("id", item.id)
+              const { error: updateError } = await backend.database.from("clientes").update(item.changes).eq("id", item.id)
               if (updateError) {
                 const msg = typeof updateError === "string" ? updateError : (updateError as any)?.message || JSON.stringify(updateError)
                 errors.push(`Error actualizando ${item.id}: ${msg}`)
@@ -947,7 +952,7 @@ export default function ConfiguracionPage() {
         for (let i = 0; i < toInsert2.length; i += batchSize) {
           const batch = toInsert2.slice(i, i + batchSize)
           try {
-            const { error: e } = await insforge.database.from(importTab).insert(batch)
+            const { error: e } = await backend.database.from(importTab).insert(batch)
             if (e) errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${e.message || JSON.stringify(e)}`)
             else successCount += batch.length
           } catch (err: any) { errors.push(`Insert lote ${Math.floor(i / batchSize) + 1}: ${err.message}`) }
@@ -959,7 +964,7 @@ export default function ConfiguracionPage() {
           const batch = toUpdate2.slice(i, i + 10)
           await Promise.all(batch.map(async (u) => {
             try {
-              const { error: e } = await insforge.database.from(importTab).update(u.changes).eq("id", u.id)
+              const { error: e } = await backend.database.from(importTab).update(u.changes).eq("id", u.id)
               if (e) errors.push(`Error actualizando: ${e.message || JSON.stringify(e)}`)
               else updateCount++
             } catch (err: any) { errors.push(`Error actualizando: ${err.message}`) }
@@ -1029,11 +1034,11 @@ export default function ConfiguracionPage() {
   const loadDbTables = useCallback(async () => {
     setDbLoading(true)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const tables = await Promise.all(
         DELETABLE_TABLES.map(async (t) => {
           try {
-            const { data } = await insforge.database.from(t.name).select("id")
+            const { data } = await backend.database.from(t.name).select("id")
             return { name: t.name, count: data?.length || 0 }
           } catch (err) {
             // Table doesn't exist or error - show 0
@@ -1055,12 +1060,12 @@ export default function ConfiguracionPage() {
     setDeleting(true)
     setDbResult(null)
     try {
-      const insforge = getInsforge()
+      const backend = getBackend()
       const tableInfo = DELETABLE_TABLES.find((t) => t.name === tableToDelete)
       const bucket = tableInfo?.bucket
 
       // Step 1: Count records
-      const { data } = await insforge.database.from(tableToDelete).select("id")
+      const { data } = await backend.database.from(tableToDelete).select("id")
       const count = data?.length || 0
 
       // Step 2: Delete files from associated bucket (if any)
@@ -1079,7 +1084,7 @@ export default function ConfiguracionPage() {
       }
 
       if (count > 0) {
-        await insforge.database.from(tableToDelete).delete().neq("id", "00000000-0000-0000-0000-000000000000")
+        await backend.database.from(tableToDelete).delete().neq("id", "00000000-0000-0000-0000-000000000000")
       }
 
       let message = `Se eliminaron ${count} registros de "${tableToDelete}" exitosamente`
@@ -1116,6 +1121,48 @@ export default function ConfiguracionPage() {
       })
     } finally {
       setDeleting(false)
+    }
+  }
+
+  const handleFullBackup = async () => {
+    if (backupLoading) return
+    setBackupLoading(true)
+    setBackupResult(null)
+    setBackupProgress({ message: "Preparando copia de seguridad...", percent: 0 })
+    try {
+      const { blob, filename, summary } = await createFullBackup((p) => setBackupProgress(p))
+      downloadBlob(blob, filename)
+
+      const totalRows = summary.tables.reduce((acc, t) => acc + t.rows, 0)
+      const totalFiles = summary.storage.reduce((acc, s) => acc + s.files, 0)
+      const sizeMb = (summary.bytes / (1024 * 1024)).toFixed(2)
+      const errorCount =
+        summary.tables.filter((t) => t.error).length + summary.storage.filter((s) => s.error).length
+
+      setBackupResult({
+        success: errorCount === 0,
+        message:
+          `Respaldo generado (${sizeMb} MB): ${summary.tables.length} tablas, ${totalRows} registros, ` +
+          `${summary.authUsers} usuarios de autenticación y ${totalFiles} archivos.` +
+          (errorCount > 0 ? ` ${errorCount} elemento(s) no se pudieron exportar; revisa los archivos .ERROR.txt dentro del ZIP.` : ""),
+      })
+
+      showAlertModal({
+        title: errorCount === 0 ? "Copia de seguridad generada" : "Copia generada con advertencias",
+        description: `Se descargó el archivo ${filename}.`,
+        variant: errorCount === 0 ? "success" : "destructive",
+      })
+    } catch (error: any) {
+      const message = error?.message || "No se pudo generar el respaldo."
+      setBackupResult({ success: false, message })
+      showAlertModal({
+        title: "Error al generar el respaldo",
+        description: message,
+        variant: "destructive",
+      })
+    } finally {
+      setBackupLoading(false)
+      setBackupProgress(null)
     }
   }
 
@@ -1200,7 +1247,7 @@ export default function ConfiguracionPage() {
 
         {/* Main Tabs: Configuracion | Importacion Masiva */}
         <Tabs value={mainTab} onValueChange={setMainTab} className="space-y-6">
-          <TabsList className="grid w-full max-w-3xl grid-cols-4 h-11">
+          <TabsList className="grid w-full max-w-4xl grid-cols-5 h-11">
             <TabsTrigger value="config" className="gap-2 text-sm">
               <Settings className="h-4 w-4" />
               Configuracion
@@ -1216,6 +1263,10 @@ export default function ConfiguracionPage() {
             <TabsTrigger value="database" className="gap-2 text-sm">
               <Database className="h-4 w-4" />
               Gestion BD
+            </TabsTrigger>
+            <TabsTrigger value="backup" className="gap-2 text-sm">
+              <Archive className="h-4 w-4" />
+              Respaldos
             </TabsTrigger>
           </TabsList>
 
@@ -2023,6 +2074,110 @@ export default function ConfiguracionPage() {
                     </TabsContent>
                   ))}
                 </Tabs>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* ─── TAB: Respaldos ────────────────────────────────────────── */}
+          <TabsContent value="backup" className="space-y-6">
+            <Card className="border-0 shadow-lg">
+              <CardHeader className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white rounded-t-lg">
+                <CardTitle className="flex items-center gap-3">
+                  <Archive className="h-6 w-6" />
+                  Copia de seguridad completa
+                </CardTitle>
+                <CardDescription className="text-emerald-100">
+                  Descarga un archivo ZIP con todas las tablas, las cuentas de autenticación y los archivos de Storage.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-6 space-y-6">
+                <Alert className="bg-amber-50 border-amber-200 dark:bg-amber-950/30 dark:border-amber-800">
+                  <AlertTriangle className="h-4 w-4 text-amber-600" />
+                  <AlertDescription className="text-amber-800 dark:text-amber-400 text-sm">
+                    <strong>Información sensible:</strong> el respaldo incluye las cuentas de autenticación (con hashes de contraseña) y todos los archivos de Storage. Guárdalo en un lugar seguro y no lo compartas.
+                  </AlertDescription>
+                </Alert>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-4">
+                    <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-xs font-medium uppercase tracking-wide">
+                      <Table className="h-4 w-4" />
+                      Tablas
+                    </div>
+                    <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">16</p>
+                    <p className="text-xs text-slate-500">Un JSON por cada tabla</p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-4">
+                    <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-xs font-medium uppercase tracking-wide">
+                      <Users className="h-4 w-4" />
+                      Autenticación
+                    </div>
+                    <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">auth.users</p>
+                    <p className="text-xs text-slate-500">Incluye hashes de contraseña</p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-4">
+                    <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 text-xs font-medium uppercase tracking-wide">
+                      <Database className="h-4 w-4" />
+                      Storage
+                    </div>
+                    <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">4</p>
+                    <p className="text-xs text-slate-500">Buckets de archivos</p>
+                  </div>
+                </div>
+
+                {backupResult && (
+                  <Alert className={
+                    backupResult.success
+                      ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800"
+                      : "bg-red-50 border-red-200 dark:bg-red-950/30 dark:border-red-800"
+                  }>
+                    {backupResult.success ? (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    ) : (
+                      <AlertCircle className="h-4 w-4 text-red-600" />
+                    )}
+                    <AlertDescription className={backupResult.success ? "text-emerald-800 dark:text-emerald-400" : "text-red-800 dark:text-red-400"}>
+                      {backupResult.message}
+                    </AlertDescription>
+                  </Alert>
+                )}
+
+                {backupLoading && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-sm text-slate-600 dark:text-slate-400">
+                      <span className="flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {backupProgress?.message || "Generando respaldo..."}
+                      </span>
+                      <span>{backupProgress?.percent ?? 0}%</span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                      <div
+                        className="h-full bg-emerald-600 transition-all duration-300"
+                        style={{ width: `${backupProgress?.percent ?? 0}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <Button
+                  onClick={handleFullBackup}
+                  disabled={backupLoading}
+                  className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700"
+                >
+                  {backupLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  {backupLoading ? "Generando respaldo..." : "Generar y descargar copia de seguridad"}
+                </Button>
+
+                <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-4">
+                  <h4 className="mb-2 text-sm font-semibold text-slate-900 dark:text-white">Contenido del ZIP</h4>
+                  <ul className="space-y-1 font-mono text-xs text-slate-600 dark:text-slate-400">
+                    <li>manifest.json — metadatos, conteos y errores</li>
+                    <li>data/&lt;tabla&gt;.json — una tabla por archivo</li>
+                    <li>auth/users.json — cuentas de autenticación</li>
+                    <li>storage/&lt;bucket&gt;/... — archivos por bucket</li>
+                  </ul>
+                </div>
               </CardContent>
             </Card>
           </TabsContent>

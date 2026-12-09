@@ -55,7 +55,8 @@ import {
   Percent,
   RotateCcw,
 } from "lucide-react"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
+import { apiFetch } from "@/lib/api-client"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -226,14 +227,14 @@ export function AdminDashboard() {
 
   // ─── Helper: fetch all rows with pagination ──────────────────────────────
 
-  const fetchAll = useCallback(async <T>(table: string, pageSize = 1000): Promise<T[]> => {
-    const insf = getInsforge()
+  const fetchAll = useCallback(async <T,>(table: string, columnas = "*", pageSize = 1000): Promise<T[]> => {
+    const insf = getBackend()
     const all: T[] = []
     let offset = 0
     while (true) {
       const { data } = await insf.database
         .from(table)
-        .select()
+        .select(columnas)
         .range(offset, offset + pageSize - 1)
       if (!data || (data as T[]).length === 0) break
       all.push(...(data as T[]))
@@ -246,15 +247,57 @@ export function AdminDashboard() {
   // ─── Data Loading ──────────────────────────────────────────────────────────
 
   const loadDashboardData = useCallback(async (): Promise<DashboardData> => {
-    const insforge = getInsforge()
+    const backend = getBackend()
 
-    const [facturas, compras, productos, entregas, clientes, gastos] = await Promise.all([
-      fetchAll<any>("facturas"),
-      fetchAll<any>("compras"),
-      fetchAll<any>("productos"),
-      fetchAll<any>("entregas"),
-      fetchAll<any>("clientes"),
-      fetchAll<any>("gastos"),
+    // Columnas mínimas: evita descargar snapshots JSON gigantes.
+    const [facturas, compras, productos, entregas, clientes, gastos, reporteVentas] = await Promise.all([
+      fetchAll<any>("facturas", "id,no_factura,fecha,nombre_cliente,cliente,vr_factura,total,anulada").then((rows) =>
+        (rows || []).map((f: any) => ({
+          id: f.id,
+          no_factura: f.no_factura,
+          consecutivo: f.no_factura,
+          fecha: f.fecha,
+          nombre_cliente: f.nombre_cliente,
+          cliente: f.cliente,
+          vr_factura: f.vr_factura,
+          total: f.total,
+          anulada: f.anulada,
+        }))
+      ),
+      fetchAll<any>("compras", "id,fecha,total,proveedor_id,proveedor").then((rows) =>
+        (rows || []).map((c: any) => ({ id: c.id, fecha: c.fecha, total: c.total, proveedor_id: c.proveedor_id, proveedor: c.proveedor }))
+      ),
+      fetchAll<any>("productos", "id,nombre,stock,stock_minimo,precio_venta,precio_compra").then((rows) =>
+        (rows || []).map((p: any) => ({
+          id: p.id,
+          nombre: p.nombre,
+          stock: p.stock,
+          stock_minimo: p.stock_minimo,
+          stockMinimo: p.stock_minimo,
+          precio_venta: p.precio_venta,
+          precioVenta: p.precio_venta,
+          precio_compra: p.precio_compra,
+        }))
+      ),
+      fetchAll<any>("entregas", "id,cliente_nombre,cliente,estado,fecha_entrega,fecha_creacion").then((rows) =>
+        (rows || []).map((e: any) => ({
+          id: e.id,
+          cliente_nombre: e.cliente_nombre,
+          cliente: e.cliente,
+          estado: e.estado,
+          fecha_entrega: e.fecha_entrega,
+          fecha_creacion: e.fecha_creacion,
+        }))
+      ),
+      fetchAll<any>("clientes", "id,vendedor_id").then((rows) =>
+        (rows || []).map((c: any) => ({ id: c.id, vendedor_id: c.vendedor_id }))
+      ),
+      fetchAll<any>("gastos", "id,fecha,valor,categoria").then((rows) =>
+        (rows || []).map((g: any) => ({ fecha: g.fecha, valor: g.valor, categoria: g.categoria }))
+      ),
+      apiFetch<{ data: { top_productos?: any[] } }>(
+        `/reportes/ventas?fecha_from=${encodeURIComponent(dateRange.start.toISOString())}&fecha_to=${encodeURIComponent(dateRange.end.toISOString())}`
+      ).then((r) => r?.data ?? {}).catch(() => ({ top_productos: [] })),
     ])
 
     // Filter by date range
@@ -336,22 +379,11 @@ export function AdminDashboard() {
     ].filter((d) => d.value > 0)
 
     // ─── Chart Data: Top productos vendidos ───────────────────────────────
-    const productoMap: Record<string, { nombre: string; cantidad: number; total: number }> = {}
-    facturas.forEach((f) => {
-      const items = f.items || f.productos || []
-      if (Array.isArray(items)) {
-        items.forEach((item: any) => {
-          const key = item.producto_id || item.nombre || item.id
-          if (!productoMap[key]) productoMap[key] = { nombre: item.nombre || item.producto || "Sin nombre", cantidad: 0, total: 0 }
-          productoMap[key].cantidad += safeNumber(item.cantidad || item.cantidad_vendida)
-          productoMap[key].total += safeNumber(item.total || item.subtotal)
-        })
-      }
-    })
-    const topProductos = Object.values(productoMap)
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 8)
-      .map((p) => ({ name: p.nombre, cantidad: p.cantidad, total: p.total }))
+    const topProductos = (reporteVentas?.top_productos || []).map((p: any) => ({
+      name: p.nombre || "Sin nombre",
+      cantidad: safeNumber(p.cantidad),
+      total: safeNumber(p.total),
+    }))
 
     // ─── Chart Data: Gastos por categoria ─────────────────────────────────
     const gastosCategoriaMap: Record<string, number> = {}

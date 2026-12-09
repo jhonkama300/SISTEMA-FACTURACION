@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useAuth } from "@/contexts/auth-context"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { APP_VIEWS } from "@/lib/app-views"
 import {
@@ -61,10 +61,10 @@ export function DistribuidorDashboard() {
   }, [canEntregas])
 
   const loadData = useCallback(async (): Promise<DistributorDashboardData> => {
-    const insforge = getInsforge()
+    const backend = getBackend()
     if (!canEntregas || !user?.id) return { entregas: [] }
 
-    const { data } = await insforge.database
+    const { data } = await backend.database
       .from("entregas")
       .select("id,consecutivo,cliente_nombre,cliente_direccion,estado,fecha_creacion,fecha_entrega,total,distribuidor_id")
       .eq("distribuidor_id", user.id)

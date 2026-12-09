@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { useAuth } from "@/contexts/auth-context"
 import { useRealtime } from "@/contexts/realtime-provider"
@@ -206,7 +206,7 @@ export function Topbar() {
   const migrateAttemptedRef = useRef(false)
   const errorLoggedRef = useRef(false)
 
-  const formatInsforgeError = (err: unknown) => {
+  const formatBackendError = (err: unknown) => {
     if (!err) return "Unknown error"
     if (typeof err === "string") return err
     if (err instanceof Error) return err.message || String(err)
@@ -235,7 +235,7 @@ export function Topbar() {
     } catch (e) {
       if (!errorLoggedRef.current) {
         errorLoggedRef.current = true
-        console.warn("[Notificaciones] Migración falló:", formatInsforgeError(e))
+        console.warn("[Notificaciones] Migración falló:", formatBackendError(e))
       }
       return false
     }
@@ -243,12 +243,12 @@ export function Topbar() {
 
   const loadNotificaciones = useCallback(async (): Promise<Notificacion[]> => {
     if (!user) return []
-    const insforge = getInsforge()
+    const backend = getBackend()
     let data: unknown = null
     let error: unknown = null
 
     try {
-      const res = await insforge.database
+      const res = await backend.database
         .from("notificaciones")
         .select()
         .order("created_at", { ascending: false })
@@ -264,7 +264,7 @@ export function Topbar() {
       const migrated = await ensureNotificacionesTable()
       if (migrated) {
         try {
-          const retry = await insforge.database
+          const retry = await backend.database
             .from("notificaciones")
             .select()
             .order("created_at", { ascending: false })
@@ -281,7 +281,7 @@ export function Topbar() {
       // Avoid Next.js dev overlay noise; log once as warning with a readable message.
       if (!errorLoggedRef.current) {
         errorLoggedRef.current = true
-        console.warn("[Notificaciones] No se pudieron cargar:", formatInsforgeError(error))
+        console.warn("[Notificaciones] No se pudieron cargar:", formatBackendError(error))
       }
       return []
     }
@@ -387,33 +387,33 @@ export function Topbar() {
   }, [])
 
   const markRead = useCallback(async (id: string) => {
-    const insforge = getInsforge()
-    await insforge.database.from("notificaciones").update({ leida: true }).eq("id", id)
+    const backend = getBackend()
+    await backend.database.from("notificaciones").update({ leida: true }).eq("id", id)
     refetch()
   }, [refetch])
 
   const markAllRead = useCallback(async () => {
-    const insforge = getInsforge()
+    const backend = getBackend()
     const ids = list.filter((n) => !n.leida).map((n) => n.id)
     if (!ids.length) return
     await Promise.all(ids.map((id) =>
-      insforge.database.from("notificaciones").update({ leida: true }).eq("id", id)
+      backend.database.from("notificaciones").update({ leida: true }).eq("id", id)
     ))
     refetch()
   }, [list, refetch])
 
   const deleteNotif = useCallback(async (id: string, e: React.MouseEvent) => {
     e.stopPropagation()
-    const insforge = getInsforge()
-    await insforge.database.from("notificaciones").delete().eq("id", id)
+    const backend = getBackend()
+    await backend.database.from("notificaciones").delete().eq("id", id)
     refetch()
   }, [refetch])
 
   const clearAll = useCallback(async () => {
-    const insforge = getInsforge()
+    const backend = getBackend()
     if (!list.length) return
     await Promise.all(list.map((n) =>
-      insforge.database.from("notificaciones").delete().eq("id", n.id)
+      backend.database.from("notificaciones").delete().eq("id", n.id)
     ))
     refetch()
   }, [list, refetch])

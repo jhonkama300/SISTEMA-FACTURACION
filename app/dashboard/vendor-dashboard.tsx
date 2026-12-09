@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useAuth } from "@/contexts/auth-context"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 import { APP_VIEWS } from "@/lib/app-views"
 import {
@@ -68,11 +68,11 @@ export function VendedorDashboard() {
   }, [canVentas, canClientes])
 
   const loadData = useCallback(async (): Promise<VendorDashboardData> => {
-    const insforge = getInsforge()
+    const backend = getBackend()
 
     const [ventasRes, clientesRes] = await Promise.all([
       canVentas && user?.id
-        ? insforge.database
+        ? backend.database
             .from("ventas")
             .select("id,no_factura,fecha,cliente_nombre,total,vendedor_id")
             .eq("vendedor_id", user.id)
@@ -80,7 +80,7 @@ export function VendedorDashboard() {
             .limit(10000000)
         : Promise.resolve({ data: [] as any[] }),
       canClientes && user?.id
-        ? insforge.database
+        ? backend.database
             .from("clientes")
             .select("id,vendedor_id,created_at")
             .eq("vendedor_id", user.id)

@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useEffect } from "react"
+import { Loader2 } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
@@ -25,8 +26,19 @@ import {
   ClipboardList,
   Calculator,
   Shield,
+  KeyRound,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -37,6 +49,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { apiFetch } from "@/lib/api-client"
+import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/contexts/auth-context"
 import { useCompanyConfig } from "@/contexts/company-config-context"
@@ -46,7 +60,7 @@ import { isSuperUser } from "@/lib/super-user"
 function getPhotoUrl(photo: string | undefined): string {
   if (!photo) return ""
   if (photo.startsWith("http")) return photo
-  return `${process.env.NEXT_PUBLIC_INSFORGE_URL}/api/storage/buckets/usuarios-fotos/objects/${photo}`
+  return photo
 }
 
 const navItems = [
@@ -74,9 +88,59 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
   const { resolvedTheme, setTheme } = useTheme()
   const { user, logout, canAccessView } = useAuth()
   const { config } = useCompanyConfig()
+  const { toast } = useToast()
   const [showLogoutModal, setShowLogoutModal] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
+  const [pwdOpen, setPwdOpen] = useState(false)
+  const [pwdActual, setPwdActual] = useState("")
+  const [pwdNueva, setPwdNueva] = useState("")
+  const [pwdConfirm, setPwdConfirm] = useState("")
+  const [pwdSaving, setPwdSaving] = useState(false)
+  const [pwdError, setPwdError] = useState<string | null>(null)
+
+  const openPwdDialog = () => {
+    setPwdActual("")
+    setPwdNueva("")
+    setPwdConfirm("")
+    setPwdError(null)
+    setPwdOpen(true)
+  }
+
+  const handlePasswordSave = async () => {
+    if (pwdNueva.length < 6) {
+      setPwdError("La nueva contraseña debe tener al menos 6 caracteres")
+      return
+    }
+    if (pwdNueva !== pwdConfirm) {
+      setPwdError("Las contraseñas no coinciden")
+      return
+    }
+
+    try {
+      setPwdSaving(true)
+      setPwdError(null)
+
+      await apiFetch("/auth/password", {
+        method: "PUT",
+        body: JSON.stringify({
+          current_password: pwdActual,
+          password: pwdNueva,
+          password_confirmation: pwdConfirm,
+        }),
+      })
+
+      setPwdOpen(false)
+      toast({
+        title: "Contraseña actualizada",
+        description: "Tus otros dispositivos quedaron cerrados.",
+      })
+    } catch (err) {
+      setPwdError(err instanceof Error ? err.message : "No se pudo actualizar la contraseña")
+    } finally {
+      setPwdSaving(false)
+    }
+  }
 
   const handleLogout = () => {
     logout()
@@ -206,6 +270,20 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
 
             <div className="h-px bg-border mx-4" />
 
+            {/* Cambiar contraseña */}
+            <div className="px-3">
+              <button
+                onClick={() => {
+                  setMobileMoreOpen(false)
+                  openPwdDialog()
+                }}
+                className="flex items-center gap-3 w-full px-4 py-3 rounded-xl text-foreground hover:bg-accent transition-colors"
+              >
+                <KeyRound className="h-5 w-5" />
+                <span className="text-sm font-medium">Cambiar contrasena</span>
+              </button>
+            </div>
+
             {/* Logout */}
             <div className="p-3">
               <button
@@ -329,6 +407,19 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
           })}
         </nav>
 
+        {/* Cambiar contrasena */}
+        <div className={cn("px-4 pt-3", !isExpanded && "px-2")}>
+          <Button
+            variant="outline"
+            className={cn("w-full transition-all shadow-sm", !isExpanded && "px-2")}
+            onClick={openPwdDialog}
+            title="Cambiar contrasena"
+          >
+            <KeyRound className={cn("h-5 w-5 flex-shrink-0", !isExpanded && "h-6 w-6")} />
+            {isExpanded && <span className="ml-2">Cambiar contrasena</span>}
+          </Button>
+        </div>
+
         {/* Logout */}
         <div className={cn("p-4 border-t border-sidebar-border", !isExpanded && "px-2")}>
           <Button
@@ -343,6 +434,74 @@ export function AppSidebar({ onWidthChange }: { onWidthChange?: (width: number) 
           </Button>
         </div>
       </aside>
+
+      {/* ========== CAMBIAR CONTRASEÑA DIALOG ========== */}
+      <Dialog open={pwdOpen} onOpenChange={setPwdOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-primary" />
+              Cambiar contrasena
+            </DialogTitle>
+            <DialogDescription>
+              Al cambiarla se cierran tus otras sesiones activas.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label>Contrasena actual</Label>
+              <Input
+                type="password"
+                value={pwdActual}
+                onChange={(e) => { setPwdActual(e.target.value); setPwdError(null) }}
+                disabled={pwdSaving}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Nueva contrasena</Label>
+              <Input
+                type="password"
+                placeholder="Minimo 6 caracteres"
+                value={pwdNueva}
+                onChange={(e) => { setPwdNueva(e.target.value); setPwdError(null) }}
+                disabled={pwdSaving}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Confirmar nueva contrasena</Label>
+              <Input
+                type="password"
+                value={pwdConfirm}
+                onChange={(e) => { setPwdConfirm(e.target.value); setPwdError(null) }}
+                disabled={pwdSaving}
+              />
+            </div>
+            {pwdError && (
+              <p className="text-sm text-destructive">{pwdError}</p>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setPwdOpen(false)} disabled={pwdSaving}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={handlePasswordSave}
+              disabled={pwdSaving || !pwdActual || pwdNueva.length < 6 || pwdNueva !== pwdConfirm}
+            >
+              {pwdSaving ? (
+                <span className="flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Guardando...
+                </span>
+              ) : (
+                "Guardar contrasena"
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ========== LOGOUT DIALOG ========== */}
       <AlertDialog open={showLogoutModal} onOpenChange={setShowLogoutModal}>

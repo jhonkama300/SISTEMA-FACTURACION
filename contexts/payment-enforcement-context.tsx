@@ -1,7 +1,7 @@
 "use client"
 
 import React, { createContext, useCallback, useContext, useMemo } from "react"
-import { getInsforge } from "@/lib/insforge"
+import { apiFetch } from "@/lib/api-client"
 import { useRealtimeData } from "@/hooks/use-realtime-data"
 
 export interface LicenciaServidor {
@@ -60,15 +60,8 @@ const PaymentEnforcementContext = createContext<PaymentEnforcementContextType | 
 export function PaymentEnforcementProvider({ children }: { children: React.ReactNode }) {
   const loadLicencia = useCallback(async (): Promise<LicenciaServidor> => {
     try {
-      // Leemos via el endpoint server-side porque la anon key del cliente NO
-      // puede leer licencia_servidor (RLS bloquea). El endpoint usa la API
-      // key admin (ik_*) que bypasea RLS.
-      const resp = await fetch("/api/licencia/get", { cache: "no-store" })
-      if (!resp.ok) {
-        console.error("[Licencia] GET /api/licencia/get falló:", resp.status)
-        return DEFAULT_LICENCIA
-      }
-      const json = (await resp.json()) as { row?: Record<string, unknown> | null }
+      // Se lee del backend Laravel; requiere sesión (todos los usuarios).
+      const json = await apiFetch<{ row: Record<string, unknown> | null }>("/licencia")
       const row = json?.row
       if (!row) {
         console.warn("[Licencia] /api/licencia/get devolvió row vacío")
@@ -115,40 +108,19 @@ export function PaymentEnforcementProvider({ children }: { children: React.React
       }
 
       try {
-        // Llamamos al endpoint server-side /api/licencia/update que usa la API
-        // key admin (bypasea RLS). El cliente solo necesita el bearer token del
-        // usuario para que el server valide que es el super user.
-        const insforge = getInsforge()
-        const bearer = insforge.auth.tokenManager.getAccessToken() || ""
+        console.log("[Licencia][update] Enviando via /licencia", { patchKeys: Object.keys(patch) })
 
-        console.log("[Licencia][update] Enviando via /api/licencia/update", {
-          hasBearer: !!bearer,
-          patchKeys: Object.keys(patch),
-        })
-
-        const resp = await fetch("/api/licencia/update", {
+        const parsed = await apiFetch<{ ok: boolean; row?: unknown; error?: string }>("/licencia", {
           method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-          },
           body: JSON.stringify(patch),
         })
 
-        const text = await resp.text()
-        let parsed: any = null
-        try { parsed = JSON.parse(text) } catch { parsed = { raw: text } }
+        console.log("[Licencia][update] Respuesta API", { ok: parsed?.ok })
 
-        console.log("[Licencia][update] Respuesta API", {
-          status: resp.status,
-          ok: parsed?.ok,
-          error: parsed?.error,
-        })
-
-        if (!resp.ok || !parsed?.ok) {
+        if (!parsed?.ok) {
           return {
             ok: false,
-            error: parsed?.error || `Error ${resp.status} al actualizar la licencia`,
+            error: parsed?.error || "Error al actualizar la licencia",
           }
         }
 

@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState, useRef } from "react"
-import { getInsforge } from "@/lib/insforge"
+import { getBackend } from "@/lib/backend"
 
 interface AuthedImageProps {
   src: string | undefined | null
@@ -12,7 +12,7 @@ interface AuthedImageProps {
 }
 
 /**
- * Displays an InsForge storage image using the SDK's download method,
+ * Displays an backend storage image using the SDK's download method,
  * which adds the correct Authorization headers automatically.
  * Falls back to a placeholder if src is empty or load fails.
  */
@@ -38,7 +38,7 @@ export function AuthedImage({ src, fallback = "/placeholder.svg", alt = "", clas
       return
     }
 
-    // Extract bucket and object path from InsForge storage URL
+    // Extract bucket and object path from backend storage URL
     // URL format: https://.../api/storage/buckets/{bucket}/objects/{encoded-path}
     const match = src.match(/\/api\/storage\/buckets\/([^/]+)\/objects\/(.+)$/)
     if (!match) {
@@ -51,9 +51,9 @@ export function AuthedImage({ src, fallback = "/placeholder.svg", alt = "", clas
     const path = decodeURIComponent(match[2])
 
     let cancelled = false
-    const insforge = getInsforge()
+    const backend = getBackend()
 
-    insforge.storage
+    backend.storage
       .from(bucket)
       .download(path)
       .then(({ data, error }) => {
