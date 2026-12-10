@@ -151,6 +151,17 @@ class DbController extends Controller
 
             $datos = $this->normalizarBooleanos($table, $datos);
 
+            $faltantes = array_values(array_diff(
+                $this->camposRequeridos($table),
+                array_keys($datos)
+            ));
+
+            if ($faltantes !== []) {
+                return response()->json([
+                    'error' => 'Faltan campos obligatorios: '.implode(', ', $faltantes),
+                ], 422);
+            }
+
             DB::table($table)->insert($datos);
 
             $creada = DB::table($table)->where('id', $datos['id'] ?? null)->first();
@@ -319,6 +330,25 @@ class DbController extends Controller
      * Divide el valor del filtro `or` en cláusulas separadas por coma,
      * ignorando las comas dentro de paréntesis (ej: codigo.in.("1","2")).
      */
+    /**
+     * Columnas NOT NULL sin valor por defecto (obligatorias al insertar).
+     * Excluye id, timestamps, auto-incrementales y columnas generadas.
+     */
+    private function camposRequeridos(string $table): array
+    {
+        return Cache::remember("db.required_cols.{$table}", 300, function () use ($table) {
+            return collect(Schema::getColumns($table))
+                ->reject(fn ($col) => ($col['nullable'] ?? false) === true)
+                ->reject(fn ($col) => ($col['auto_increment'] ?? false) === true)
+                ->reject(fn ($col) => ($col['generation'] ?? null) !== null)
+                ->reject(fn ($col) => ($col['default'] ?? null) !== null)
+                ->reject(fn ($col) => in_array($col['name'], ['id', 'created_at', 'updated_at'], true))
+                ->pluck('name')
+                ->values()
+                ->all();
+        });
+    }
+
     private function dividirOrFueraParentesis(string $valor): array
     {
         $partes = [];
