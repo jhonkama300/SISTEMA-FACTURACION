@@ -411,7 +411,7 @@ class DbController extends Controller
 
             if ($valor !== null && in_array($tipo, ['date', 'datetime', 'timestamp'], true) && is_string($valor)) {
                 try {
-                    $valor = Carbon::parse($valor)->setTimezone('UTC')->format('Y-m-d H:i:s');
+                    $valor = Carbon::parse($valor)->setTimezone('America/Bogota')->format('Y-m-d H:i:s');
                 } catch (\Throwable) {
                     $valor = null;
                 }

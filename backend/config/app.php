@@ -65,7 +65,7 @@ return [
     |
     */
 
-    'timezone' => 'UTC',
+    'timezone' => 'America/Bogota',
 
     'super_user_identificacion' => env('SUPER_USER_IDENTIFICACION', '1003380205'),
 
