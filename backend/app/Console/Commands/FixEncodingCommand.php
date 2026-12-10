@@ -29,12 +29,95 @@ class FixEncodingCommand extends Command
         'compras' => ['proveedor_nombre', 'proveedor_empresa'],
         'gastos' => ['nombre', 'proveedor', 'categoria'],
         'liquidaciones_gastos' => ['vendedor'],
+        'factura_items' => ['nombre'],
+        'venta_items' => ['nombre'],
+        'entrega_items' => ['nombre'],
+        'devolucion_items' => ['nombre', 'motivo'],
+        'compra_items' => ['nombre'],
+        'gasto_pagos' => ['metodo_pago'],
+        'gasto_comprobantes' => ['nombre_archivo'],
+    ];
+
+    /**
+     * Columnas JSON (snapshots) cuyo contenido tambien puede tener mojibake.
+     */
+    private const JSON_COLUMNS = [
+        'facturas' => ['productos_snapshot'],
+        'entregas' => ['productos_snapshot'],
+        'devoluciones' => ['productos_snapshot'],
+        'ventas' => ['items_snapshot'],
+        'compras' => ['items_snapshot'],
+        'gastos' => ['historial_pagos_snapshot'],
     ];
 
     public function handle(): int
     {
         $dryRun = (bool) $this->option('dry-run');
         $totalFixed = 0;
+
+        // Columnas JSON (snapshots)
+        foreach (self::JSON_COLUMNS as $table => $columns) {
+            if (! Schema::hasTable($table)) {
+                continue;
+            }
+
+            $existing = array_intersect($columns, Schema::getColumnListing($table));
+
+            if (empty($existing)) {
+                continue;
+            }
+
+            $rows = DB::table($table)->select(array_merge(['id'], $existing))->get();
+
+            if ($rows->isEmpty()) {
+                continue;
+            }
+
+            $updates = [];
+
+            foreach ($rows as $row) {
+                foreach ($existing as $column) {
+                    $value = $row->{$column};
+
+                    if (empty($value) || ! is_string($value)) {
+                        continue;
+                    }
+
+                    if (! $this->hasMojibake($value)) {
+                        continue;
+                    }
+
+                    $decodificado = json_decode($value, true);
+
+                    if (! is_array($decodificado)) {
+                        continue;
+                    }
+
+                    $fijo = $this->fixArray($decodificado);
+                    $json = json_encode($fijo, JSON_UNESCAPED_UNICODE);
+
+                    if ($json !== null && $json !== $value) {
+                        $updates[$row->id][$column] = $json;
+                    }
+                }
+            }
+
+            if (empty($updates)) {
+                $this->line("  {$table} (snapshot): sin cambios");
+
+                continue;
+            }
+
+            $this->line("  {$table} (snapshot): ".count($updates).' registros con mojibake');
+
+            if (! $dryRun) {
+                foreach ($updates as $id => $data) {
+                    DB::table($table)->where('id', $id)->update($data);
+                }
+            }
+
+            $totalFixed += count($updates);
+        }
 
         foreach (self::TABLES as $table => $columns) {
             if (! Schema::hasTable($table)) {
@@ -124,6 +207,32 @@ class FixEncodingCommand extends Command
         );
 
         return (bool) preg_match('/[^\x00-\x7F]/', $cleaned);
+    }
+
+    /**
+     * Aplica fixEncoding recursivamente a strings dentro de arrays/JSON.
+     */
+    private function fixArray(array $datos): array
+    {
+        $resultado = [];
+
+        foreach ($datos as $clave => $valor) {
+            if (is_array($valor)) {
+                $resultado[$clave] = $this->fixArray($valor);
+
+                continue;
+            }
+
+            if (is_string($valor) && $this->hasMojibake($valor)) {
+                $resultado[$clave] = $this->fixEncoding($valor);
+
+                continue;
+            }
+
+            $resultado[$clave] = $valor;
+        }
+
+        return $resultado;
     }
 
     /**
