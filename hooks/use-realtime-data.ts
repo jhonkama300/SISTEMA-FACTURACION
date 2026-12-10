@@ -3,6 +3,7 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo } from "react"
 import { getBackend } from "@/lib/backend"
+import { getToken } from "@/lib/api-client"
 import { useRealtime } from "@/contexts/realtime-provider"
 
 /**
@@ -35,6 +36,12 @@ export function useRealtimeData<T>(
 
   // Load data function with queue for pending refetches
   const loadData = useCallback(async () => {
+    // Sin sesión no hay nada que cargar (evita 401 ruidosos al cerrar sesión)
+    if (typeof window !== "undefined" && !getToken()) {
+      setLoading(false)
+      return
+    }
+
     if (loadingRef.current) {
       pendingRefetch.current = true
       return
