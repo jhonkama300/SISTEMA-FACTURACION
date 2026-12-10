@@ -1566,7 +1566,7 @@ export default function FacturacionPage() {
           descuentoVal: { x: margin + 135, w: 22 },
           total: { x: margin + 157, w: contentWidth - 157 }
         }
-        const rowH = 6.0
+      const rowH = 6.0
         pdf.setFillColor(...PRIMARY)
         pdf.rect(margin, yPos, contentWidth, rowH, "F")
         pdf.setFont("helvetica", "bold")
@@ -1747,11 +1747,13 @@ export default function FacturacionPage() {
         total: { x: margin + 157, w: contentWidth - 157 }
       }
 
-      const rowH = 6.0
+      const rowH = productos.some((p: any) => (p.cantidadDevuelta || 0) > 0) ? 8.0 : 6.0
 
       // Pre-calcular bruto total para distribuir descuento global proporcionalmente
+      // usa la cantidad ORIGINAL (cantidad pendiente + devuelta) para que el
+      // subtotal represente la factura tal como se facturó originalmente
       const totalBrutoProductos = productos.reduce((s: number, p: any) => {
-        return s + (p.cantidad || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0)
+        return s + ((p.cantidad || 0) + (p.cantidadDevuelta || 0)) * (p.precioUnitario || p.precio || p.vrVenta || 0)
       }, 0)
       const descuentoGlobalTotal = factura.descuentoGlobal || 0
 
@@ -1920,8 +1922,8 @@ export default function FacturacionPage() {
       pdf.line(totalsX, y, pageWidth - margin, y)
       y += 2
 
-      // Total final
-      const totalFinal = Math.max(0, factura.total || 0)
+      // Total final = original - nota credito (devoluciones)
+      const totalFinal = Math.max(0, (factura.total || 0) - totalDevuelto)
       const totalBoxH = 9
 
       pdf.setFillColor(...SUCCESS)

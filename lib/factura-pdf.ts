@@ -298,10 +298,12 @@ export async function generateFacturaPdfBlob(
     descuentoVal: { x: margin + 135, w: 22 },
     total: { x: margin + 157, w: contentWidth - 157 }
   }
-  const rowH = 6.0
+  const rowH = productos.some((p: any) => (p.cantidadDevuelta || 0) > 0) ? 8.0 : 6.0
 
+  // Cantidad ORIGINAL (pendiente + devuelta) para que el subtotal represente
+  // la factura tal como se facturó originalmente
   const totalBrutoProductos = productos.reduce((s: number, p: any) => {
-    return s + (p.cantidad || 0) * (p.precioUnitario || p.precio || p.vrVenta || 0)
+    return s + ((p.cantidad || 0) + (p.cantidadDevuelta || 0)) * (p.precioUnitario || p.precio || p.vrVenta || 0)
   }, 0)
   const descuentoGlobalTotal = f.descuentoGlobal || 0
 
