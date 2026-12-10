@@ -218,6 +218,18 @@ class WriteThenable {
 }
 
 class DbAdapter {
+  async rpc(name: string, args?: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> {
+    try {
+      const res = await apiFetch<{ data: unknown }>(`/rpc/${name}`, {
+        method: "POST",
+        body: JSON.stringify(args ?? {}),
+      })
+      return { data: res?.data ?? null, error: null }
+    } catch (err) {
+      return { data: null, error: err }
+    }
+  }
+
   from(table: string) {
     const dbTable = new DbTable(table)
 
