@@ -10,6 +10,8 @@ class DbTables
      * read_all = lectura permitida a cualquier usuario autenticado.
      * read_grants = módulos alternativos que habilitan la lectura (ej: el POS
      *               de ventas necesita buscar productos).
+     * grants = módulos alternativos que habilitan la misma acción CRUD
+     *          (ej: el rol de entregas puede crear devoluciones).
      *
      * @var array<string, array{module: string, renames: array<string, string>, read_all?: bool, read_grants?: list<string>}>
      */
@@ -60,6 +62,7 @@ class DbTables
             'module' => 'devoluciones',
             'renames' => ['productos' => 'productos_snapshot'],
             'read_grants' => ['devoluciones', 'ventas', 'facturacion', 'entregas'],
+            'grants' => ['entregas', 'ventas', 'facturacion'],
         ],
         'compras' => [
             'module' => 'compras',

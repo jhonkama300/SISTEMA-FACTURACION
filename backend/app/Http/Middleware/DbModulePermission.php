@@ -42,6 +42,16 @@ class DbModulePermission
             }
         } else {
             $allowed = $user->can($module.'.'.$action);
+
+            if (! $allowed) {
+                foreach ($config['grants'] ?? [] as $grant) {
+                    if ($user->can($grant.'.'.$action)) {
+                        $allowed = true;
+
+                        break;
+                    }
+                }
+            }
         }
 
         if (! $allowed) {
