@@ -338,6 +338,15 @@ export default function LiquidacionesPage() {
     return { costos: {} as Record<string, number>, precios: {} as Record<string, { base: number; p1: number; p2: number; p3: number; p4: number }>, porcentajes: {} as Record<string, number> }
   }, [])
   const { data: productosData } = useRealtimeData(loadProductos, ["productos"])
+
+  // ── Cargar devoluciones para descontar cantidades devueltas en comisiones ──
+  const loadDevolucionesCom = useCallback(async () => {
+    const data = await selectAll<Record<string, unknown>>("devoluciones", {
+      columns: "id, factura_id, productos",
+    })
+    return data || []
+  }, [])
+  const { data: devolucionesCom } = useRealtimeData(loadDevolucionesCom, ["devoluciones"])
   useEffect(() => {
     if (productosData) {
       setProductosCostos(productosData.costos)
@@ -603,6 +612,23 @@ export default function LiquidacionesPage() {
   // ── Comisiones ──
   const comisionRows = useMemo(() => {
     const rows: ComisionRow[] = []
+
+    // Mapa de cantidades devueltas por factura/producto (devoluciones aprobadas)
+    const devPorFactura = new Map<string, Map<string, number>>()
+    for (const d of (devolucionesCom || []) as any[]) {
+      const fid = String(d.factura_id || "")
+      if (!fid) continue
+      let inner = devPorFactura.get(fid)
+      if (!inner) {
+        inner = new Map()
+        devPorFactura.set(fid, inner)
+      }
+      for (const p of (d.productos || []) as any[]) {
+        const key = `${String(p.codigo || "").trim()}|${String(p.nombre || "").trim()}`
+        inner.set(key, (inner.get(key) || 0) + Number(p.cantidadDevuelta || p.cantidad || 0))
+      }
+    }
+
     for (const grupo of comGruposFiltrados) {
       for (const f of grupo.facturas) {
         if ((f.vrDevolucion || 0) >= (f.vrFactura || 0)) continue
@@ -618,9 +644,16 @@ export default function LiquidacionesPage() {
             : (/^\d+$/.test(codigo) ? String(parseInt(codigo, 10)) : codigo)
           const cantidad = p.cantidad || 0
           const vrVenta = p.precioUnitario || 0
-          const totalVenta = (p.total || (cantidad * vrVenta)) * ajuste
+
+          // Descontar lo devuelto de este producto en esta factura
+          const devuelto = devPorFactura.get(f.id)?.get(`${codigo}|${String(p.nombre || "").trim()}`) || 0
+          const cantidadNeta = Math.max(0, cantidad - devuelto)
+          if (cantidadNeta === 0) continue
+
+          const baseTotal = p.total || (cantidad * vrVenta)
+          const totalVenta = cantidad > 0 ? baseTotal * (cantidadNeta / cantidad) * ajuste : 0
           const vrCosto = codigoKey ? (productosCostos[codigoKey] || 0) : 0
-          const totalCosto = cantidad * vrCosto
+          const totalCosto = cantidadNeta * vrCosto
           const pctProducto = codigoKey ? (productosPorcentajes[codigoKey] || 0) : 0
           const pctEfectivo = pctProducto > 0 ? pctProducto : 0
           const comision = totalVenta * (pctEfectivo / 100)
@@ -657,7 +690,7 @@ export default function LiquidacionesPage() {
       }
     }
     return rows.sort((a, b) => a.vendedor.localeCompare(b.vendedor) || a.codigo.localeCompare(b.codigo))
-  }, [comGruposFiltrados, productosCostos, productosPrecios, productosPorcentajes])
+  }, [comGruposFiltrados, productosCostos, productosPrecios, productosPorcentajes, devolucionesCom])
 
   // ── Export PDF ──
   const exportPDF = useCallback(async () => {
