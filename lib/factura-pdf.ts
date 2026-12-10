@@ -409,7 +409,7 @@ export async function generateFacturaPdfBlob(
   pdf.line(totalsX, y, pageWidth - margin, y)
   y += 2
 
-  const totalFinal = Math.max(0, f.total || 0)
+  const totalFinal = Math.max(0, (f.total || 0) - totalDevuelto)
   const totalBoxH = 9
   pdf.setFillColor(...SUCCESS)
   pdf.roundedRect(totalsX, y, totalsW, totalBoxH, 2, 2, "F")

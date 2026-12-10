@@ -2494,10 +2494,12 @@ export default function FacturacionPage() {
                           {factura.devolucionEstado === "Aprobada" ? (
                             <div className="text-right">
                               <p className="text-sm text-slate-400 line-through">
-                                {formatCurrency(factura.subtotal || 0)}
+                                {formatCurrency(factura.vrFactura || factura.subtotal || 0)}
                               </p>
                               <p className="text-lg font-bold text-emerald-700 dark:text-emerald-400">
-                                {formatCurrency(factura.total || 0)}
+                                {formatCurrency(
+                                  Math.max(0, (factura.vrFactura || factura.total || 0) - (factura.totalDevuelto || 0))
+                                )}
                               </p>
                               <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
                                 NOTA CRÉDITO - {formatCurrency(factura.totalDevuelto || 0)}
@@ -2877,7 +2879,9 @@ export default function FacturacionPage() {
                       <span className="font-bold text-white text-sm tracking-widest uppercase">Total Factura</span>
                     </div>
                     <span className="font-extrabold text-white text-xl tabular-nums">
-                      {formatCurrency(selectedFactura.total || 0)}
+                      {formatCurrency(
+                        Math.max(0, (selectedFactura.vrFactura || selectedFactura.total || 0) - (selectedFactura.totalDevuelto || 0))
+                      )}
                     </span>
                   </div>
                 </div>
