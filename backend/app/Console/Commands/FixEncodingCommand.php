@@ -48,6 +48,7 @@ class FixEncodingCommand extends Command
         'ventas' => ['items_snapshot'],
         'compras' => ['items_snapshot'],
         'gastos' => ['historial_pagos_snapshot'],
+        'configuracion' => ['factura_config'],
     ];
 
     public function handle(): int
@@ -196,6 +197,11 @@ class FixEncodingCommand extends Command
      */
     private function hasMojibake(string $value): bool
     {
+        // URL-encoding de bytes UTF-8 (ej: est%C3%A1)
+        if (preg_match('/%C[23]/i', $value)) {
+            return true;
+        }
+
         if (! preg_match('/[^\x00-\x7F]/', $value)) {
             return false;
         }
@@ -242,6 +248,15 @@ class FixEncodingCommand extends Command
     private function fixEncoding(string $value): string
     {
         $fixed = $value;
+
+        // Texto con URL-encoding de bytes UTF-8 (ej: "est%C3%A1" -> "está")
+        if (preg_match('/%C[23]/i', $fixed)) {
+            $decodificado = urldecode($fixed);
+
+            if ($decodificado !== $fixed && mb_check_encoding($decodificado, 'UTF-8')) {
+                $fixed = $decodificado;
+            }
+        }
 
         for ($i = 0; $i < 8; $i++) {
             if (! $this->hasMojibake($fixed)) {
