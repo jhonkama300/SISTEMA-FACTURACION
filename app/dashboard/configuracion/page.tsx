@@ -1,6 +1,7 @@
 "use client"
 
 import { ProtectedRoute } from "@/components/protected-route"
+import { resolveImageUrl } from "@/lib/api-client"
 import React, { useState, useRef, useCallback, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -1458,7 +1459,7 @@ export default function ConfiguracionPage() {
               <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl border border-border bg-muted/30">
                 {formData.loginMediaTipo === "video" && formData.loginMediaUrl ? (
                   <video
-                    src={formData.loginMediaUrl}
+                    src={resolveImageUrl(formData.loginMediaUrl)}
                     className="absolute inset-0 h-full w-full object-cover"
                     muted
                     loop
@@ -1468,7 +1469,7 @@ export default function ConfiguracionPage() {
                   />
                 ) : (
                   <img
-                    src={formData.loginMediaUrl || "/images/login-bg.jpg"}
+                    src={resolveImageUrl(formData.loginMediaUrl) || "/images/login-bg.jpg"}
                     alt="Media del login"
                     className="absolute inset-0 h-full w-full object-cover"
                   />
