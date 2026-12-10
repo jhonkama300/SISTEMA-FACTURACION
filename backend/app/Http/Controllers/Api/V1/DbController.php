@@ -164,6 +164,10 @@ class DbController extends Controller
 
             DB::table($table)->insert($datos);
 
+            if ($table === 'devoluciones') {
+                $this->aplicarDevolucionAFactura($datos);
+            }
+
             $creada = DB::table($table)->where('id', $datos['id'] ?? null)->first();
             $resultados[] = $this->salir($table, (array) ($creada ?? $datos), $config['renames']);
         }
@@ -193,9 +197,57 @@ class DbController extends Controller
 
         $afectadas = (clone $query)->count();
 
+        // Para devoluciones: detectar transicion de estado hacia Aprobada
+        $aprobadas = [];
+        if ($table === 'devoluciones' && ($datos['estado'] ?? null) === 'Aprobada') {
+            $aprobadas = (clone $query)
+                ->where('estado', '!=', 'Aprobada')
+                ->get(['id'])
+                ->pluck('id')
+                ->all();
+        }
+
         $query->update($datos);
 
+        if ($aprobadas !== []) {
+            foreach ($aprobadas as $id) {
+                $fila = (array) DB::table($table)->where('id', $id)->first();
+
+                if (($fila['estado'] ?? null) === 'Aprobada') {
+                    $this->aplicarDevolucionAFactura($fila);
+                }
+            }
+        }
+
         return response()->json(['data' => ['affected' => $afectadas], 'error' => null]);
+    }
+
+    /**
+     * Aplica los totales de una devolucion aprobada a su factura
+     * (equivale a DevolucionController::aprobar para inserciones directas
+     * por el adaptador /db).
+     */
+    private function aplicarDevolucionAFactura(array $devolucion): void
+    {
+        $facturaId = $devolucion['factura_id'] ?? null;
+        $total = (float) ($devolucion['total'] ?? 0);
+
+        if (empty($facturaId) || $total <= 0) {
+            return;
+        }
+
+        $factura = DB::table('facturas')->where('id', $facturaId)->first();
+
+        if ($factura === null) {
+            return;
+        }
+
+        DB::table('facturas')->where('id', $facturaId)->update([
+            'vr_devolucion' => round((float) $factura->vr_devolucion + $total, 2),
+            'total_devuelto' => round((float) $factura->total_devuelto + $total, 2),
+            'devolucion_estado' => 'Aprobada',
+            'devolucion_id' => $devolucion['id'] ?? null,
+        ]);
     }
 
     public function destroy(Request $request, string $table): JsonResponse
