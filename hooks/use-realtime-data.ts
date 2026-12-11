@@ -33,9 +33,11 @@ export function useRealtimeData<T>(
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
   const loadingRef = useRef(false)
   const pendingRefetch = useRef(false)
+  const pendingSilentRef = useRef(false)
 
   // Load data function with queue for pending refetches
-  const loadData = useCallback(async () => {
+  // silent=true: refresca en segundo plano sin tocar `loading` (la tabla no "parpadea")
+  const loadData = useCallback(async (silent = false) => {
     // Sin sesión no hay nada que cargar (evita 401 ruidosos al cerrar sesión)
     if (typeof window !== "undefined" && !getToken()) {
       setLoading(false)
@@ -44,10 +46,11 @@ export function useRealtimeData<T>(
 
     if (loadingRef.current) {
       pendingRefetch.current = true
+      pendingSilentRef.current = pendingSilentRef.current || silent
       return
     }
     loadingRef.current = true
-    setLoading(true)
+    if (!silent) setLoading(true)
     try {
       const result = await loadFn()
       setData(result)
@@ -55,11 +58,13 @@ export function useRealtimeData<T>(
     } catch (error) {
       console.error("[Realtime] Error loading data:", error)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
       loadingRef.current = false
       if (pendingRefetch.current) {
+        const siguienteSilencioso = pendingSilentRef.current
         pendingRefetch.current = false
-        loadData()
+        pendingSilentRef.current = false
+        loadData(siguienteSilencioso)
       }
     }
   }, [loadFn])
@@ -100,7 +105,7 @@ export function useRealtimeData<T>(
           if (!mounted) return
           if (debounceTimer) clearTimeout(debounceTimer)
           debounceTimer = setTimeout(async () => {
-            if (mounted) await loadData()
+            if (mounted) await loadData(true)
           }, DEBOUNCE_MS)
         }
 
