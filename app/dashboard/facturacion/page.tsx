@@ -152,15 +152,48 @@ export default function FacturacionPage() {
   const autoOpenRef = useRef<string | null>(searchParams.get("preview"))
 
   const [facturas, setFacturas] = useState<Factura[]>([])
-  const [searchText, setSearchText] = useState("")
-  const [filterVendedor, setFilterVendedor] = useState("todos")
-  const [filterEstado, setFilterEstado] = useState("todos")
-  const [filterMetodoPago, setFilterMetodoPago] = useState("todos")
-  const [filterCondicion, setFilterCondicion] = useState("todos")
-  const [filterDesde, setFilterDesde] = useState("")
-  const [filterHasta, setFilterHasta] = useState("")
+  // Filtros persistidos en localStorage: sobreviven al F5
+  const FILTROS_FACTURACION_KEY = "facturacion_filtros_v1"
+
+  const cargarFiltrosGuardados = () => {
+    try {
+      const raw = localStorage.getItem(FILTROS_FACTURACION_KEY)
+      return raw ? (JSON.parse(raw) as Record<string, string>) : null
+    } catch {
+      return null
+    }
+  }
+
+  const guardados = cargarFiltrosGuardados()
+  const [searchText, setSearchText] = useState(guardados?.searchText ?? "")
+  const [filterVendedor, setFilterVendedor] = useState(guardados?.filterVendedor ?? "todos")
+  const [filterEstado, setFilterEstado] = useState(guardados?.filterEstado ?? "todos")
+  const [filterMetodoPago, setFilterMetodoPago] = useState(guardados?.filterMetodoPago ?? "todos")
+  const [filterCondicion, setFilterCondicion] = useState(guardados?.filterCondicion ?? "todos")
+  const [filterDesde, setFilterDesde] = useState(guardados?.filterDesde ?? "")
+  const [filterHasta, setFilterHasta] = useState(guardados?.filterHasta ?? "")
   const [currentPage, setCurrentPage] = useState(1)
   const PAGE_SIZE = 20
+
+  // Guardar filtros en localStorage cada vez que cambian (para que sobrevivan al F5)
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        FILTROS_FACTURACION_KEY,
+        JSON.stringify({
+          searchText,
+          filterVendedor,
+          filterEstado,
+          filterMetodoPago,
+          filterCondicion,
+          filterDesde,
+          filterHasta,
+        }),
+      )
+    } catch {
+      // localStorage no disponible: ignorar
+    }
+  }, [searchText, filterVendedor, filterEstado, filterMetodoPago, filterCondicion, filterDesde, filterHasta])
 
   // Detail dialog
   const [selectedFactura, setSelectedFactura] = useState<Factura | null>(null)
