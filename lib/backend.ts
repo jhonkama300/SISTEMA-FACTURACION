@@ -37,23 +37,224 @@ export function clearBackendSession(): void {
 
 type Filter = { op: "eq" | "gte" | "lte" | "neq" | "like"; column: string; value: unknown }
 
-class RealtimeStub {
-  async connect(): Promise<void> {}
+type RealtimeHandler = (payload?: unknown) => void
 
-  async disconnect(): Promise<void> {}
+// Clave pública de Reverb (no es secreta; puede sobreescribirse por env).
+const REVERB_APP_KEY =
+  process.env.NEXT_PUBLIC_REVERB_APP_KEY || "revkey3842c8945c4144a8cf7b24b81bce9005bf88694d86676d18"
 
-  on(_event: string, _handler: () => void): void {}
+function realtimeUrl(): string | null {
+  if (typeof window === "undefined") return null
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api/v1"
+  let base: URL
+  try {
+    base = new URL(apiUrl)
+  } catch {
+    return null
+  }
+  const protocolo = base.protocol === "https:" ? "wss" : "ws"
+  return `${protocolo}://${base.host}/app/${REVERB_APP_KEY}?protocol=7&client=facturacion&version=8.4.7&flash=false`
+}
 
-  off(_event: string, _handler: () => void): void {}
+/**
+ * Cliente realtime mínimo compatible con el protocolo Pusher que habla Reverb.
+ * Los eventos llegan desde el backend (canales públicos por nombre de tabla,
+ * p.ej. "ventas" con eventos INSERT_ventas / UPDATE_ventas / DELETE_ventas).
+ */
+class RealtimeClient {
+  private ws: WebSocket | null = null
+  private listeners = new Map<string, Set<RealtimeHandler>>()
+  private connectionListeners = new Map<string, Set<RealtimeHandler>>()
+  private channels = new Set<string>()
+  private connecting: Promise<void> | null = null
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private attempts = 0
+  private closedByUser = false
 
-  async subscribe(_channel: string): Promise<void> {}
+  async connect(): Promise<void> {
+    if (typeof window === "undefined") return
+    if (this.ws?.readyState === WebSocket.OPEN) return
+    if (this.connecting) return this.connecting
 
-  async unsubscribe(_channel: string): Promise<void> {}
+    const url = realtimeUrl()
+    if (!url) return
 
+    this.closedByUser = false
+
+    this.connecting = new Promise<void>((resolve) => {
+      let settled = false
+      const finalizar = () => {
+        if (settled) return
+        settled = true
+        clearTimeout(limite)
+        this.connecting = null
+        resolve()
+      }
+      const limite = setTimeout(finalizar, 4000)
+
+      try {
+        const ws = new WebSocket(url)
+        this.ws = ws
+
+        ws.onmessage = (event) => {
+          const mensaje = this.parseMessage(event.data)
+          if (!mensaje) return
+
+          const nombre = String(mensaje.event ?? "")
+
+          if (nombre === "pusher:connection_established") {
+            this.attempts = 0
+            for (const canal of this.channels) {
+              this.sendRaw({ event: "pusher:subscribe", data: { channel: canal } })
+            }
+            this.emitirConexion("connect")
+            finalizar()
+            return
+          }
+
+          if (nombre === "pusher:ping") {
+            this.sendRaw({ event: "pusher:pong", data: {} })
+            return
+          }
+
+          if (nombre.startsWith("pusher:")) return
+
+          this.dispatch(nombre, mensaje.data, String(mensaje.channel ?? ""))
+        }
+
+        ws.onerror = () => finalizar()
+
+        ws.onclose = () => {
+          this.ws = null
+          finalizar()
+          this.emitirConexion("disconnect")
+          if (!this.closedByUser) this.programarReconexion()
+        }
+      } catch {
+        finalizar()
+      }
+    })
+
+    return this.connecting
+  }
+
+  async disconnect(): Promise<void> {
+    this.closedByUser = true
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    try {
+      this.ws?.close()
+    } catch {
+      // ignorar
+    }
+    this.ws = null
+  }
+
+  on(event: string, handler: RealtimeHandler): void {
+    if (event === "connect" || event === "disconnect") {
+      if (!this.connectionListeners.has(event)) this.connectionListeners.set(event, new Set())
+      this.connectionListeners.get(event)!.add(handler)
+      return
+    }
+    if (!this.listeners.has(event)) this.listeners.set(event, new Set())
+    this.listeners.get(event)!.add(handler)
+  }
+
+  off(event: string, handler: RealtimeHandler): void {
+    const registro = event === "connect" || event === "disconnect" ? this.connectionListeners : this.listeners
+    registro.get(event)?.delete(handler)
+  }
+
+  async subscribe(channel: string): Promise<void> {
+    this.channels.add(channel)
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.sendRaw({ event: "pusher:subscribe", data: { channel } })
+    } else {
+      await this.connect()
+    }
+  }
+
+  async unsubscribe(channel: string): Promise<void> {
+    this.channels.delete(channel)
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.sendRaw({ event: "pusher:unsubscribe", data: { channel } })
+    }
+  }
+
+  /**
+   * En este backend la difusión la hace el servidor al escribir en la BD,
+   * así que publicar desde el navegador no es necesario (idempotente).
+   */
   async publish(channel: string, event: string, payload: unknown): Promise<void> {
     void channel
     void event
     void payload
+  }
+
+  private dispatch(nombreOriginal: string, data: unknown, channel: string): void {
+    const evento = nombreOriginal.startsWith("client-") ? nombreOriginal.slice(7) : nombreOriginal
+    const payload = typeof data === "string" ? this.parseMessage(data) : (data ?? null)
+
+    const disparar = (clave: string) => {
+      const handlers = this.listeners.get(clave)
+      if (!handlers) return
+      for (const handler of [...handlers]) {
+        try {
+          handler(payload)
+        } catch {
+          // un handler roto no debe afectar a los demás
+        }
+      }
+    }
+
+    disparar(evento)
+    if (channel) {
+      disparar(`${channel}:${evento}`)
+      disparar(`${channel}:*`)
+    }
+  }
+
+  private emitirConexion(evento: "connect" | "disconnect"): void {
+    const handlers = this.connectionListeners.get(evento)
+    if (!handlers) return
+    for (const handler of [...handlers]) {
+      try {
+        handler()
+      } catch {
+        // ignorar
+      }
+    }
+  }
+
+  private parseMessage(raw: unknown): Record<string, unknown> | null {
+    if (typeof raw !== "string") return null
+    try {
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null
+    } catch {
+      return null
+    }
+  }
+
+  private sendRaw(mensaje: Record<string, unknown>): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return
+    try {
+      this.ws.send(JSON.stringify(mensaje))
+    } catch {
+      // ignorar
+    }
+  }
+
+  private programarReconexion(): void {
+    if (this.reconnectTimer) return
+    this.attempts += 1
+    const espera = Math.min(30000, 1000 * 2 ** Math.min(this.attempts, 5))
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      void this.connect()
+    }, espera)
   }
 }
 
@@ -69,8 +270,6 @@ function builderParams(filters: Filter[]): string {
 
   return params.toString()
 }
-
-class RealtimeClient extends RealtimeStub {}
 
 class DbQueryBuilder {
   private filters: Filter[] = []

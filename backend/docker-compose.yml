@@ -72,6 +72,13 @@ services:
       - path: .env.docker
         required: false
     command: php artisan reverb:start --host=0.0.0.0 --port=8081
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=cvqjtodwt4tpebooopbmweiu
+      - "traefik.http.routers.reverb-ws.rule=Host(`mini-pc-servidor.tail6d75a6.ts.net`) && PathPrefix(`/app`)"
+      - traefik.http.routers.reverb-ws.entryPoints=http
+      - traefik.http.routers.reverb-ws.priority=100
+      - traefik.http.services.reverb-ws.loadbalancer.server.port=8081
     depends_on:
       api:
         condition: service_started

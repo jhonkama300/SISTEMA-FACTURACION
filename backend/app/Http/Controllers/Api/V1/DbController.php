@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\TableChanged;
 use App\Http\Controllers\Controller;
 use App\Models\Venta;
 use App\Services\VentaService;
@@ -166,7 +167,10 @@ class DbController extends Controller
 
             if ($table === 'devoluciones') {
                 $this->aplicarDevolucionAFactura($datos);
+                $this->emitir('facturas', 'update');
             }
+
+            $this->emitir($table, 'insert');
 
             $creada = DB::table($table)->where('id', $datos['id'] ?? null)->first();
             $resultados[] = $this->salir($table, (array) ($creada ?? $datos), $config['renames']);
@@ -217,9 +221,26 @@ class DbController extends Controller
                     $this->aplicarDevolucionAFactura($fila);
                 }
             }
+
+            $this->emitir('facturas', 'update');
         }
 
+        $this->emitir($table, 'update');
+
         return response()->json(['data' => ['affected' => $afectadas], 'error' => null]);
+    }
+
+    /**
+     * Difunde a los clientes conectados que una tabla cambió (Reverb).
+     * Nunca debe romper la petición: si Reverb no responde se ignora.
+     */
+    private function emitir(string $tabla, string $operacion): void
+    {
+        try {
+            broadcast(new TableChanged($tabla, $operacion));
+        } catch (\Throwable) {
+            // difusión best-effort
+        }
     }
 
     /**
@@ -279,11 +300,15 @@ class DbController extends Controller
                 }
             }
 
+            $this->emitir('ventas', 'update');
+
             return response()->json(['data' => ['ok' => true], 'error' => null]);
         }
 
         $afectadas = $query->count();
         $query->delete();
+
+        $this->emitir($table, 'delete');
 
         return response()->json(['data' => ['affected' => $afectadas], 'error' => null]);
     }
@@ -315,6 +340,14 @@ class DbController extends Controller
             ];
 
             [$venta, $factura] = VentaService::create($payload, $actor);
+
+            $this->emitir('ventas', 'insert');
+            $this->emitir('facturas', 'insert');
+            $this->emitir('productos', 'update');
+
+            if ($venta->entregas->isNotEmpty()) {
+                $this->emitir('entregas', 'insert');
+            }
 
             $salida = $this->salir('ventas', $venta->toArray(), DbTables::config('ventas')['renames']);
             $salida['items'] = $venta->items_snapshot;
