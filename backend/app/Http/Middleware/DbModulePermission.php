@@ -40,6 +40,8 @@ class DbModulePermission
                     break;
                 }
             }
+        } elseif (($config['write_all'] ?? false) && in_array($action, ['create', 'update', 'delete'], true)) {
+            $allowed = true;
         } else {
             $allowed = $user->can($module.'.'.$action);
 

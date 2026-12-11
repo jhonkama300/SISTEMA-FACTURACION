@@ -79,6 +79,8 @@ class DbTables
         'notificaciones' => [
             'module' => 'dashboard',
             'renames' => [],
+            'read_all' => true,
+            'write_all' => true,
         ],
         'configuracion' => [
             'module' => 'configuracion',
