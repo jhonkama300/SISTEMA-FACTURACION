@@ -39,4 +39,5 @@ backup-insforge*
 *.sql.gz
 
 # Logs temporales
-next-server.logtsconfig.tsbuildinfo
+next-server.log
+tsconfig.tsbuildinfo
