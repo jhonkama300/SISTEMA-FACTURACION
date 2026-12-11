@@ -12,6 +12,7 @@ use App\Models\Venta;
 use App\Support\ConsecutivoService;
 use App\Support\SuperUser;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -35,7 +36,11 @@ class VentaService
 
         $noAfectaInventario = (bool) ($data['no_afecta_inventario'] ?? false);
         $descuentoGlobal = round((float) ($data['descuento_global'] ?? 0), 2);
-        $fecha = $data['fecha'] ?? now();
+        // El frontend envia ISO en UTC ("...Z"); convertir a la zona horaria de la app
+        // (America/Bogota) para que la fecha guardada sea la hora local de la venta.
+        $fecha = isset($data['fecha'])
+            ? Carbon::parse($data['fecha'])->setTimezone(config('app.timezone'))
+            : now();
 
         return DB::transaction(function () use ($data, $actor, $vendedorId, $cliente, $noAfectaInventario, $descuentoGlobal, $fecha): array {
             $noFactura = ConsecutivoService::next('facturas');
