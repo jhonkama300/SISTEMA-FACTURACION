@@ -912,7 +912,6 @@ export default function FacturacionPage() {
       )
 
       const stockMsg = !facturaToAnular.noAfectaInventario ? " El inventario fue restaurado." : ""
-      void notif.facturaAnulada(facturaToAnular.noFactura)
       toast({
         title: "Factura anulada",
         description: `La factura ${facturaToAnular.noFactura} fue anulada correctamente${facturaToAnular.ventaId ? " y su entrega fue cancelada." : "."}${stockMsg}`,
@@ -996,7 +995,6 @@ export default function FacturacionPage() {
 
       backend.realtime.publish("entregas", "INSERT_entregas", { table: "entregas" }).catch(() => {})
 
-      void notif.entregaCreada(consecutivo, facturaParaEntrega?.nombreCliente || "")
       toast({ title: "Entrega creada", description: `Entrega ${consecutivo} asignada a ${dist?.nombre}` })
       setShowEntregaConfirm(false)
       setAsignarDistribuidorOpen(false)
@@ -1160,7 +1158,6 @@ export default function FacturacionPage() {
         updated_at: nowISO(),
       }).eq("id", facturaParaDevolucion.id)
 
-      await notif.devolucionCreada(consecutivo, facturaParaDevolucion.nombreCliente || "Cliente Mostrador")
       try {
         await backend.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
       } catch {

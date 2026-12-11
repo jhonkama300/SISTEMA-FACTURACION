@@ -168,6 +168,43 @@ class DbController extends Controller
             if ($table === 'devoluciones') {
                 $this->aplicarDevolucionAFactura($datos);
                 $this->emitir('facturas', 'update');
+
+                $this->notificar(
+                    'Nueva devolución '.($datos['consecutivo'] ?? ''),
+                    'Cliente: '.($datos['cliente_nombre'] ?? 'Sin cliente').' · Factura: '.($datos['no_factura'] ?? '-'),
+                    'warning',
+                    '/dashboard/devoluciones'
+                );
+            }
+
+            if ($table === 'entregas') {
+                $this->notificar(
+                    'Nueva entrega '.($datos['consecutivo'] ?? ''),
+                    'Pendiente para '.($datos['cliente_nombre'] ?? 'Sin cliente'),
+                    'info',
+                    '/dashboard/entregas'
+                );
+            }
+
+            if ($table === 'compras') {
+                $this->notificar(
+                    'Nueva compra '.($datos['numero_compra'] ?? ''),
+                    'Proveedor: '.($datos['proveedor_nombre'] ?? $datos['proveedor_empresa'] ?? 'Sin proveedor'),
+                    'info',
+                    '/dashboard/compras'
+                );
+            }
+
+            if ($table === 'clientes') {
+                $this->notificar('Nuevo cliente: '.($datos['nombre'] ?? ''), null, 'info', '/dashboard/clientes');
+            }
+
+            if ($table === 'productos') {
+                $this->notificar('Nuevo producto: '.($datos['nombre'] ?? ''), null, 'info', '/dashboard/inventario');
+            }
+
+            if ($table === 'usuarios') {
+                $this->notificar('Nuevo usuario: '.($datos['nombre'] ?? ''), null, 'info', '/dashboard/usuarios');
             }
 
             $this->emitir($table, 'insert');
@@ -211,7 +248,21 @@ class DbController extends Controller
                 ->all();
         }
 
+        $antesDeActualizar = in_array($table, ['entregas', 'devoluciones', 'facturas', 'ventas'], true)
+            ? (clone $query)->get()
+            : collect();
+
         $query->update($datos);
+
+        if ($antesDeActualizar->isNotEmpty() && $datos !== []) {
+            foreach ($antesDeActualizar as $antes) {
+                $despues = DB::table($table)->where('id', $antes->id)->first();
+
+                if ($despues !== null) {
+                    $this->notificarTransicion($table, (array) $antes, (array) $despues);
+                }
+            }
+        }
 
         if ($aprobadas !== []) {
             foreach ($aprobadas as $id) {
@@ -240,6 +291,94 @@ class DbController extends Controller
             broadcast(new TableChanged($tabla, $operacion));
         } catch (\Throwable) {
             // difusión best-effort
+        }
+    }
+
+    /**
+     * Notifica cambios de estado relevantes (entrega completada/cancelada,
+     * devolución aprobada/rechazada, factura o venta anulada).
+     */
+    private function notificarTransicion(string $table, array $antes, array $despues): void
+    {
+        $estadoAntes = (string) ($antes['estado'] ?? '');
+        $estadoDespues = (string) ($despues['estado'] ?? '');
+
+        if ($table === 'entregas' && $estadoAntes !== $estadoDespues) {
+            if ($estadoDespues === 'Entregada') {
+                $this->notificar(
+                    'Entrega '.($despues['consecutivo'] ?? '').' completada',
+                    'Cliente: '.($despues['cliente_nombre'] ?? 'Sin cliente'),
+                    'success',
+                    '/dashboard/entregas'
+                );
+            } elseif ($estadoDespues === 'Cancelada') {
+                $this->notificar(
+                    'Entrega '.($despues['consecutivo'] ?? '').' cancelada',
+                    'Cliente: '.($despues['cliente_nombre'] ?? 'Sin cliente'),
+                    'warning',
+                    '/dashboard/entregas'
+                );
+            }
+        }
+
+        if ($table === 'devoluciones' && $estadoAntes !== $estadoDespues) {
+            if ($estadoDespues === 'Aprobada') {
+                $this->notificar(
+                    'Devolución '.($despues['consecutivo'] ?? '').' aprobada',
+                    'Stock restaurado al inventario',
+                    'success',
+                    '/dashboard/devoluciones'
+                );
+            } elseif ($estadoDespues === 'Rechazada') {
+                $this->notificar(
+                    'Devolución '.($despues['consecutivo'] ?? '').' rechazada',
+                    'Cliente: '.($despues['cliente_nombre'] ?? 'Sin cliente'),
+                    'warning',
+                    '/dashboard/devoluciones'
+                );
+            }
+        }
+
+        if ($table === 'facturas' && ! (bool) ($antes['anulada'] ?? false) && (bool) ($despues['anulada'] ?? false)) {
+            $this->notificar(
+                'Factura '.($despues['no_factura'] ?? '').' anulada',
+                'Cliente: '.($despues['nombre_cliente'] ?? 'Sin cliente'),
+                'warning',
+                '/dashboard/facturacion?preview='.urlencode((string) ($despues['no_factura'] ?? ''))
+            );
+        }
+
+        if ($table === 'ventas' && $estadoAntes !== 'anulada' && $estadoDespues === 'anulada') {
+            $this->notificar(
+                'Venta '.($despues['no_venta'] ?? '').' anulada',
+                'Cliente: '.($despues['cliente_nombre'] ?? 'Sin cliente'),
+                'warning',
+                '/dashboard/ventas'
+            );
+        }
+    }
+
+    /**
+     * Crea una notificación para todos los usuarios (la visibilidad por rol
+     * la resuelve el cliente según el link). Best-effort: nunca rompe la petición.
+     */
+    private function notificar(string $titulo, ?string $mensaje, string $tipo, ?string $link): void
+    {
+        try {
+            DB::table('notificaciones')->insert([
+                'id' => (string) Str::uuid(),
+                'titulo' => mb_substr($titulo, 0, 255),
+                'mensaje' => $mensaje !== null ? mb_substr($mensaje, 0, 255) : null,
+                'tipo' => in_array($tipo, ['info', 'warning', 'success', 'error'], true) ? $tipo : 'info',
+                'leida' => 0,
+                'usuario_id' => null,
+                'link' => $link,
+                'created_at' => now(),
+            ]);
+
+            $this->emitir('notificaciones', 'insert');
+        } catch (\Throwable) {
+            // notificación best-effort
         }
     }
 
@@ -297,6 +436,22 @@ class DbController extends Controller
                 if ($venta && $venta->estado !== 'anulada') {
                     $this->authorize('delete', $venta);
                     VentaService::cancelar($venta, (string) $request->input('motivo', ''), $actor);
+
+                    $this->notificar(
+                        'Venta '.($venta->no_venta ?? '').' anulada',
+                        'Cliente: '.($venta->cliente_nombre ?? 'Sin cliente'),
+                        'warning',
+                        '/dashboard/ventas'
+                    );
+
+                    if (! empty($venta->no_factura)) {
+                        $this->notificar(
+                            'Factura '.$venta->no_factura.' anulada',
+                            'Cliente: '.($venta->cliente_nombre ?? 'Sin cliente'),
+                            'warning',
+                            '/dashboard/facturacion?preview='.urlencode((string) $venta->no_factura)
+                        );
+                    }
                 }
             }
 
@@ -305,8 +460,28 @@ class DbController extends Controller
             return response()->json(['data' => ['ok' => true], 'error' => null]);
         }
 
+        // Notificaciones de eliminación: capturar nombres antes de borrar
+        $eliminadas = in_array($table, ['clientes', 'productos', 'usuarios'], true)
+            ? (clone $query)->get(['id', 'nombre'])->all()
+            : [];
+
         $afectadas = $query->count();
         $query->delete();
+
+        foreach ($eliminadas as $fila) {
+            $titulo = match ($table) {
+                'clientes' => 'Cliente eliminado: ',
+                'productos' => 'Producto eliminado: ',
+                default => 'Usuario eliminado: ',
+            };
+
+            $this->notificar(
+                $titulo.((array) $fila)['nombre'],
+                null,
+                'warning',
+                $table === 'clientes' ? '/dashboard/clientes' : ($table === 'productos' ? '/dashboard/inventario' : '/dashboard/usuarios')
+            );
+        }
 
         $this->emitir($table, 'delete');
 
@@ -345,8 +520,20 @@ class DbController extends Controller
             $this->emitir('facturas', 'insert');
             $this->emitir('productos', 'update');
 
-            if ($venta->entregas->isNotEmpty()) {
-                $this->emitir('entregas', 'insert');
+            $this->notificar(
+                'Nueva venta '.($factura->no_factura ?? $venta->no_venta ?? ''),
+                'Cliente: '.($venta->cliente_nombre ?? 'Sin cliente'),
+                'success',
+                '/dashboard/facturacion?preview='.urlencode((string) ($factura->no_factura ?? ''))
+            );
+
+            foreach ($venta->entregas as $entrega) {
+                $this->notificar(
+                    'Nueva entrega '.($entrega->consecutivo ?? ''),
+                    'Pendiente para '.($entrega->cliente_nombre ?? $venta->cliente_nombre ?? 'Sin cliente'),
+                    'info',
+                    '/dashboard/entregas'
+                );
             }
 
             $salida = $this->salir('ventas', $venta->toArray(), DbTables::config('ventas')['renames']);

@@ -1,6 +1,5 @@
 "use client"
 
-import { notif } from "@/lib/notifications"
 import React, { useState, useEffect, useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { PaginationControls } from "@/components/ui/pagination-controls"
@@ -303,7 +302,7 @@ function EntregaRow({
             <span className="truncate max-w-[100px]">{entrega.vendedor}</span>
           </span>
         ) : (
-          <span className="text-xs text-muted-foreground">—</span>
+          <span className="text-xs text-muted-foreground">â€”</span>
         )}
       </div>
 
@@ -343,7 +342,7 @@ function EntregaRow({
         ))}
       </div>
 
-      {/* Acción */}
+      {/* AcciÃ³n */}
       <div className="w-16 flex-shrink-0 px-4 py-3.5 flex items-center justify-end">
         <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-foreground group-hover:translate-x-0.5 transition-all duration-150" />
       </div>
@@ -638,7 +637,7 @@ function DistribuidorEntregaCard({
                     }}
                   >
                     <ArrowRight className="h-4 w-4 mr-2 rotate-180" />
-                    Crear devolución
+                    Crear devoluciÃ³n
                   </Button>
                   <Button
                     variant="outline"
@@ -683,9 +682,9 @@ function DistribuidorEntregaCard({
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-foreground truncate">{p.nombre}</p>
                       <p className="text-[11px] text-muted-foreground">
-                        {p.codigo ? `Código ${p.codigo} · ` : ""}
+                        {p.codigo ? `CÃ³digo ${p.codigo} Â· ` : ""}
                         {p.cantidad} original{p.cantidad === 1 ? "" : "es"}
-                        {p.cantidadDevuelta ? ` · ${p.cantidadDevuelta} devuelta${p.cantidadDevuelta === 1 ? "" : "s"}` : ""}
+                        {p.cantidadDevuelta ? ` Â· ${p.cantidadDevuelta} devuelta${p.cantidadDevuelta === 1 ? "" : "s"}` : ""}
                       </p>
                     </div>
                     <div className="text-right flex-shrink-0">
@@ -707,7 +706,7 @@ function DistribuidorEntregaCard({
           <div className="flex items-center justify-between border-t border-border pt-3">
             <div>
               <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                {entrega.productos.length} productos · {entrega.productos.reduce((s, p) => s + (p.cantidad - (p.cantidadDevuelta || 0)), 0)} unidades
+                {entrega.productos.length} productos Â· {entrega.productos.reduce((s, p) => s + (p.cantidad - (p.cantidadDevuelta || 0)), 0)} unidades
               </p>
               <p className="text-[10px] text-muted-foreground">
                 Vendedor: {entrega.vendedor || entrega.distribuidorNombre || "-"}
@@ -944,7 +943,7 @@ export default function EntregasPage() {
         return p
       })
       const vendedor = fac?.vendedor
-      // Auto-corregir: si estaba "Anulada"/"Cancelada" pero tiene devolución total, mostrarla como "Devuelta"
+      // Auto-corregir: si estaba "Anulada"/"Cancelada" pero tiene devoluciÃ³n total, mostrarla como "Devuelta"
       let estadoFinal: any = e.estado
       if ((estadoFinal === "Anulada" || estadoFinal === "Cancelada") && totalDevuelto >= e.total) {
         estadoFinal = "Devuelta"
@@ -1036,7 +1035,6 @@ export default function EntregasPage() {
       const update = { estado: "Entregada" as const, fechaEntrega: new Date(), horaEntrega: horaFormato }
       setEntregas((prev) => prev.map((e) => (e.id === entregaToDeliver.id ? { ...e, ...update } : e)))
       setSelectedEntrega((prev) => (prev?.id === entregaToDeliver.id ? { ...prev, ...update } : prev))
-      void notif.entregaCompletada(entregaToDeliver.consecutivo, entregaToDeliver.clienteNombre || "")
       toast({ title: "Entrega completada", description: `Marcada como entregada a las ${formatHora12h(horaFormato)}` })
       setShowDeliveredConfirm(false)
       setEntregaToDeliver(null)
@@ -1078,7 +1076,7 @@ export default function EntregasPage() {
         maxDevolver: p.cantidad - (p.cantidadDevuelta || 0),
       }))
     )
-    setDevolucionMotivoGeneral("Devolución total de la entrega")
+    setDevolucionMotivoGeneral("DevoluciÃ³n total de la entrega")
     setShowFullReturnConfirm(true)
   }
 
@@ -1095,7 +1093,7 @@ export default function EntregasPage() {
       return
     }
     if (!devolucionMotivoGeneral.trim()) {
-      toast({ title: "Motivo requerido", description: "Ingresa el motivo general de la devolución.", variant: "destructive" })
+      toast({ title: "Motivo requerido", description: "Ingresa el motivo general de la devoluciÃ³n.", variant: "destructive" })
       return
     }
     setCreandoDevolucion(true)
@@ -1223,21 +1221,20 @@ export default function EntregasPage() {
         }).eq("id", factura.id)
       }
 
-      await notif.devolucionCreada(consecutivo, entregaParaDevolucion.clienteNombre)
       try {
         await backend.realtime.publish("devoluciones", "INSERT_devoluciones", { table: "devoluciones" })
       } catch {
         // best-effort
       }
 
-      toast({ title: "Devolución creada", description: `${consecutivo} creada, stock restaurado y entrega actualizada.` })
+      toast({ title: "DevoluciÃ³n creada", description: `${consecutivo} creada, stock restaurado y entrega actualizada.` })
       setShowDevolucionDialog(false)
       setEntregaParaDevolucion(null)
       setDevolucionItems([])
       setDevolucionMotivoGeneral("")
     } catch (err: any) {
       console.error("Error creando devolucion:", err)
-      toast({ title: "Error", description: err?.message || "No se pudo crear la devolución", variant: "destructive" })
+      toast({ title: "Error", description: err?.message || "No se pudo crear la devoluciÃ³n", variant: "destructive" })
     } finally {
       setCreandoDevolucion(false)
     }
@@ -1284,12 +1281,12 @@ export default function EntregasPage() {
       if (error) throw error
       setEntregas((prev) => prev.map((e) => (e.id === entregaToSaveDesc.id ? { ...e, descripcion: descToSave } : e)))
       if (selectedEntrega?.id === entregaToSaveDesc.id) setSelectedEntrega({ ...selectedEntrega, descripcion: descToSave })
-      toast({ title: "Guardado", description: "Descripción actualizada correctamente" })
+      toast({ title: "Guardado", description: "DescripciÃ³n actualizada correctamente" })
       setShowSaveDescConfirm(false)
       setEntregaToSaveDesc(null)
       setDescToSave("")
     } catch (error) {
-      toast({ title: "Error", description: "No se pudo guardar la descripción", variant: "destructive" })
+      toast({ title: "Error", description: "No se pudo guardar la descripciÃ³n", variant: "destructive" })
     } finally {
       setSavingDescription(false)
     }
@@ -1297,7 +1294,7 @@ export default function EntregasPage() {
 
   const handleCancelEntrega = async (entrega: Entrega) => {
     if (!cancelationReason.trim()) {
-      toast({ title: "Error", description: "Debes proporcionar una justificación", variant: "destructive" })
+      toast({ title: "Error", description: "Debes proporcionar una justificaciÃ³n", variant: "destructive" })
       return
     }
     try {
@@ -1313,7 +1310,6 @@ export default function EntregasPage() {
       const update = { estado: "Anulada" as const, fechaCancelacion: new Date(), motivoCancelacion: cancelationReason }
       setEntregas((prev) => prev.map((e) => (e.id === entrega.id ? { ...e, ...update } : e)))
       if (selectedEntrega?.id === entrega.id) setSelectedEntrega({ ...selectedEntrega, ...update })
-      void notif.entregaCancelada(entrega.consecutivo)
       toast({ title: "Entrega anulada", description: "La entrega fue anulada correctamente" })
       setShowCancelConfirm(false)
       setCancelationReason("")
@@ -1695,7 +1691,7 @@ export default function EntregasPage() {
                     <p className={`text-sm font-semibold truncate ${
                       selectedEntrega.vendedor ? "text-foreground" : "text-muted-foreground"
                     }`}>
-                      {selectedEntrega.vendedor || "—"}
+                      {selectedEntrega.vendedor || "â€”"}
                     </p>
                   </div>
                   <div className="rounded-lg border border-border bg-muted/30 p-3">
@@ -1723,8 +1719,8 @@ export default function EntregasPage() {
                       {[
                         { label: "Nombre", value: selectedEntrega.clienteNombre },
                         { label: "Negocio", value: selectedEntrega.clienteNegocio },
-                        { label: "Teléfono", value: selectedEntrega.clienteTelefono },
-                        { label: "Población", value: selectedEntrega.clientePoblacion },
+                        { label: "TelÃ©fono", value: selectedEntrega.clienteTelefono },
+                        { label: "PoblaciÃ³n", value: selectedEntrega.clientePoblacion },
                       ].map((item) => (
                         <div key={item.label} className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
                           <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">{item.label}</p>
@@ -1736,10 +1732,10 @@ export default function EntregasPage() {
                   <div className="space-y-2">
                     <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
                       <MapPin className="h-4 w-4 text-muted-foreground" />
-                      Dirección
+                      DirecciÃ³n
                     </h3>
                     <div className="rounded-lg border border-border bg-muted/20 px-3 py-2.5">
-                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">Dirección completa</p>
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide font-semibold">DirecciÃ³n completa</p>
                       <p className="text-sm font-medium text-foreground mt-0.5 leading-relaxed break-words">{selectedEntrega.clienteDireccion}</p>
                       {selectedEntrega.descripcion && (
                         <div className="mt-3 pt-3 border-t border-border">
@@ -1774,7 +1770,7 @@ export default function EntregasPage() {
                               ) : null}
                             </div>
                             <p className="text-xs text-muted-foreground mt-0.5">
-                              {producto.codigo ? `${producto.codigo} · ` : ""}
+                              {producto.codigo ? `${producto.codigo} Â· ` : ""}
                               {cantidadRestante} de {producto.cantidad} un.
                             </p>
                           </div>
@@ -1788,7 +1784,7 @@ export default function EntregasPage() {
                   </div>
                 </div>
 
-                {/* Info entrega / cancelación */}
+                {/* Info entrega / cancelaciÃ³n */}
                 {selectedEntrega.estado === "Entregada" && (
                   <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/20 p-3 sm:p-4">
                     <h3 className="text-sm font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-2 mb-3">
@@ -1831,7 +1827,7 @@ export default function EntregasPage() {
                   <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/20 p-3 sm:p-4">
                     <h3 className="text-sm font-semibold text-red-700 dark:text-red-400 flex items-center gap-2 mb-2">
                       <X className="h-4 w-4" />
-                      Motivo de Anulación
+                      Motivo de AnulaciÃ³n
                     </h3>
                     <p className="text-sm text-red-800 dark:text-red-300 break-words">{selectedEntrega.motivoCancelacion}</p>
                   </div>
@@ -1841,10 +1837,10 @@ export default function EntregasPage() {
                   <div className="rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/20 p-3 sm:p-4">
                     <h3 className="text-sm font-semibold text-purple-700 dark:text-purple-400 flex items-center gap-2 mb-2">
                       <RotateCcw className="h-4 w-4" />
-                      Devuelta por nota de crédito
+                      Devuelta por nota de crÃ©dito
                     </h3>
                     <p className="text-sm text-purple-800 dark:text-purple-300 break-words">
-                      Todos los productos de esta entrega fueron devueltos mediante nota de crédito
+                      Todos los productos de esta entrega fueron devueltos mediante nota de crÃ©dito
                       {(selectedEntrega.totalDevuelto ?? 0) > 0 && (
                         <> por un total de ${selectedEntrega.totalDevuelto!.toLocaleString()}.</>
                       )}
@@ -1920,7 +1916,7 @@ export default function EntregasPage() {
                         }}
                       >
                         <ArrowRight className="h-4 w-4 mr-2 rotate-180" />
-                        Crear devolución
+                        Crear devoluciÃ³n
                       </Button>
                       <Button
                         variant="outline"
@@ -1957,7 +1953,7 @@ export default function EntregasPage() {
                 Asignar Distribuidor
               </DialogTitle>
               <DialogDescription className="sr-only">
-                Selecciona el distribuidor que se encargará de esta entrega.
+                Selecciona el distribuidor que se encargarÃ¡ de esta entrega.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-4 pt-2">
@@ -1990,26 +1986,26 @@ export default function EntregasPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Alert Anulación */}
+        {/* Alert AnulaciÃ³n */}
         <AlertDialog open={showCancelConfirm} onOpenChange={setShowCancelConfirm}>
           <AlertDialogContent className="bg-background border-border">
             <AlertDialogHeader>
               <AlertDialogTitle className="text-foreground">Anular Entrega</AlertDialogTitle>
               <AlertDialogDescription className="text-muted-foreground">
-                Esta acción no se puede deshacer. Proporciona una justificación obligatoria.
+                Esta acciÃ³n no se puede deshacer. Proporciona una justificaciÃ³n obligatoria.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">Justificación *</label>
+              <label className="text-sm font-medium text-foreground">JustificaciÃ³n *</label>
               <Textarea
-                placeholder="Explica el motivo de la anulación..."
+                placeholder="Explica el motivo de la anulaciÃ³n..."
                 value={cancelationReason}
                 onChange={(e) => setCancelationReason(e.target.value)}
                 disabled={cancelingEntrega}
                 className="min-h-[100px] bg-background border-border text-foreground resize-none"
               />
               {!cancelationReason.trim() && (
-                <p className="text-xs text-destructive">La justificación es obligatoria</p>
+                <p className="text-xs text-destructive">La justificaciÃ³n es obligatoria</p>
               )}
             </div>
             <div className="flex gap-2 pt-2">
@@ -2021,7 +2017,7 @@ export default function EntregasPage() {
                 disabled={cancelingEntrega || !cancelationReason.trim()}
                 className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
               >
-                {cancelingEntrega ? "Anulando..." : "Sí, anular"}
+                {cancelingEntrega ? "Anulando..." : "SÃ­, anular"}
               </AlertDialogAction>
             </div>
           </AlertDialogContent>
@@ -2033,7 +2029,7 @@ export default function EntregasPage() {
             <AlertDialogHeader>
               <AlertDialogTitle className="text-foreground">Devolver entrega completa</AlertDialogTitle>
               <AlertDialogDescription className="text-muted-foreground">
-                Se devolverán todos los productos de la entrega y se restaurará el stock. No se requiere selección manual.
+                Se devolverÃ¡n todos los productos de la entrega y se restaurarÃ¡ el stock. No se requiere selecciÃ³n manual.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="flex gap-2 pt-2">
@@ -2045,7 +2041,7 @@ export default function EntregasPage() {
                 disabled={creandoDevolucion}
                 className="bg-purple-600 hover:bg-purple-700 text-white"
               >
-                {creandoDevolucion ? "Devolviendo..." : "Sí, devolver todo"}
+                {creandoDevolucion ? "Devolviendo..." : "SÃ­, devolver todo"}
               </AlertDialogAction>
             </div>
           </AlertDialogContent>
@@ -2057,7 +2053,7 @@ export default function EntregasPage() {
             <AlertDialogHeader>
               <AlertDialogTitle className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                ¿Marcar como Entregada?
+                Â¿Marcar como Entregada?
               </AlertDialogTitle>
               <div className="text-muted-foreground text-sm">
                 {entregaToDeliver && (
@@ -2069,7 +2065,7 @@ export default function EntregasPage() {
                         <span className="font-semibold">{entregaToDeliver.clienteNombre}</span>
                       </div>
                       <div className="flex justify-between">
-                        <span className="text-slate-600 dark:text-slate-400">Dirección:</span>
+                        <span className="text-slate-600 dark:text-slate-400">DirecciÃ³n:</span>
                         <span className="font-semibold">{entregaToDeliver.clienteDireccion}</span>
                       </div>
                       <div className="flex justify-between">
@@ -2078,7 +2074,7 @@ export default function EntregasPage() {
                       </div>
                     </div>
                     <p className="text-sm text-emerald-700 dark:text-emerald-400">
-                      Se registrará la fecha y hora de entrega automáticamente.
+                      Se registrarÃ¡ la fecha y hora de entrega automÃ¡ticamente.
                     </p>
                   </div>
                 )}
@@ -2103,12 +2099,12 @@ export default function EntregasPage() {
             <AlertDialogHeader>
               <AlertDialogTitle className="flex items-center gap-2">
                 <MessageSquareText className="h-5 w-5 text-blue-600" />
-                ¿Guardar Novedades?
+                Â¿Guardar Novedades?
               </AlertDialogTitle>
               <div className="text-muted-foreground text-sm">
                 {entregaToSaveDesc && (
                   <div className="space-y-3 mt-3">
-                    <p>Estás por guardar las novedades para la entrega <span className="font-semibold text-slate-900">{entregaToSaveDesc.consecutivo}</span></p>
+                    <p>EstÃ¡s por guardar las novedades para la entrega <span className="font-semibold text-slate-900">{entregaToSaveDesc.consecutivo}</span></p>
                     {descToSave && (
                       <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg">
                         <p className="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-wrap">{descToSave}</p>
@@ -2142,16 +2138,16 @@ export default function EntregasPage() {
         </AlertDialog>
       </div>
 
-      {/* ── Dialog: Crear devolución desde entrega ── */}
+      {/* â”€â”€ Dialog: Crear devoluciÃ³n desde entrega â”€â”€ */}
       <Dialog open={showDevolucionDialog} onOpenChange={setShowDevolucionDialog}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-amber-600">
               <ArrowRight className="h-5 w-5 rotate-180" />
-              Crear devolución
+              Crear devoluciÃ³n
             </DialogTitle>
             <DialogDescription>
-              Entrega: <span className="font-semibold">{entregaParaDevolucion?.consecutivo}</span> —{" "}
+              Entrega: <span className="font-semibold">{entregaParaDevolucion?.consecutivo}</span> â€”{" "}
               <span className="font-semibold">{entregaParaDevolucion?.clienteNombre}</span>
             </DialogDescription>
           </DialogHeader>
@@ -2159,17 +2155,17 @@ export default function EntregasPage() {
           <div className="space-y-4">
             {/* Motivo general */}
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium">Motivo general de la devolución <span className="text-red-500">*</span></Label>
+              <Label className="text-sm font-medium">Motivo general de la devoluciÃ³n <span className="text-red-500">*</span></Label>
               <Textarea
-                placeholder="Explica el motivo de la devolución..."
+                placeholder="Explica el motivo de la devoluciÃ³n..."
                 value={devolucionMotivoGeneral}
                 onChange={(e) => setDevolucionMotivoGeneral(e.target.value)}
                 rows={2}
               />
             </div>
 
-            {/* Checkbox devolución completa */}
-            {/* Productos a devolver (solo cuando NO es devolución completa) */}
+            {/* Checkbox devoluciÃ³n completa */}
+            {/* Productos a devolver (solo cuando NO es devoluciÃ³n completa) */}
             {!devolucionCompleta && (
               <div>
                 <Label className="text-sm font-medium mb-2 block">Productos a devolver</Label>
@@ -2178,7 +2174,7 @@ export default function EntregasPage() {
                     <div className="col-span-5">Producto</div>
                     <div className="col-span-2 text-center">Disponible</div>
                     <div className="col-span-2 text-center">A devolver</div>
-                    <div className="col-span-3">Motivo específico</div>
+                    <div className="col-span-3">Motivo especÃ­fico</div>
                   </div>
                   {devolucionItems.map((item, idx) => (
                     <div key={idx} className="grid grid-cols-12 gap-2 px-3 py-2.5 border-t border-slate-100 dark:border-slate-700 items-center">
@@ -2222,7 +2218,7 @@ export default function EntregasPage() {
               </div>
             )}
 
-            {/* Checkbox devolución completa */}
+            {/* Checkbox devoluciÃ³n completa */}
             <div className="flex items-center gap-2 p-3 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/20">
               <Checkbox
                 id="devolucionCompleta"
@@ -2236,7 +2232,7 @@ export default function EntregasPage() {
                 }}
               />
               <Label htmlFor="devolucionCompleta" className="text-sm font-medium text-purple-700 dark:text-purple-300 cursor-pointer">
-                Devolución completa
+                DevoluciÃ³n completa
               </Label>
             </div>
 
@@ -2245,7 +2241,7 @@ export default function EntregasPage() {
             {/* Resumen */}
             {devolucionItems.some((i) => i.cantidadDevuelta > 0) && (
               <div className="rounded-lg bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 px-4 py-3">
-                <p className="text-sm font-semibold text-amber-700 dark:text-amber-300 mb-1">Resumen de devolución</p>
+                <p className="text-sm font-semibold text-amber-700 dark:text-amber-300 mb-1">Resumen de devoluciÃ³n</p>
                 {devolucionItems.filter((i) => i.cantidadDevuelta > 0).map((i, idx) => (
                   <div key={idx} className="flex justify-between text-xs text-amber-600 dark:text-amber-400">
                     <span>{i.cantidadDevuelta}x {i.nombre}</span>
@@ -2269,7 +2265,7 @@ export default function EntregasPage() {
               disabled={creandoDevolucion || !devolucionMotivoGeneral.trim() || !devolucionItems.some((i) => i.cantidadDevuelta > 0)}
               onClick={handleConfirmarDevolucion}
             >
-              {creandoDevolucion ? <><Loader2 className="h-4 w-4 animate-spin" />Enviando...</> : <><ArrowRight className="h-4 w-4 rotate-180" />Enviar devolución</>}
+              {creandoDevolucion ? <><Loader2 className="h-4 w-4 animate-spin" />Enviando...</> : <><ArrowRight className="h-4 w-4 rotate-180" />Enviar devoluciÃ³n</>}
             </Button>
           </div>
         </DialogContent>

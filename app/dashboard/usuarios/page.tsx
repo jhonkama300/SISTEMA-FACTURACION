@@ -1,6 +1,5 @@
 "use client"
 
-import { notif } from "@/lib/notifications"
 import { resolveImageUrl } from "@/lib/api-client"
 import React, { useState, useRef, useEffect, useCallback } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -207,7 +206,7 @@ export default function UsuariosPage() {
     return matchBusqueda && matchRol
   })
 
-  // Paginación
+  // PaginaciÃ³n
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 12
   const totalPages = Math.max(1, Math.ceil(usuariosFiltrados.length / itemsPerPage))
@@ -237,7 +236,7 @@ export default function UsuariosPage() {
       if (file.size > maxSizeBytes) {
         toast({
           title: "Error",
-          description: "La imagen es demasiado grande. Máximo 10MB",
+          description: "La imagen es demasiado grande. MÃ¡ximo 10MB",
           variant: "destructive"
         })
         e.target.value = ""
@@ -385,27 +384,27 @@ export default function UsuariosPage() {
       const email = normalizeEmail(formData.email)
       const ident = normalizeIdent(formData.identificacion)
 
-      // Validación de campos requeridos
+      // ValidaciÃ³n de campos requeridos
       if (!formData.identificacion || !formData.nombre || !email || !formData.password) {
         toast({
           title: "Error",
-          description: "Identificación, nombre, correo y contraseña son obligatorios",
+          description: "IdentificaciÃ³n, nombre, correo y contraseÃ±a son obligatorios",
           variant: "destructive"
         })
         return
       }
 
-      // Validación de formato de email
+      // ValidaciÃ³n de formato de email
       if (!isValidEmail(email)) {
         toast({
           title: "Error",
-          description: "El formato del email no es válido",
+          description: "El formato del email no es vÃ¡lido",
           variant: "destructive"
         })
         return
       }
 
-      // Validación: correo único (registrado en la base de datos)
+      // ValidaciÃ³n: correo Ãºnico (registrado en la base de datos)
       if (usuarios.some((u) => normalizeIdent(u.identificacion) === ident)) {
         openDupModal("Identificacion ya registrada en el sistema")
         return
@@ -416,21 +415,21 @@ export default function UsuariosPage() {
         return
       }
 
-      // Validación de teléfono (solo números)
+      // ValidaciÃ³n de telÃ©fono (solo nÃºmeros)
       if (formData.telefono && !/^\d+$/.test(formData.telefono)) {
         toast({
           title: "Error",
-          description: "El teléfono debe contener solo números",
+          description: "El telÃ©fono debe contener solo nÃºmeros",
           variant: "destructive"
         })
         return
       }
 
-      // Validación de longitud de contraseña
+      // ValidaciÃ³n de longitud de contraseÃ±a
       if (formData.password.length < 6) {
         toast({
           title: "Error",
-          description: "La contraseña debe tener al menos 6 caracteres",
+          description: "La contraseÃ±a debe tener al menos 6 caracteres",
           variant: "destructive"
         })
         return
@@ -474,7 +473,6 @@ export default function UsuariosPage() {
         throw new Error("No se pudo crear el usuario")
       }
 
-      void notif.usuarioCreado(formData.nombre)
       toast({
         title: "Usuario creado",
         description: "El usuario se ha creado exitosamente"
@@ -514,7 +512,7 @@ export default function UsuariosPage() {
       if (!formData.identificacion || !formData.nombre) {
         toast({
           title: "Error",
-          description: "Identificación y nombre son obligatorios",
+          description: "IdentificaciÃ³n y nombre son obligatorios",
           variant: "destructive"
         })
         return
@@ -552,7 +550,7 @@ export default function UsuariosPage() {
         if (nextEmail && !isValidEmail(nextEmail)) {
           toast({
             title: "Error",
-            description: "El formato del email no es válido",
+            description: "El formato del email no es vÃ¡lido",
             variant: "destructive",
           })
           return
@@ -563,7 +561,7 @@ export default function UsuariosPage() {
           if (!nextEmail) {
             toast({
               title: "Error",
-              description: "Para migrar el usuario debes registrar un correo electrónico",
+              description: "Para migrar el usuario debes registrar un correo electrÃ³nico",
               variant: "destructive",
             })
             return
@@ -571,7 +569,7 @@ export default function UsuariosPage() {
           if (!isValidEmail(nextEmail)) {
             toast({
               title: "Error",
-              description: "El formato del email no es válido",
+              description: "El formato del email no es vÃ¡lido",
               variant: "destructive",
             })
             return
@@ -596,7 +594,7 @@ export default function UsuariosPage() {
         }
       }
 
-      // Validación: correo único (registrado en la base de datos)
+      // ValidaciÃ³n: correo Ãºnico (registrado en la base de datos)
       if (!selectedUser.auth_user_id && nextEmail && emailChanged) {
         const exists = usuarios.some((u) => u.id !== selectedUser.id && normalizeEmail(u.email) === nextEmail)
         if (exists) {
@@ -645,7 +643,7 @@ export default function UsuariosPage() {
           },
         })
         if (error) throw error
-        if (!(data as any)?.ok) throw new Error("No se pudo actualizar la contraseña")
+        if (!(data as any)?.ok) throw new Error("No se pudo actualizar la contraseÃ±a")
         if ((data as any)?.selfChanged) shouldLogoutAfterSave = true
       }
 
@@ -712,8 +710,8 @@ export default function UsuariosPage() {
 
       if (shouldLogoutAfterSave) {
         toast({
-          title: "Vuelve a iniciar sesión",
-          description: "Tus credenciales fueron actualizadas. Inicia sesión nuevamente.",
+          title: "Vuelve a iniciar sesiÃ³n",
+          description: "Tus credenciales fueron actualizadas. Inicia sesiÃ³n nuevamente.",
         })
         logout()
         return
@@ -790,7 +788,6 @@ export default function UsuariosPage() {
         }
       }
 
-      void notif.usuarioEliminado(selectedUser?.nombre || "")
       toast({
         title: "Usuario eliminado",
         description: "El usuario se ha eliminado exitosamente"
@@ -884,7 +881,7 @@ export default function UsuariosPage() {
       <div className="space-y-4 animate-in fade-in duration-500">
         <Tabs defaultValue="usuarios" className="space-y-4">
           <PageHeader
-            title="Gestión de Usuarios"
+            title="GestiÃ³n de Usuarios"
             description="Administra los usuarios del sistema y sus permisos"
             className="mb-4"
             action={
@@ -934,7 +931,7 @@ export default function UsuariosPage() {
                   </span>
                 </div>
                 <div className="mt-2 text-2xl font-bold tabular-nums">{vendedores}</div>
-                <p className="text-[11px] text-muted-foreground">Gestión de clientes</p>
+                <p className="text-[11px] text-muted-foreground">GestiÃ³n de clientes</p>
               </Card>
 
               <Card className="relative overflow-hidden p-4">
@@ -973,7 +970,7 @@ export default function UsuariosPage() {
                     </CardTitle>
                     <CardDescription className="mt-1">
                       {usuariosFiltrados.length} de {totalUsuarios} usuarios
-                      {filtroRol !== "todos" && ` · Rol: ${filtroRol}`}
+                      {filtroRol !== "todos" && ` Â· Rol: ${filtroRol}`}
                     </CardDescription>
                   </div>
                   <Button onClick={() => { resetForm(); setIsCreateOpen(true) }} className="gap-2 shadow-sm">
@@ -987,7 +984,7 @@ export default function UsuariosPage() {
                   <div className="flex-1 relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                     <Input
-                      placeholder="Buscar por nombre, email o identificación..."
+                      placeholder="Buscar por nombre, email o identificaciÃ³n..."
                       value={busqueda}
                       onChange={(e) => setBusqueda(e.target.value)}
                       className="pl-9"
@@ -997,7 +994,7 @@ export default function UsuariosPage() {
                         type="button"
                         onClick={() => setBusqueda("")}
                         className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                        aria-label="Limpiar búsqueda"
+                        aria-label="Limpiar bÃºsqueda"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -1029,11 +1026,11 @@ export default function UsuariosPage() {
                   <Users className="h-7 w-7 text-muted-foreground/60" />
                 </span>
                 <p className="mt-4 text-sm font-medium">No se encontraron usuarios</p>
-                <p className="text-xs text-muted-foreground">Ajusta la búsqueda o los filtros e intenta de nuevo</p>
+                <p className="text-xs text-muted-foreground">Ajusta la bÃºsqueda o los filtros e intenta de nuevo</p>
               </div>
             ) : (
               <>
-                {/* Vista móvil: Cards */}
+                {/* Vista mÃ³vil: Cards */}
                 <div className="space-y-3 lg:hidden">
                   {paginatedUsuarios.map((usuario) => (
                     <div key={usuario.id} className="rounded-lg border bg-card p-4 space-y-3">
@@ -1079,7 +1076,7 @@ export default function UsuariosPage() {
                         {getRolBadge(usuario.rol)}
                         {getEstadoBadge(usuario.estado)}
                         {usuario.id === currentUser?.id && (
-                          <Badge variant="outline" className="text-[10px]">Tú</Badge>
+                          <Badge variant="outline" className="text-[10px]">TÃº</Badge>
                         )}
                       </div>
 
@@ -1098,7 +1095,7 @@ export default function UsuariosPage() {
                         )}
                         <div className="flex items-center gap-2">
                           <Calendar className="h-3.5 w-3.5 flex-shrink-0" />
-                          <span>Último acceso: {usuario.ultimo_acceso}</span>
+                          <span>Ãšltimo acceso: {usuario.ultimo_acceso}</span>
                         </div>
                       </div>
                     </div>
@@ -1111,11 +1108,11 @@ export default function UsuariosPage() {
                     <TableHeader>
                       <TableRow className="bg-muted/50 hover:bg-muted/50">
                         <TableHead>Usuario</TableHead>
-                        <TableHead>Identificación</TableHead>
+                        <TableHead>IdentificaciÃ³n</TableHead>
                         <TableHead>Contacto</TableHead>
                         <TableHead>Rol</TableHead>
                         <TableHead>Estado</TableHead>
-                        <TableHead>Último acceso</TableHead>
+                        <TableHead>Ãšltimo acceso</TableHead>
                         <TableHead className="w-16"></TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1137,7 +1134,7 @@ export default function UsuariosPage() {
                                 <p className="truncate font-medium leading-tight">
                                   {usuario.nombre}
                                   {usuario.id === currentUser?.id && (
-                                    <Badge variant="outline" className="ml-2 px-1.5 py-0 text-[10px]">Tú</Badge>
+                                    <Badge variant="outline" className="ml-2 px-1.5 py-0 text-[10px]">TÃº</Badge>
                                   )}
                                 </p>
                                 {usuario.email ? (
@@ -1155,7 +1152,7 @@ export default function UsuariosPage() {
                             {usuario.telefono ? (
                               <span className="text-sm tabular-nums">{usuario.telefono}</span>
                             ) : (
-                              <span className="text-sm text-muted-foreground/60">—</span>
+                              <span className="text-sm text-muted-foreground/60">â€”</span>
                             )}
                           </TableCell>
                           <TableCell>{getRolBadge(usuario.rol)}</TableCell>
@@ -1285,11 +1282,11 @@ export default function UsuariosPage() {
                 <div className="space-y-2">
                   <Label htmlFor="create-identificacion" className="flex items-center gap-2">
                     <IdCard className="h-4 w-4 text-muted-foreground" />
-                    Número de Identificación *
+                    NÃºmero de IdentificaciÃ³n *
                   </Label>
                   <Input
                     id="create-identificacion"
-                    placeholder="Número de identificación"
+                    placeholder="NÃºmero de identificaciÃ³n"
                     value={formData.identificacion}
                     onChange={(e) => setFormData(prev => ({ ...prev, identificacion: e.target.value }))}
                   />
@@ -1311,7 +1308,7 @@ export default function UsuariosPage() {
                 <div className="space-y-2">
                   <Label htmlFor="create-email" className="flex items-center gap-2">
                     <Mail className="h-4 w-4 text-muted-foreground" />
-                    Correo electrónico
+                    Correo electrÃ³nico
                   </Label>
                   <Input
                     id="create-email"
@@ -1325,7 +1322,7 @@ export default function UsuariosPage() {
                 <div className="space-y-2">
                   <Label htmlFor="create-telefono" className="flex items-center gap-2">
                     <Phone className="h-4 w-4 text-muted-foreground" />
-                    Teléfono
+                    TelÃ©fono
                   </Label>
                   <Input
                     id="create-telefono"
@@ -1338,13 +1335,13 @@ export default function UsuariosPage() {
                 <div className="space-y-2">
                   <Label htmlFor="create-password" className="flex items-center gap-2">
                     <Shield className="h-4 w-4 text-muted-foreground" />
-                    Contraseña
+                    ContraseÃ±a
                   </Label>
                   <div className="relative">
                     <Input
                       id="create-password"
                       type={showPassword ? "text" : "password"}
-                      placeholder="Contraseña"
+                      placeholder="ContraseÃ±a"
                       value={formData.password}
                       onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
                       className="pr-10"
@@ -1481,11 +1478,11 @@ export default function UsuariosPage() {
                 <div className="space-y-2">
                   <Label htmlFor="edit-identificacion" className="flex items-center gap-2">
                     <IdCard className="h-4 w-4 text-muted-foreground" />
-                    Número de Identificación *
+                    NÃºmero de IdentificaciÃ³n *
                   </Label>
                   <Input
                     id="edit-identificacion"
-                    placeholder="Número de identificación"
+                    placeholder="NÃºmero de identificaciÃ³n"
                     value={formData.identificacion}
                     onChange={(e) => setFormData(prev => ({ ...prev, identificacion: e.target.value }))}
                   />
@@ -1507,7 +1504,7 @@ export default function UsuariosPage() {
                 <div className="space-y-2">
                   <Label htmlFor="edit-email" className="flex items-center gap-2">
                     <Mail className="h-4 w-4 text-muted-foreground" />
-                    Correo electrónico
+                    Correo electrÃ³nico
                   </Label>
                   <Input
                     id="edit-email"
@@ -1527,7 +1524,7 @@ export default function UsuariosPage() {
                 <div className="space-y-2">
                   <Label htmlFor="edit-telefono" className="flex items-center gap-2">
                     <Phone className="h-4 w-4 text-muted-foreground" />
-                    Teléfono
+                    TelÃ©fono
                   </Label>
                   <Input
                     id="edit-telefono"
@@ -1541,7 +1538,7 @@ export default function UsuariosPage() {
                   <div className="space-y-2 md:col-span-2">
                     <Label className="flex items-center gap-2">
                       <Shield className="h-4 w-4 text-muted-foreground" />
-                      Contraseña
+                      ContraseÃ±a
                     </Label>
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -1555,7 +1552,7 @@ export default function UsuariosPage() {
                         }}
                       >
                         <Shield className="h-4 w-4" />
-                        Cambiar contraseña
+                        Cambiar contraseÃ±a
                       </Button>
                     </div>
                   </div>
@@ -1638,10 +1635,10 @@ export default function UsuariosPage() {
             <AlertDialogHeader>
               <AlertDialogTitle className="flex items-center gap-2">
                 <AlertCircle className="h-5 w-5 text-destructive" />
-                Confirmar Eliminación
+                Confirmar EliminaciÃ³n
               </AlertDialogTitle>
               <AlertDialogDescription>
-                ¿Estás seguro de que deseas eliminar el usuario <strong>{selectedUser?.nombre}</strong>? Esta acción no se puede deshacer.
+                Â¿EstÃ¡s seguro de que deseas eliminar el usuario <strong>{selectedUser?.nombre}</strong>? Esta acciÃ³n no se puede deshacer.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -1654,13 +1651,13 @@ export default function UsuariosPage() {
           </AlertDialogContent>
         </AlertDialog>
 
-        {/* AlertDialog - Confirmar Creación de Usuario */}
+        {/* AlertDialog - Confirmar CreaciÃ³n de Usuario */}
         <AlertDialog open={showCreateConfirm} onOpenChange={setShowCreateConfirm}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>¿Confirmar registro de usuario?</AlertDialogTitle>
+              <AlertDialogTitle>Â¿Confirmar registro de usuario?</AlertDialogTitle>
               <AlertDialogDescription>
-                Estás por registrar un nuevo usuario con los siguientes datos:
+                EstÃ¡s por registrar un nuevo usuario con los siguientes datos:
               </AlertDialogDescription>
               <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
                 <div className="flex justify-between">
@@ -1668,7 +1665,7 @@ export default function UsuariosPage() {
                   <span className="font-semibold">{formData.nombre}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600 dark:text-slate-400">Identificación:</span>
+                  <span className="text-slate-600 dark:text-slate-400">IdentificaciÃ³n:</span>
                   <span className="font-semibold">{formData.identificacion}</span>
                 </div>
                 <div className="flex justify-between">
@@ -1696,13 +1693,13 @@ export default function UsuariosPage() {
           </AlertDialogContent>
         </AlertDialog>
 
-            {/* AlertDialog - Confirmar Edición de Usuario */}
+            {/* AlertDialog - Confirmar EdiciÃ³n de Usuario */}
             <AlertDialog open={showEditConfirm} onOpenChange={setShowEditConfirm}>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
+                  <AlertDialogTitle>Â¿Confirmar cambios?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Estás por actualizar la información del usuario{" "}
+                    EstÃ¡s por actualizar la informaciÃ³n del usuario{" "}
                     <span className="font-semibold text-slate-900">{selectedUser?.nombre}</span>.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
@@ -1725,11 +1722,11 @@ export default function UsuariosPage() {
               </AlertDialogContent>
             </AlertDialog>
 
-            {/* AlertDialog - Duplicados (validación en tiempo real) */}
+            {/* AlertDialog - Duplicados (validaciÃ³n en tiempo real) */}
             <AlertDialog open={dupModalOpen} onOpenChange={setDupModalOpen}>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Validación</AlertDialogTitle>
+                  <AlertDialogTitle>ValidaciÃ³n</AlertDialogTitle>
                   <AlertDialogDescription>{dupModalMessage}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -1747,7 +1744,7 @@ export default function UsuariosPage() {
 
       </div>
 
-      {/* ── Dialog: Cambiar contraseña ── */}
+      {/* â”€â”€ Dialog: Cambiar contraseÃ±a â”€â”€ */}
       <Dialog open={showChangePasswordDialog} onOpenChange={(open) => {
         setShowChangePasswordDialog(open)
         if (!open) { setNewPasswordValue(""); setNewPasswordConfirm(""); setShowNewPassword(false) }
@@ -1756,20 +1753,20 @@ export default function UsuariosPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Shield className="h-5 w-5 text-blue-600" />
-              Cambiar contraseña
+              Cambiar contraseÃ±a
             </DialogTitle>
             <DialogDescription>
-              Nueva contraseña para <span className="font-semibold">{selectedUser?.nombre}</span>.
+              Nueva contraseÃ±a para <span className="font-semibold">{selectedUser?.nombre}</span>.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label>Nueva contraseña</Label>
+              <Label>Nueva contraseÃ±a</Label>
               <div className="relative">
                 <Input
                   type={showNewPassword ? "text" : "password"}
-                  placeholder="Mínimo 6 caracteres"
+                  placeholder="MÃ­nimo 6 caracteres"
                   value={newPasswordValue}
                   onChange={(e) => setNewPasswordValue(e.target.value)}
                   className="pr-10"
@@ -1782,15 +1779,15 @@ export default function UsuariosPage() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Confirmar contraseña</Label>
+              <Label>Confirmar contraseÃ±a</Label>
               <Input
                 type={showNewPassword ? "text" : "password"}
-                placeholder="Repite la contraseña"
+                placeholder="Repite la contraseÃ±a"
                 value={newPasswordConfirm}
                 onChange={(e) => setNewPasswordConfirm(e.target.value)}
               />
               {newPasswordConfirm && newPasswordValue !== newPasswordConfirm && (
-                <p className="text-xs text-red-500">Las contraseñas no coinciden</p>
+                <p className="text-xs text-red-500">Las contraseÃ±as no coinciden</p>
               )}
             </div>
           </div>
@@ -1806,14 +1803,14 @@ export default function UsuariosPage() {
                   className="bg-blue-600 hover:bg-blue-700 text-white gap-2"
                 >
                   <Shield className="h-4 w-4" />
-                  Cambiar contraseña
+                  Cambiar contraseÃ±a
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>¿Confirmar cambio de contraseña?</AlertDialogTitle>
+                  <AlertDialogTitle>Â¿Confirmar cambio de contraseÃ±a?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Se actualizará la contraseña de <span className="font-semibold">{selectedUser?.nombre}</span>. El usuario deberá usar la nueva clave en su próximo inicio de sesión.
+                    Se actualizarÃ¡ la contraseÃ±a de <span className="font-semibold">{selectedUser?.nombre}</span>. El usuario deberÃ¡ usar la nueva clave en su prÃ³ximo inicio de sesiÃ³n.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -1833,17 +1830,17 @@ export default function UsuariosPage() {
                           }),
                         })
                         const resData = await res.json()
-                        if (!res.ok) throw new Error(resData?.error || "No se pudo actualizar la contraseña")
-                        toast({ title: "Contraseña actualizada", description: `Contraseña de ${selectedUser.nombre} cambiada exitosamente.` })
+                        if (!res.ok) throw new Error(resData?.error || "No se pudo actualizar la contraseÃ±a")
+                        toast({ title: "ContraseÃ±a actualizada", description: `ContraseÃ±a de ${selectedUser.nombre} cambiada exitosamente.` })
                         setShowChangePasswordDialog(false)
                       } catch (err: any) {
-                        toast({ title: "Error", description: err?.message || "No se pudo cambiar la contraseña", variant: "destructive" })
+                        toast({ title: "Error", description: err?.message || "No se pudo cambiar la contraseÃ±a", variant: "destructive" })
                       } finally {
                         setChangingPassword(false)
                       }
                     }}
                   >
-                    {changingPassword ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Cambiando...</> : "Sí, cambiar"}
+                    {changingPassword ? <><Loader2 className="h-4 w-4 animate-spin mr-2" />Cambiando...</> : "SÃ­, cambiar"}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
@@ -1852,7 +1849,7 @@ export default function UsuariosPage() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Dialog: Enviar correo de restablecimiento (flujo OTP) ── */}
+      {/* â”€â”€ Dialog: Enviar correo de restablecimiento (flujo OTP) â”€â”€ */}
       <Dialog open={showResetEmailDialog} onOpenChange={(open) => {
         setShowResetEmailDialog(open)
         if (!open) { setResetEmailCode(""); setResetEmailNewPwd(""); setResetEmailConfirm(""); setResetEmailError(null) }
@@ -1861,20 +1858,20 @@ export default function UsuariosPage() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Mail className="h-5 w-5 text-blue-600" />
-              Restablecer contraseña — {selectedUser?.nombre}
+              Restablecer contraseÃ±a â€” {selectedUser?.nombre}
             </DialogTitle>
             <DialogDescription>
-              Se envió un código de verificación a <span className="font-semibold">{selectedUser?.email}</span>. Ingresa el código y la nueva contraseña.
+              Se enviÃ³ un cÃ³digo de verificaciÃ³n a <span className="font-semibold">{selectedUser?.email}</span>. Ingresa el cÃ³digo y la nueva contraseÃ±a.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label>Nueva contraseña</Label>
+              <Label>Nueva contraseÃ±a</Label>
               <div className="relative">
                 <Input
                   type={showResetEmailPwd ? "text" : "password"}
-                  placeholder="Mínimo 6 caracteres"
+                  placeholder="MÃ­nimo 6 caracteres"
                   value={resetEmailNewPwd}
                   onChange={(e) => setResetEmailNewPwd(e.target.value)}
                   className="pr-10"
@@ -1887,15 +1884,15 @@ export default function UsuariosPage() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Confirmar contraseña</Label>
+              <Label>Confirmar contraseÃ±a</Label>
               <Input
                 type={showResetEmailPwd ? "text" : "password"}
-                placeholder="Repite la contraseña"
+                placeholder="Repite la contraseÃ±a"
                 value={resetEmailConfirm}
                 onChange={(e) => setResetEmailConfirm(e.target.value)}
               />
               {resetEmailConfirm && resetEmailNewPwd !== resetEmailConfirm && (
-                <p className="text-xs text-red-500">Las contraseñas no coinciden</p>
+                <p className="text-xs text-red-500">Las contraseÃ±as no coinciden</p>
               )}
             </div>
             {resetEmailError && <p className="text-xs text-red-500">{resetEmailError}</p>}
@@ -1918,23 +1915,23 @@ export default function UsuariosPage() {
                   })
                   setShowResetEmailDialog(false)
                   setPwdResultOk(true)
-                  setPwdResultMsg(`Contrase��a de ${selectedUser.nombre} actualizada exitosamente.`)
+                  setPwdResultMsg(`Contraseï¿½ï¿½a de ${selectedUser.nombre} actualizada exitosamente.`)
                   setShowPwdResult(true)
                 } catch (err: any) {
                   setShowResetEmailDialog(false)
                   setPwdResultOk(false)
-                  setPwdResultMsg(err?.message || "No se pudo actualizar la contrase��a")
+                  setPwdResultMsg(err?.message || "No se pudo actualizar la contraseï¿½ï¿½a")
                   setShowPwdResult(true)
                 } finally { setResetEmailLoading(false) }
               }}
             >
-              {resetEmailLoading ? <><Loader2 className="h-4 w-4 animate-spin" />Verificando...</> : <><Shield className="h-4 w-4" />Restablecer contraseña</>}
+              {resetEmailLoading ? <><Loader2 className="h-4 w-4 animate-spin" />Verificando...</> : <><Shield className="h-4 w-4" />Restablecer contraseÃ±a</>}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* ── Modal: Resultado cambio de contraseña ── */}
+      {/* â”€â”€ Modal: Resultado cambio de contraseÃ±a â”€â”€ */}
       <Dialog open={showPwdResult} onOpenChange={setShowPwdResult}>
         <DialogContent className="sm:max-w-sm text-center">
           <DialogHeader className="items-center">
@@ -1944,7 +1941,7 @@ export default function UsuariosPage() {
                 : <AlertCircle className="h-7 w-7 text-red-600 dark:text-red-400" />}
             </div>
             <DialogTitle className={pwdResultOk ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>
-              {pwdResultOk ? "Contraseña actualizada" : "Error al cambiar contraseña"}
+              {pwdResultOk ? "ContraseÃ±a actualizada" : "Error al cambiar contraseÃ±a"}
             </DialogTitle>
             <DialogDescription className="text-center">{pwdResultMsg}</DialogDescription>
           </DialogHeader>

@@ -896,8 +896,6 @@ export default function VentasPage() {
             fecha_creacion: fechaISO,
             distribuidor_id: distribuidorSeleccionado,
             distribuidor_nombre: distribuidorData?.nombre || "No asignado",
-          }).then(() => {
-            void notif.entregaCreada(consecutivoEntrega, clienteSeleccionado.nombre)
           })
         )
       }
@@ -933,7 +931,6 @@ export default function VentasPage() {
       setVentaExitosa(true)
       setUltimaVenta(nuevaVenta)
       setNoAfectaInventario(false)
-      void notif.ventaCreada(noFactura, clienteNombre)
 
       // Reset form
       setClienteSeleccionado(null)
