@@ -52,11 +52,13 @@ class DbTables
             'module' => 'facturacion',
             'renames' => ['productos' => 'productos_snapshot'],
             'read_grants' => ['facturacion', 'ventas', 'entregas', 'devoluciones'],
+            'grants' => ['ventas'],
         ],
         'entregas' => [
             'module' => 'entregas',
             'renames' => ['productos' => 'productos_snapshot'],
             'read_grants' => ['entregas', 'ventas', 'facturacion', 'devoluciones'],
+            'grants' => ['ventas'],
         ],
         'devoluciones' => [
             'module' => 'devoluciones',
