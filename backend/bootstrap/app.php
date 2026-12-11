@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AllowPrivateNetworkAccess;
 use App\Http\Middleware\CompressJsonResponse;
 use App\Http\Middleware\DbModulePermission;
 use App\Http\Middleware\EnsureModulePermission;
@@ -24,7 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
             fn (Request $request) => $request->is('api/*') ? null : '/'
         );
 
-        $middleware->append([
+        // prepend = outermost: agrega el header incluso a los preflight CORS
+        $middleware->prepend([
+            AllowPrivateNetworkAccess::class,
             CompressJsonResponse::class,
         ]);
 
