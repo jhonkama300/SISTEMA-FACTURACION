@@ -354,18 +354,20 @@ export default function VentasPage() {
         // Ignore stale response if search changed while request was in flight
         if (lastSearchRef.current !== search) return
 
-        const mapped = (data as any[] || []).map(d => ({
-          id: d.id as string,
-          codigo: d.codigo || "",
-          poblacion: d.poblacion || "",
-          nombre: d.nombre || "",
-          negocio: d.negocio || "",
-          direccion: d.direccion || "",
-          telefono: d.telefono || "",
-          nit: d.nit || "",
-          vendedor: d.vendedor || "",
-          vendedor_id: d.vendedor_id || "",
-        }))
+        const mapped = (data as any[] || [])
+          .filter((d: any) => !isVendedor || !user?.id || d.vendedor_id === user.id)
+          .map(d => ({
+            id: d.id as string,
+            codigo: d.codigo || "",
+            poblacion: d.poblacion || "",
+            nombre: d.nombre || "",
+            negocio: d.negocio || "",
+            direccion: d.direccion || "",
+            telefono: d.telefono || "",
+            nit: d.nit || "",
+            vendedor: d.vendedor || "",
+            vendedor_id: d.vendedor_id || "",
+          }))
         setClientesBusqueda(mapped)
       } catch (error) {
         console.error("Error buscando clientes:", error)

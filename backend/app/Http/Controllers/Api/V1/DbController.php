@@ -66,25 +66,27 @@ class DbController extends Controller
         }
 
         if ($or = $request->input('or')) {
-            $primero = true;
+            $query->where(function (QueryBuilder $subconsulta) use ($or, $renames, $tipos, $table): void {
+                $primero = true;
 
-            foreach ($this->dividirOrFueraParentesis((string) $or) as $clausula) {
-                $partes = explode('.', $clausula, 3);
+                foreach ($this->dividirOrFueraParentesis((string) $or) as $clausula) {
+                    $partes = explode('.', $clausula, 3);
 
-                if (count($partes) !== 3) {
-                    continue;
+                    if (count($partes) !== 3) {
+                        continue;
+                    }
+
+                    [$columna, $operador, $valor] = $partes;
+                    $columna = $renames[$columna] ?? $columna;
+
+                    if (! in_array($columna, $this->columnas($table), true)) {
+                        continue;
+                    }
+
+                    $this->aplicarFiltro($subconsulta, $operador, $columna, $valor, $tipos, $primero ? 'and' : 'or');
+                    $primero = false;
                 }
-
-                [$columna, $operador, $valor] = $partes;
-                $columna = $renames[$columna] ?? $columna;
-
-                if (! in_array($columna, $this->columnas($table), true)) {
-                    continue;
-                }
-
-                $this->aplicarFiltro($query, $operador, $columna, $valor, $tipos, $primero ? 'and' : 'or');
-                $primero = false;
-            }
+            });
         }
 
         if ($order = $request->input('order')) {

@@ -367,7 +367,9 @@ export default function FacturacionPage() {
         .limit(10000000)
       if (isVendedor && user?.id) query = query.eq("vendedor_id", user.id)
       const { data } = await query
-      const mapped = (data as any[] || []).map(d => ({
+      const mapped = (data as any[] || [])
+        .filter((d: any) => !isVendedor || !user?.id || d.vendedor_id === user.id)
+        .map(d => ({
         id: d.id,
         codigo: d.codigo || "",
         poblacion: d.poblacion || "",
