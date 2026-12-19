@@ -278,6 +278,7 @@ export default function VentasPage() {
   const [productoOpen, setProductoOpen] = useState(false)
   const [items, setItems] = useState<ItemVenta[]>([])
   const [vendedorSeleccionado, setVendedorSeleccionado] = useState("")
+  const [vendedorIdSeleccionado, setVendedorIdSeleccionado] = useState("")
   const [distribuidorSeleccionado, setDistribuidorSeleccionado] = useState("")
   const [condicionPago, setCondicionPago] = useState<(typeof CONDICIONES_PAGO)[number]>("Contado")
   const [metodoPago, setMetodoPago] = useState<(typeof METODOS_PAGO)[number]>("Efectivo")
@@ -301,6 +302,7 @@ export default function VentasPage() {
   useEffect(() => {
     if (user && user.rol === "Vendedor") {
       setVendedorSeleccionado(user.nombre)
+      setVendedorIdSeleccionado(user.id)
     }
   }, [user])
 
@@ -339,9 +341,9 @@ export default function VentasPage() {
 
       let query = backend.database
         .from("clientes")
-        .select()
+        .select("id,codigo,poblacion,nombre,negocio,direccion,telefono,nit,vendedor,vendedor_id")
         .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
-        .limit(10000000)
+        .limit(50)
 
       if (isVendedor && user?.id) {
         query = query.eq("vendedor_id", user.id)
@@ -373,59 +375,33 @@ export default function VentasPage() {
 
   // Realtime data loading for ventas
   const loadVentasData = useCallback(async () => {
-    const backend = getBackend()
-    const isVendedor = user?.rol === "Vendedor"
+    const usuariosData = await selectAll("usuarios", {
+      order: { column: "nombre", ascending: true },
+      columns: "id,nombre,rol",
+    })
 
-    let clientesQuery = backend.database
-      .from("clientes")
-      .select()
-      .order("created_at", { ascending: false })
-      .limit(10000000)
-
-    if (isVendedor && user?.id) {
-      clientesQuery = clientesQuery.eq("vendedor_id", user.id)
-    }
-
-    const [clientesData, usuariosData] = await Promise.all([
-      clientesQuery.then(r => r.data),
-      selectAll("usuarios", {
-        order: { column: "nombre", ascending: true },
-        columns: "id,nombre,rol",
-      }),
-    ])
-
-    const clientesMapped = (clientesData as any[] || []).map(d => ({
-      id: d.id as string,
-      codigo: d.codigo || "",
-      poblacion: d.poblacion || "",
-      nombre: d.nombre || "",
-      negocio: d.negocio || "",
-      direccion: d.direccion || "",
-      telefono: d.telefono || "",
-      nit: d.nit || "",
-      vendedor: d.vendedor || "",
-      vendedor_id: d.vendedor_id || "",
-    }))
-
-    const vendedoresData: string[] = []
+    const vendedoresData: { id: string; nombre: string }[] = []
     const distribuidoresData: { id: string; nombre: string }[] = []
     ;(usuariosData as any[] || []).forEach(u => {
-      if (u.rol === "Vendedor" && u.nombre && !vendedoresData.includes(u.nombre)) {
-        vendedoresData.push(u.nombre)
+      if (u.rol === "Vendedor" && u.id && u.nombre && !vendedoresData.some(v => v.id === u.id)) {
+        vendedoresData.push({ id: u.id, nombre: u.nombre })
       }
       if (u.rol === "Distribuidor" && u.nombre) {
         distribuidoresData.push({ id: u.id, nombre: u.nombre })
       }
     })
 
-    return { clientes: clientesMapped, vendedores: vendedoresData, distribuidores: distribuidoresData }
-  }, [user?.id, user?.rol])
+    return { clientes: [] as any[], vendedores: vendedoresData, distribuidores: distribuidoresData }
+  }, [])
 
-  const { data: ventasData, loading: dataLoading } = useRealtimeData(loadVentasData, ["clientes", "usuarios"])
+  const { data: ventasData, loading: dataLoading } = useRealtimeData(loadVentasData, ["usuarios"])
 
   const clientes = ventasData?.clientes || []
-  const vendedores = ventasData?.vendedores || []
+  const vendedores: { id: string; nombre: string }[] = ventasData?.vendedores || []
   const distribuidores = ventasData?.distribuidores || []
+  const vendedoresOpciones = vendedorIdSeleccionado && vendedorSeleccionado && !vendedores.some(v => v.id === vendedorIdSeleccionado)
+    ? [...vendedores, { id: vendedorIdSeleccionado, nombre: vendedorSeleccionado }]
+    : vendedores
 
   // Calculated values
   const precioTotalBase = items.reduce((acc, item) => acc + (item.cantidad * item.precioUnitario), 0)
@@ -486,7 +462,7 @@ export default function VentasPage() {
           .from("productos")
           .select("id,codigo,codigo_barras,nombre,precio_venta,precio_venta_opcion1,precio_venta_opcion2,precio_venta_opcion3,precio_venta_opcion4,stock,categoria")
           .or(`codigo.ilike.%${search}%,nombre.ilike.%${search}%,codigo_barras.ilike.%${search}%`)
-          .limit(10000000)
+          .limit(50)
         if (lastProductoSearchRef.current !== search) return
         const mapped = (data as any[] || []).map(d => ({
           id: d.id,
@@ -543,8 +519,11 @@ export default function VentasPage() {
 
   // Handlers
   const handleSelectCliente = (cliente: Cliente) => {
+    const vendedorAsignado = vendedores.find(v => v.id === cliente.vendedor_id)
+      || vendedores.find(v => v.nombre === cliente.vendedor)
     setClienteSeleccionado(cliente)
-    setVendedorSeleccionado(cliente.vendedor)
+    setVendedorIdSeleccionado(vendedorAsignado?.id || cliente.vendedor_id || "")
+    setVendedorSeleccionado(vendedorAsignado?.nombre || cliente.vendedor || "")
     setClienteOpen(false)
     setBusquedaCliente("")
   }
@@ -553,6 +532,12 @@ export default function VentasPage() {
     setClienteSeleccionado(null)
     setClienteOpen(false)
     setBusquedaCliente("")
+  }
+
+  const handleVendedorChange = (id: string) => {
+    const vendedor = vendedoresOpciones.find(v => v.id === id)
+    setVendedorIdSeleccionado(id)
+    setVendedorSeleccionado(vendedor?.nombre || "")
   }
 
   const handleUpdateItem = (index: number, field: keyof ItemVenta, value: number) => {
@@ -739,6 +724,16 @@ export default function VentasPage() {
 
   const handleConfirmVenta = async () => {
     if (items.length === 0 || !user) return
+    const vendedorVenta = user.rol === "Vendedor"
+      ? { id: user.id, nombre: user.nombre }
+      : {
+          id: vendedorIdSeleccionado,
+          nombre: vendedores.find(v => v.id === vendedorIdSeleccionado)?.nombre || vendedorSeleccionado,
+        }
+    if (!vendedorVenta.id || !vendedorVenta.nombre) {
+      toast({ title: "Vendedor requerido", description: "Selecciona un vendedor o un cliente con vendedor asignado.", variant: "destructive" })
+      return
+    }
     if (isProcessingRef.current) return
     isProcessingRef.current = true
     setIsLoading(true)
@@ -782,9 +777,9 @@ export default function VentasPage() {
         descuento_global: descuentoGlobalMonto,
         descuento_total: descuentoGlobalMonto + descuentoTotalItems,
         total,
-        vendedor: vendedorSeleccionado,
-        vendedor_id: user.id,
-        vendedor_nombre: user.nombre,
+        vendedor: vendedorVenta.nombre,
+        vendedor_id: vendedorVenta.id,
+        vendedor_nombre: vendedorVenta.nombre,
         condicion_pago: condicionPago,
         metodo_pago: metodoPago,
         no_afecta_inventario: noAfectaInventario,
@@ -809,7 +804,7 @@ export default function VentasPage() {
           nit: clienteSeleccionado?.nit || "0",
           telefono: clienteSeleccionado?.telefono || "",
           direccion: clienteSeleccionado?.direccion || "",
-          vendedor: vendedorSeleccionado,
+          vendedor: vendedorVenta.nombre,
           vr_factura: total,
           estado: "Pendiente",
           vr_devolucion: 0,
@@ -921,7 +916,7 @@ export default function VentasPage() {
         subtotal,
         descuentoTotal: descuentoGlobalMonto + descuentoTotalItems,
         total,
-        vendedor: vendedorSeleccionado,
+        vendedor: vendedorVenta.nombre,
         noFactura,
         estado: "completada",
         condicionPago,
@@ -935,7 +930,10 @@ export default function VentasPage() {
       // Reset form
       setClienteSeleccionado(null)
       setItems([])
-      if (user.rol !== "Vendedor") setVendedorSeleccionado("")
+      if (user.rol !== "Vendedor") {
+        setVendedorSeleccionado("")
+        setVendedorIdSeleccionado("")
+      }
       setDescuentoGlobal(0)
       setCondicionPago("Contado")
       setMetodoPago("Efectivo")
@@ -1683,28 +1681,28 @@ export default function VentasPage() {
               <CardContent className="space-y-4">
                 {isMobile ? (
                   <NativeSelect
-                    value={vendedorSeleccionado}
-                    onValueChange={setVendedorSeleccionado}
+                    value={vendedorIdSeleccionado}
+                    onValueChange={handleVendedorChange}
                     placeholder="Seleccionar vendedor"
                     disabled={user?.rol === "Vendedor"}
                   >
-                    {vendedores.map((vendedor) => (
-                      <option key={vendedor} value={vendedor}>{vendedor}</option>
+                    {vendedoresOpciones.map((vendedor) => (
+                      <option key={vendedor.id} value={vendedor.id}>{vendedor.nombre}</option>
                     ))}
                   </NativeSelect>
                 ) : (
                   <Select
-                    value={vendedorSeleccionado}
-                    onValueChange={setVendedorSeleccionado}
+                    value={vendedorIdSeleccionado}
+                    onValueChange={handleVendedorChange}
                     disabled={user?.rol === "Vendedor"}
                   >
                     <SelectTrigger className="bg-transparent">
                       <SelectValue placeholder="Seleccionar vendedor" />
                     </SelectTrigger>
                     <SelectContent>
-                      {vendedores.map((vendedor) => (
-                        <SelectItem key={vendedor} value={vendedor}>
-                          {vendedor}
+                      {vendedoresOpciones.map((vendedor) => (
+                        <SelectItem key={vendedor.id} value={vendedor.id}>
+                          {vendedor.nombre}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -1842,7 +1840,7 @@ export default function VentasPage() {
                 <Button
                   className="w-full h-12 text-base btn-press"
                   size="lg"
-                  disabled={items.length === 0 || !vendedorSeleccionado || isLoading}
+                  disabled={items.length === 0 || !vendedorIdSeleccionado || !vendedorSeleccionado || isLoading}
                   onClick={() => setConfirmVentaOpen(true)}
                 >
                   {isLoading ? (
@@ -1858,7 +1856,7 @@ export default function VentasPage() {
                   )}
                 </Button>
 
-                {!isLoading && (items.length === 0 || !vendedorSeleccionado) && (
+                {!isLoading && (items.length === 0 || !vendedorIdSeleccionado || !vendedorSeleccionado) && (
                   <p className="text-xs text-muted-foreground text-center">
                     {items.length === 0 && "Agrega productos. "}
                     {!vendedorSeleccionado && "Selecciona un vendedor."}
