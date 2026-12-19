@@ -189,7 +189,7 @@ export default function ComprasPage() {
       if (compra) {
         setSelectedCompra(compra)
         setDetailDialogOpen(true)
-        // Limpiar el parÃ¡metro de la URL
+        // Limpiar el parámetro de la URL
         window.history.replaceState({}, '', window.location.pathname)
       }
     }
@@ -394,7 +394,7 @@ export default function ComprasPage() {
 
       toast({
         title: "Compra aprobada",
-        description: "La compra ha sido aprobada y estÃ¡ lista para recibirse"
+        description: "La compra ha sido aprobada y está lista para recibirse"
       })
       setShowApproveDialog(false)
       setCompraToApprove(null)
@@ -470,7 +470,7 @@ export default function ComprasPage() {
     if (compra.estado !== "Aprobada") {
       toast({
         title: "Error",
-        description: "Solo se pueden recibir compras que estÃ©n aprobadas",
+        description: "Solo se pueden recibir compras que estén aprobadas",
         variant: "destructive"
       })
       return
@@ -533,8 +533,8 @@ export default function ComprasPage() {
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-foreground mb-1 text-balance">GestiÃ³n de Compras</h1>
-            <p className="text-muted-foreground text-pretty">Administra las Ã³rdenes de compra a proveedores</p>
+            <h1 className="text-3xl font-bold text-foreground mb-1 text-balance">Gestión de Compras</h1>
+            <p className="text-muted-foreground text-pretty">Administra las órdenes de compra a proveedores</p>
           </div>
           <Button 
             className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg hover-lift"
@@ -555,7 +555,7 @@ export default function ComprasPage() {
             <CardContent className="pb-2">
               <div className="space-y-1">
                 <div className="text-xl font-bold text-foreground">{totalCompras}</div>
-                <p className="text-xs text-muted-foreground">Ã“rdenes registradas</p>
+                <p className="text-xs text-muted-foreground">Órdenes registradas</p>
               </div>
             </CardContent>
           </Card>
@@ -581,7 +581,7 @@ export default function ComprasPage() {
             <CardContent className="pb-2">
               <div className="space-y-1">
                 <div className="text-xl font-bold text-foreground">{comprasPendientes}</div>
-                <p className="text-xs text-muted-foreground">Esperando aprobaciÃ³n</p>
+                <p className="text-xs text-muted-foreground">Esperando aprobación</p>
               </div>
             </CardContent>
           </Card>
@@ -606,7 +606,7 @@ export default function ComprasPage() {
             <div className="relative">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
               <Input
-                placeholder="Buscar por nÃºmero, proveedor o empresa..."
+                placeholder="Buscar por número, proveedor o empresa..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-9 bg-background"
@@ -620,9 +620,9 @@ export default function ComprasPage() {
           <CardHeader className="border-b bg-muted/30">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-lg">Ã“rdenes de Compra</CardTitle>
+                <CardTitle className="text-lg">Órdenes de Compra</CardTitle>
                 <CardDescription className="mt-1">
-                  {filteredCompras.length} {filteredCompras.length === 1 ? 'orden' : 'Ã³rdenes'} encontradas
+                  {filteredCompras.length} {filteredCompras.length === 1 ? 'orden' : 'órdenes'} encontradas
                 </CardDescription>
               </div>
             </div>
@@ -637,7 +637,7 @@ export default function ComprasPage() {
               </div>
             ) : (
               <>
-                {/* Vista mÃ³vil: Cards */}
+                {/* Vista móvil: Cards */}
                 <div className="lg:hidden space-y-3 p-4">
                   {filteredCompras.length === 0 ? (
                     <div className="text-center py-12 text-muted-foreground">
@@ -703,7 +703,7 @@ export default function ComprasPage() {
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead className="font-semibold">NÃºmero</TableHead>
+                        <TableHead className="font-semibold">Número</TableHead>
                         <TableHead className="font-semibold">Proveedor</TableHead>
                         <TableHead className="font-semibold">Fecha</TableHead>
                         <TableHead className="font-semibold">Items</TableHead>
@@ -915,7 +915,7 @@ export default function ComprasPage() {
                               onClick={() => removeItem(index)}
                               className="h-8 w-8 p-0 hover:bg-destructive hover:text-destructive-foreground"
                             >
-                              Ã—
+                              ×
                             </Button>
                           )}
                         </div>
@@ -980,7 +980,7 @@ export default function ComprasPage() {
             <DialogHeader>
               <DialogTitle className="text-2xl font-bold">Detalle de Compra</DialogTitle>
               <DialogDescription>
-                InformaciÃ³n completa de la orden de compra
+                Información completa de la orden de compra
               </DialogDescription>
             </DialogHeader>
             {selectedCompra && (
@@ -988,7 +988,7 @@ export default function ComprasPage() {
                 {/* Header Info */}
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
-                    <Label className="text-sm font-semibold text-muted-foreground">NÃºmero de Compra</Label>
+                    <Label className="text-sm font-semibold text-muted-foreground">Número de Compra</Label>
                     <p className="text-lg font-mono font-bold mt-1">{selectedCompra.numeroCompra}</p>
                   </div>
                   <div>
@@ -1022,7 +1022,7 @@ export default function ComprasPage() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>CÃ³digo</TableHead>
+                          <TableHead>Código</TableHead>
                           <TableHead>Producto</TableHead>
                           <TableHead className="text-right">Cantidad</TableHead>
                           <TableHead className="text-right">Precio Unit.</TableHead>
@@ -1142,12 +1142,12 @@ export default function ComprasPage() {
             <AlertDialogHeader>
               <AlertDialogTitle className="flex items-center gap-2">
                 <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                Â¿Aprobar Compra?
+                ¿Aprobar Compra?
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {compraToApprove && (
                   <div className="space-y-3 mt-3">
-                    <p>EstÃ¡s por aprobar la compra <span className="font-semibold text-slate-900">{compraToApprove.numeroCompra}</span></p>
+                    <p>Estás por aprobar la compra <span className="font-semibold text-slate-900">{compraToApprove.numeroCompra}</span></p>
                     <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
                       <div className="flex justify-between">
                         <span className="text-slate-600 dark:text-slate-400">Proveedor:</span>
@@ -1163,7 +1163,7 @@ export default function ComprasPage() {
                       </div>
                     </div>
                     <p className="text-sm text-amber-700 dark:text-amber-400">
-                      Una vez aprobada, la compra estarÃ¡ lista para ser recibida y actualizar el inventario.
+                      Una vez aprobada, la compra estará lista para ser recibida y actualizar el inventario.
                     </p>
                   </div>
                 )}
@@ -1188,12 +1188,12 @@ export default function ComprasPage() {
             <AlertDialogHeader>
               <AlertDialogTitle className="flex items-center gap-2">
                 <Truck className="h-5 w-5 text-blue-600" />
-                Â¿Recibir Compra?
+                ¿Recibir Compra?
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {compraToReceive && (
                   <div className="space-y-3 mt-3">
-                    <p>EstÃ¡s por recibir la compra <span className="font-semibold text-slate-900">{compraToReceive.numeroCompra}</span></p>
+                    <p>Estás por recibir la compra <span className="font-semibold text-slate-900">{compraToReceive.numeroCompra}</span></p>
                     <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
                       <div className="flex justify-between">
                         <span className="text-slate-600 dark:text-slate-400">Proveedor:</span>
@@ -1209,7 +1209,7 @@ export default function ComprasPage() {
                       </div>
                     </div>
                     <p className="text-sm text-blue-700 dark:text-blue-400">
-                      El inventario se actualizarÃ¡ automÃ¡ticamente con todos los productos recibidos.
+                      El inventario se actualizará automáticamente con todos los productos recibidos.
                     </p>
                   </div>
                 )}
@@ -1222,7 +1222,7 @@ export default function ComprasPage() {
                 className="bg-blue-600 hover:bg-blue-700"
               >
                 <Truck className="h-4 w-4 mr-2" />
-                Confirmar RecepciÃ³n
+                Confirmar Recepción
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -129,7 +129,7 @@ export default function ClientesPage() {
   const loadClientesData = useCallback(async () => {
     const backend = getBackend()
 
-    // Cargar todos los clientes: pÃ¡ginas en paralelo (mÃ¡s rÃ¡pido que en serie)
+    // Cargar todos los clientes: páginas en paralelo (más rápido que en serie)
     const pageSize = 1000
     const offsets = [0, 1000, 2000, 3000, 4000, 5000]
 
@@ -193,7 +193,7 @@ export default function ClientesPage() {
     (a.nombre || "").localeCompare(b.nombre || "", "es", { sensitivity: "base" })
   )
 
-  // Stats â€” reflejan los filtros activos
+  // Stats — reflejan los filtros activos
   const totalClientes = filteredClientes.length
   const clientesActivos = filteredClientes.filter(c => c.estado === "activo").length
 
@@ -266,7 +266,7 @@ export default function ClientesPage() {
       const backend = getBackend()
 
       if (clientes.some(c => c.codigo === codigo)) {
-        toast({ title: "Error", description: `El cÃ³digo '${codigo}' ya estÃ¡ en uso`, variant: "destructive" })
+        toast({ title: "Error", description: `El código '${codigo}' ya está en uso`, variant: "destructive" })
         return
       }
 
@@ -288,7 +288,7 @@ export default function ClientesPage() {
       if (error) throw error
 
       toast({
-        title: "Ã‰xito",
+        title: "Éxito",
         description: "Cliente registrado correctamente"
       })
 
@@ -348,7 +348,7 @@ export default function ClientesPage() {
       const vendedorNombre = vendedores.find(v => v.id === cliVendedor)?.nombre || selectedCliente!.vendedor
 
       if (cliCodigo && clientes.some(c => c.codigo === cliCodigo && c.id !== selectedCliente!.id)) {
-        toast({ title: "Error", description: `El cÃ³digo '${cliCodigo}' ya estÃ¡ en uso`, variant: "destructive" })
+        toast({ title: "Error", description: `El código '${cliCodigo}' ya está en uso`, variant: "destructive" })
         return
       }
 
@@ -368,7 +368,7 @@ export default function ClientesPage() {
       }).eq("id", selectedCliente!.id)
 
       toast({
-        title: "Ã‰xito",
+        title: "Éxito",
         description: "Cliente actualizado correctamente"
       })
 
@@ -404,7 +404,7 @@ export default function ClientesPage() {
       await backend.database.from("clientes").delete().eq("id", selectedCliente.id)
 
       toast({
-        title: "Ã‰xito",
+        title: "Éxito",
         description: "Cliente eliminado correctamente"
       })
 
@@ -445,10 +445,10 @@ export default function ClientesPage() {
       {/* Header */}
       <div>
         <h1 className="text-3xl md:text-4xl font-bold text-foreground mb-1 text-balance">
-          GestiÃ³n de Clientes
+          Gestión de Clientes
         </h1>
         <p className="text-muted-foreground text-pretty">
-          Administra los clientes y sus informaciÃ³n de contacto
+          Administra los clientes y sus información de contacto
         </p>
       </div>
 
@@ -514,7 +514,7 @@ export default function ClientesPage() {
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
               <Input
-                placeholder="Buscar por nombre, negocio, cÃ³digo, poblaciÃ³n o NIT..."
+                placeholder="Buscar por nombre, negocio, código, población o NIT..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="pl-10"
@@ -535,7 +535,7 @@ export default function ClientesPage() {
             )}
           </div>
 
-          {/* Vista mÃ³vil: Cards */}
+          {/* Vista móvil: Cards */}
           <div className="lg:hidden space-y-3">
             {loading ? (
               <div className="text-center py-8 text-muted-foreground">Cargando clientes...</div>
@@ -609,12 +609,12 @@ export default function ClientesPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>CÃ³digo</TableHead>
+                  <TableHead>Código</TableHead>
                   <TableHead>Cliente</TableHead>
                   <TableHead>Negocio</TableHead>
-                  <TableHead>PoblaciÃ³n</TableHead>
+                  <TableHead>Población</TableHead>
                   <TableHead>NIT</TableHead>
-                  <TableHead>TelÃ©fono</TableHead>
+                  <TableHead>Teléfono</TableHead>
                   <TableHead>Vendedor</TableHead>
                   <TableHead>Estado</TableHead>
                   <TableHead className="text-right">Acciones</TableHead>
@@ -754,16 +754,16 @@ export default function ClientesPage() {
           <form onSubmit={handleAddCliente} className="space-y-4">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="cli-codigo">CÃ³digo</Label>
+                <Label htmlFor="cli-codigo">Código</Label>
                 <Input
                   id="cli-codigo"
                   value={cliCodigo}
                   onChange={(e) => setCliCodigo(e.target.value)}
-                  placeholder="Generado automÃ¡ticamente"
+                  placeholder="Generado automáticamente"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="cli-poblacion">PoblaciÃ³n *</Label>
+                <Label htmlFor="cli-poblacion">Población *</Label>
                 <Input
                   id="cli-poblacion"
                   value={cliPoblacion}
@@ -796,22 +796,22 @@ export default function ClientesPage() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="cli-direccion">DirecciÃ³n</Label>
+              <Label htmlFor="cli-direccion">Dirección</Label>
               <Input
                 id="cli-direccion"
                 value={cliDireccion}
                 onChange={(e) => setCliDireccion(e.target.value)}
-                placeholder="DirecciÃ³n completa"
+                placeholder="Dirección completa"
               />
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="cli-telefono">TelÃ©fono</Label>
+                <Label htmlFor="cli-telefono">Teléfono</Label>
                 <Input
                   id="cli-telefono"
                   value={cliTelefono}
                   onChange={(e) => setCliTelefono(e.target.value)}
-                  placeholder="NÃºmero de telÃ©fono"
+                  placeholder="Número de teléfono"
                 />
               </div>
               <div className="space-y-2">
@@ -862,7 +862,7 @@ export default function ClientesPage() {
           <form onSubmit={handleEditCliente} className="space-y-4">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="edit-cli-codigo">CÃ³digo</Label>
+                <Label htmlFor="edit-cli-codigo">Código</Label>
                 <Input
                   id="edit-cli-codigo"
                   value={cliCodigo}
@@ -870,7 +870,7 @@ export default function ClientesPage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="edit-cli-poblacion">PoblaciÃ³n *</Label>
+                <Label htmlFor="edit-cli-poblacion">Población *</Label>
                 <Input
                   id="edit-cli-poblacion"
                   value={cliPoblacion}
@@ -900,7 +900,7 @@ export default function ClientesPage() {
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="edit-cli-direccion">DirecciÃ³n</Label>
+              <Label htmlFor="edit-cli-direccion">Dirección</Label>
               <Input
                 id="edit-cli-direccion"
                 value={cliDireccion}
@@ -909,7 +909,7 @@ export default function ClientesPage() {
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="edit-cli-telefono">TelÃ©fono</Label>
+                <Label htmlFor="edit-cli-telefono">Teléfono</Label>
                 <Input
                   id="edit-cli-telefono"
                   value={cliTelefono}
@@ -955,9 +955,9 @@ export default function ClientesPage() {
       <AlertDialog open={deleteClienteOpen} onOpenChange={setDeleteClienteOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Â¿Eliminar cliente?</AlertDialogTitle>
+            <AlertDialogTitle>¿Eliminar cliente?</AlertDialogTitle>
             <AlertDialogDescription>
-              Esta acciÃ³n no se puede deshacer. Se eliminarÃ¡ permanentemente el cliente{" "}
+              Esta acción no se puede deshacer. Se eliminará permanentemente el cliente{" "}
               <span className="font-semibold">{selectedCliente?.nombre}</span>.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -970,13 +970,13 @@ export default function ClientesPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* AlertDialog - Confirmar CreaciÃ³n de Cliente */}
+      {/* AlertDialog - Confirmar Creación de Cliente */}
       <AlertDialog open={showCreateConfirm} onOpenChange={setShowCreateConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Â¿Confirmar registro?</AlertDialogTitle>
+            <AlertDialogTitle>¿Confirmar registro?</AlertDialogTitle>
             <AlertDialogDescription>
-              EstÃ¡s por registrar un nuevo cliente con los siguientes datos:
+              Estás por registrar un nuevo cliente con los siguientes datos:
               <div className="mt-3 bg-slate-100 dark:bg-slate-800 p-3 rounded-lg space-y-2">
                 <div className="flex justify-between">
                   <span className="text-slate-600 dark:text-slate-400">Nombre:</span>
@@ -1005,13 +1005,13 @@ export default function ClientesPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* AlertDialog - Confirmar EdiciÃ³n de Cliente */}
+      {/* AlertDialog - Confirmar Edición de Cliente */}
       <AlertDialog open={showEditConfirm} onOpenChange={setShowEditConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Â¿Confirmar cambios?</AlertDialogTitle>
+            <AlertDialogTitle>¿Confirmar cambios?</AlertDialogTitle>
             <AlertDialogDescription>
-              EstÃ¡s por actualizar la informaciÃ³n del cliente{" "}
+              Estás por actualizar la información del cliente{" "}
               <span className="font-semibold text-slate-900">{selectedCliente?.nombre}</span>.
             </AlertDialogDescription>
           </AlertDialogHeader>
