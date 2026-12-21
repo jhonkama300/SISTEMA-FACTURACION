@@ -2185,171 +2185,171 @@ export default function FacturacionPage() {
 
   return (
     <ProtectedRoute>
-      <div className="space-y-8">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">
-            Facturas de Ventas
-          </h1>
-          <p className="text-slate-600 dark:text-slate-400">
-            Gestiona, consulta, crea devoluciones y anula las facturas de ventas
-          </p>
-        </div>
+      <div className="space-y-4 pt-5">
+        <div className="flex flex-col gap-3 2xl:flex-row 2xl:items-start 2xl:justify-between">
+          <div className="shrink-0">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              Facturas de Ventas
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Gestiona, consulta, crea devoluciones y anula las facturas de ventas
+            </p>
+          </div>
 
-        {/* ── Tarjetas resumen ── */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-blue-600 to-blue-700 text-white shadow flex items-center gap-3">
-            <DollarSign className="h-8 w-8 text-blue-200 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs text-blue-100 font-medium">Total Facturado</p>
-              <p className="text-lg font-bold truncate">{formatCurrency(totalFacturado)}</p>
-              <p className="text-xs text-blue-200">{facturasActivas.length} activas</p>
+          {/* ── Tarjetas resumen ── */}
+          <div className="grid flex-1 grid-cols-2 gap-2 md:grid-cols-4">
+            <div className="flex min-w-0 items-center gap-2.5 rounded-lg bg-gradient-to-br from-blue-600 to-blue-700 px-3 py-2.5 text-white shadow-sm">
+              <DollarSign className="h-5 w-5 shrink-0 text-blue-200" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-blue-100">Total Facturado</p>
+                <p className="truncate text-base font-bold leading-tight">{formatCurrency(totalFacturado)}</p>
+                <p className="text-[11px] leading-tight text-blue-200">{facturasActivas.length} activas</p>
+              </div>
             </div>
-          </div>
-          <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-emerald-600 to-emerald-700 text-white shadow flex items-center gap-3">
-            <Package className="h-8 w-8 text-emerald-200 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs text-emerald-100 font-medium">Afectan Inventario</p>
-              <p className="text-lg font-bold">{facturasConAfecto}</p>
-              <p className="text-xs text-emerald-200 truncate">{formatCurrency(facturasActivas.filter((f) => !f.noAfectaInventario).reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+            <div className="flex min-w-0 items-center gap-2.5 rounded-lg bg-gradient-to-br from-emerald-600 to-emerald-700 px-3 py-2.5 text-white shadow-sm">
+              <Package className="h-5 w-5 shrink-0 text-emerald-200" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-emerald-100">Afectan Inventario</p>
+                <p className="text-base font-bold leading-tight">{facturasConAfecto}</p>
+                <p className="truncate text-[11px] leading-tight text-emerald-200">{formatCurrency(facturasActivas.filter((f) => !f.noAfectaInventario).reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+              </div>
             </div>
-          </div>
-          <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-orange-600 to-orange-700 text-white shadow flex items-center gap-3">
-            <TrendingUp className="h-8 w-8 text-orange-200 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs text-orange-100 font-medium">Fuera de Inventario</p>
-              <p className="text-lg font-bold">{facturasActivas.filter((f) => f.noAfectaInventario).length}</p>
-              <p className="text-xs text-orange-200 truncate">{formatCurrency(facturasActivas.filter((f) => f.noAfectaInventario).reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+            <div className="flex min-w-0 items-center gap-2.5 rounded-lg bg-gradient-to-br from-orange-600 to-orange-700 px-3 py-2.5 text-white shadow-sm">
+              <TrendingUp className="h-5 w-5 shrink-0 text-orange-200" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-orange-100">Fuera de Inventario</p>
+                <p className="text-base font-bold leading-tight">{facturasActivas.filter((f) => f.noAfectaInventario).length}</p>
+                <p className="truncate text-[11px] leading-tight text-orange-200">{formatCurrency(facturasActivas.filter((f) => f.noAfectaInventario).reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+              </div>
             </div>
-          </div>
-          <div className="rounded-lg px-4 py-3 bg-gradient-to-br from-red-600 to-red-700 text-white shadow flex items-center gap-3">
-            <Ban className="h-8 w-8 text-red-200 shrink-0" />
-            <div className="min-w-0">
-              <p className="text-xs text-red-100 font-medium">Anuladas</p>
-              <p className="text-lg font-bold">{facturasAnuladas.length}</p>
-              <p className="text-xs text-red-200 truncate">{formatCurrency(facturasAnuladas.reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+            <div className="flex min-w-0 items-center gap-2.5 rounded-lg bg-gradient-to-br from-red-600 to-red-700 px-3 py-2.5 text-white shadow-sm">
+              <Ban className="h-5 w-5 shrink-0 text-red-200" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-red-100">Anuladas</p>
+                <p className="text-base font-bold leading-tight">{facturasAnuladas.length}</p>
+                <p className="truncate text-[11px] leading-tight text-red-200">{formatCurrency(facturasAnuladas.reduce((s, f) => s + (f.vrFactura || 0), 0))}</p>
+              </div>
             </div>
           </div>
         </div>
 
         {/* ── Búsqueda + Filtros ── */}
-        <div className="flex flex-col gap-2">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+          <div className="relative min-w-[240px] flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
               placeholder="Buscar por cliente, empresa, factura, vendedor o población..."
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              className="pl-10 py-3 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-white placeholder:text-slate-400 rounded-lg shadow-sm"
+              className="h-9 rounded-lg border-slate-200 bg-white pl-9 text-sm text-slate-700 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
             />
           </div>
 
-          <div className="flex flex-wrap gap-2 items-center">
-            {/* Vendedor */}
-            <Select value={filterVendedor} onValueChange={setFilterVendedor}>
-              <SelectTrigger className="w-44 h-8 text-xs bg-white dark:bg-slate-900">
-                <SelectValue placeholder="Vendedor" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todos">Todos los vendedores</SelectItem>
-                {vendedoresUnicos.map((v) => (
-                  <SelectItem key={v} value={v}>{v}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          {/* Vendedor */}
+          <Select value={filterVendedor} onValueChange={setFilterVendedor}>
+            <SelectTrigger className="h-9 w-40 bg-white text-xs dark:bg-slate-900">
+              <SelectValue placeholder="Vendedor" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos los vendedores</SelectItem>
+              {vendedoresUnicos.map((v) => (
+                <SelectItem key={v} value={v}>{v}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-            {/* Estado */}
-            <Select value={filterEstado} onValueChange={setFilterEstado}>
-              <SelectTrigger className="w-36 h-8 text-xs bg-white dark:bg-slate-900">
-                <SelectValue placeholder="Estado" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todos">Todos los estados</SelectItem>
-                <SelectItem value="activas">Activas</SelectItem>
-                <SelectItem value="afecta">Afecta inventario</SelectItem>
-                <SelectItem value="fuera">Fuera de inventario</SelectItem>
-                <SelectItem value="anuladas">Anuladas</SelectItem>
-              </SelectContent>
-            </Select>
+          {/* Estado */}
+          <Select value={filterEstado} onValueChange={setFilterEstado}>
+            <SelectTrigger className="h-9 w-40 bg-white text-xs dark:bg-slate-900">
+              <SelectValue placeholder="Estado" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos los estados</SelectItem>
+              <SelectItem value="activas">Activas</SelectItem>
+              <SelectItem value="afecta">Afecta inventario</SelectItem>
+              <SelectItem value="fuera">Fuera de inventario</SelectItem>
+              <SelectItem value="anuladas">Anuladas</SelectItem>
+            </SelectContent>
+          </Select>
 
-            {/* Método pago */}
-            <Select value={filterMetodoPago} onValueChange={setFilterMetodoPago}>
-              <SelectTrigger className="w-36 h-8 text-xs bg-white dark:bg-slate-900">
-                <SelectValue placeholder="Método pago" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todos">Todos los métodos</SelectItem>
-                {metodosPagoUnicos.map((m) => (
-                  <SelectItem key={m} value={m}>{m}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          {/* Método pago */}
+          <Select value={filterMetodoPago} onValueChange={setFilterMetodoPago}>
+            <SelectTrigger className="h-9 w-40 bg-white text-xs dark:bg-slate-900">
+              <SelectValue placeholder="Método pago" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todos los métodos</SelectItem>
+              {metodosPagoUnicos.map((m) => (
+                <SelectItem key={m} value={m}>{m}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-            {/* Condición */}
-            <Select value={filterCondicion} onValueChange={setFilterCondicion}>
-              <SelectTrigger className="w-36 h-8 text-xs bg-white dark:bg-slate-900">
-                <SelectValue placeholder="Condición" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todos">Todas las condiciones</SelectItem>
-                {condicionesUnicas.map((c) => (
-                  <SelectItem key={c} value={c}>{c}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          {/* Condición */}
+          <Select value={filterCondicion} onValueChange={setFilterCondicion}>
+            <SelectTrigger className="h-9 w-44 bg-white text-xs dark:bg-slate-900">
+              <SelectValue placeholder="Condición" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">Todas las condiciones</SelectItem>
+              {condicionesUnicas.map((c) => (
+                <SelectItem key={c} value={c}>{c}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
-            {/* Fecha desde */}
-            <div className="flex items-center gap-1">
-              <span className="text-xs text-slate-500 whitespace-nowrap">Desde</span>
-              <Input
-                type="date"
-                value={filterDesde}
-                onChange={(e) => setFilterDesde(e.target.value)}
-                className="h-8 text-xs w-36 bg-white dark:bg-slate-900"
-              />
-            </div>
-
-            {/* Fecha hasta */}
-            <div className="flex items-center gap-1">
-              <span className="text-xs text-slate-500 whitespace-nowrap">Hasta</span>
-              <Input
-                type="date"
-                value={filterHasta}
-                onChange={(e) => setFilterHasta(e.target.value)}
-                className="h-8 text-xs w-36 bg-white dark:bg-slate-900"
-              />
-            </div>
-
-            {/* Limpiar filtros */}
-            {(filterVendedor !== "todos" || filterEstado !== "todos" || filterMetodoPago !== "todos" || filterCondicion !== "todos" || filterDesde || filterHasta) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 text-xs text-slate-500 hover:text-slate-700 gap-1"
-                onClick={() => {
-                  setFilterVendedor("todos")
-                  setFilterEstado("todos")
-                  setFilterMetodoPago("todos")
-                  setFilterCondicion("todos")
-                  setFilterDesde("")
-                  setFilterHasta("")
-                }}
-              >
-                <X className="h-3 w-3" />
-                Limpiar
-              </Button>
-            )}
-
-            {/* Descarga masiva */}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs gap-1 border-blue-300 text-blue-700 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-400 dark:hover:bg-blue-950"
-              onClick={() => setBulkOpen(true)}
-            >
-              <FolderDown className="h-4 w-4" />
-              Descarga masiva
-            </Button>
+          {/* Fecha desde */}
+          <div className="flex items-center gap-1">
+            <span className="whitespace-nowrap text-xs text-slate-500">Desde</span>
+            <Input
+              type="date"
+              value={filterDesde}
+              onChange={(e) => setFilterDesde(e.target.value)}
+              className="h-9 w-[140px] bg-white text-xs dark:bg-slate-900"
+            />
           </div>
+
+          {/* Fecha hasta */}
+          <div className="flex items-center gap-1">
+            <span className="whitespace-nowrap text-xs text-slate-500">Hasta</span>
+            <Input
+              type="date"
+              value={filterHasta}
+              onChange={(e) => setFilterHasta(e.target.value)}
+              className="h-9 w-[140px] bg-white text-xs dark:bg-slate-900"
+            />
+          </div>
+
+          {/* Limpiar filtros */}
+          {(filterVendedor !== "todos" || filterEstado !== "todos" || filterMetodoPago !== "todos" || filterCondicion !== "todos" || filterDesde || filterHasta) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 gap-1 text-xs text-slate-500 hover:text-slate-700"
+              onClick={() => {
+                setFilterVendedor("todos")
+                setFilterEstado("todos")
+                setFilterMetodoPago("todos")
+                setFilterCondicion("todos")
+                setFilterDesde("")
+                setFilterHasta("")
+              }}
+            >
+              <X className="h-3 w-3" />
+              Limpiar
+            </Button>
+          )}
+
+          {/* Descarga masiva */}
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 gap-1 border-blue-300 text-xs text-blue-700 hover:bg-blue-50 dark:border-blue-700 dark:text-blue-400 dark:hover:bg-blue-950"
+            onClick={() => setBulkOpen(true)}
+          >
+            <FolderDown className="h-4 w-4" />
+            Descarga masiva
+          </Button>
         </div>
 
         {/* ── Dialog Descarga Masiva ── */}
@@ -2425,13 +2425,13 @@ export default function FacturacionPage() {
         </Dialog>
 
         {/* ── Tabla ── */}
-        <Card className="border-0 shadow-lg rounded-lg overflow-hidden">
-          <CardHeader className="bg-white dark:bg-slate-900 pb-4 border-b border-slate-200 dark:border-slate-700">
-            <CardTitle className="flex items-center gap-2 text-slate-900 dark:text-white">
-              <FileText className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+        <Card className="gap-0 overflow-hidden rounded-lg border border-slate-200 py-0 shadow-sm dark:border-slate-700">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2.5 dark:border-slate-700 dark:bg-slate-900">
+            <CardTitle className="flex items-center gap-2 text-base text-slate-900 dark:text-white">
+              <FileText className="h-4 w-4 text-blue-600 dark:text-blue-400" />
               Listado de Facturas
             </CardTitle>
-            <p className="text-slate-600 dark:text-slate-400 text-sm mt-1">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               {filtradas.length} facturas encontradas
             </p>
           </CardHeader>
@@ -2450,18 +2450,18 @@ export default function FacturacionPage() {
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-b border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800">
-                      <TableHead className="font-bold text-slate-900 dark:text-white py-4 px-6">No. Factura</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white px-6">Cliente</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white px-6 hidden lg:table-cell">Empresa</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white px-6 hidden xl:table-cell">Población</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white px-6 hidden md:table-cell">Vendedor</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white px-6">Fecha</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white px-6 hidden xl:table-cell">Método Pago</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white text-right px-6">Total</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6">Estado</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6 hidden lg:table-cell">Devolucion</TableHead>
-                      <TableHead className="font-bold text-slate-900 dark:text-white text-center px-6 sticky right-0 bg-slate-100 dark:bg-slate-800 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.1)] z-10">Acciones</TableHead>
+                    <TableRow className="border-b border-slate-300 bg-slate-100 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:hover:bg-slate-800">
+                      <TableHead className="h-auto px-6 py-2.5 font-bold text-slate-900 dark:text-white">No. Factura</TableHead>
+                      <TableHead className="h-auto px-6 py-2.5 font-bold text-slate-900 dark:text-white">Cliente</TableHead>
+                      <TableHead className="hidden h-auto px-6 py-2.5 font-bold text-slate-900 dark:text-white lg:table-cell">Empresa</TableHead>
+                      <TableHead className="hidden h-auto px-6 py-2.5 font-bold text-slate-900 dark:text-white xl:table-cell">Población</TableHead>
+                      <TableHead className="hidden h-auto px-6 py-2.5 font-bold text-slate-900 dark:text-white md:table-cell">Vendedor</TableHead>
+                      <TableHead className="h-auto px-6 py-2.5 font-bold text-slate-900 dark:text-white">Fecha</TableHead>
+                      <TableHead className="hidden h-auto px-6 py-2.5 font-bold text-slate-900 dark:text-white xl:table-cell">Método Pago</TableHead>
+                      <TableHead className="h-auto px-6 py-2.5 text-right font-bold text-slate-900 dark:text-white">Total</TableHead>
+                      <TableHead className="h-auto px-6 py-2.5 text-center font-bold text-slate-900 dark:text-white">Estado</TableHead>
+                      <TableHead className="hidden h-auto px-6 py-2.5 text-center font-bold text-slate-900 dark:text-white lg:table-cell">Devolucion</TableHead>
+                      <TableHead className="sticky right-0 z-10 h-auto bg-slate-100 px-6 py-2.5 text-center font-bold text-slate-900 shadow-[-4px_0_8px_-4px_rgba(0,0,0,0.1)] dark:bg-slate-800 dark:text-white">Acciones</TableHead>
                     </TableRow>
                   </TableHeader>
 
@@ -2479,7 +2479,7 @@ export default function FacturacionPage() {
                             : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
                         }`}
                       >
-                        <TableCell className="py-4 px-6">
+                        <TableCell className="px-6 py-2.5">
                           <span
                             className={`font-mono font-bold text-sm ${
                               factura.anulada
@@ -2493,39 +2493,39 @@ export default function FacturacionPage() {
                           </span>
                         </TableCell>
 
-                        <TableCell className={`font-semibold px-4 py-4 max-w-[220px] whitespace-normal break-words ${
+                        <TableCell className={`font-semibold px-4 py-2.5 max-w-[220px] whitespace-normal break-words ${
                           factura.devolucionEstado === "Aprobada" ? "line-through text-slate-500 dark:text-slate-400" : "text-slate-900 dark:text-white"
                         }`}>
                           <span className="line-clamp-2">{factura.nombreCliente}</span>
                         </TableCell>
 
-                        <TableCell className="text-slate-700 dark:text-slate-300 px-4 py-4 hidden lg:table-cell text-sm max-w-[180px] whitespace-normal break-words">
+                        <TableCell className="text-slate-700 dark:text-slate-300 px-4 py-2.5 hidden lg:table-cell text-sm max-w-[180px] whitespace-normal break-words">
                           <span className="line-clamp-2">{factura.razonSocial}</span>
                         </TableCell>
 
-                        <TableCell className="px-6 py-4 hidden xl:table-cell">
+                        <TableCell className="px-6 py-2.5 hidden xl:table-cell">
                           <span className="flex items-center gap-1 text-sm text-slate-700 dark:text-slate-300">
                             <MapPin className="h-3.5 w-3.5 text-slate-400" />
                             {factura.poblacion}
                           </span>
                         </TableCell>
 
-                        <TableCell className="text-slate-700 dark:text-slate-300 px-6 py-4 hidden md:table-cell text-sm">
+                        <TableCell className="text-slate-700 dark:text-slate-300 px-6 py-2.5 hidden md:table-cell text-sm">
                           {factura.vendedor}
                         </TableCell>
 
-                        <TableCell className="text-slate-600 dark:text-slate-400 px-6 py-4 text-sm">
+                        <TableCell className="text-slate-600 dark:text-slate-400 px-6 py-2.5 text-sm">
                           {factura.fecha ? new Date(factura.fecha).toLocaleDateString("es-CO") : "—"}
                         </TableCell>
 
-                        <TableCell className="px-6 py-4 hidden xl:table-cell">
+                        <TableCell className="px-6 py-2.5 hidden xl:table-cell">
                           <span className="flex items-center gap-1 text-sm text-slate-700 dark:text-slate-300">
                             <CreditCard className="h-3.5 w-3.5 text-slate-400" />
                             {factura.metodoPago || "—"}
                           </span>
                         </TableCell>
 
-                        <TableCell className="text-right px-6 py-4">
+                        <TableCell className="text-right px-6 py-2.5">
                           {factura.devolucionEstado === "Aprobada" ? (
                             <div className="text-right">
                               <p className="text-sm text-slate-400 line-through">
@@ -2551,7 +2551,7 @@ export default function FacturacionPage() {
                           )}
                         </TableCell>
 
-                        <TableCell className="text-center px-6 py-4">
+                        <TableCell className="text-center px-6 py-2.5">
                           {factura.anulada ? (
                             <Badge className="bg-red-600 hover:bg-red-700 text-white border-0">Anulada</Badge>
                           ) : factura.noAfectaInventario ? (
@@ -2561,7 +2561,7 @@ export default function FacturacionPage() {
                           )}
                         </TableCell>
 
-                        <TableCell className="text-center px-6 py-4 hidden lg:table-cell">
+                        <TableCell className="text-center px-6 py-2.5 hidden lg:table-cell">
                           {factura.devolucionEstado === "Aprobada" ? (
                             <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white border-0 text-xs">
                               <CreditCard className="h-3 w-3 mr-1" />
@@ -2938,7 +2938,7 @@ export default function FacturacionPage() {
               </AlertDialogTitle>
 
               <AlertDialogDescription asChild>
-                <div className="space-y-4">
+      <div className="space-y-4 pt-4">
                   {facturaToAnular && (
                     <div className="bg-slate-100 dark:bg-slate-800 p-3 rounded-lg border border-slate-200 dark:border-slate-700">
                       <p className="text-sm text-slate-700 dark:text-slate-300">
