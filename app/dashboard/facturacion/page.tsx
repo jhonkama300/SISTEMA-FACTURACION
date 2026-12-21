@@ -231,7 +231,10 @@ export default function FacturacionPage() {
   const [detalleDevProductos, setDetalleDevProductos] = useState<{ nombre: string; codigo: string; cantidadDevuelta: number; subtotal: number }[]>([])
 
   const loadFacturasData = useCallback(async () => {
-    const facturasData = await selectAll("facturas")
+    const facturasData = await selectAll("facturas", {
+      columns:
+        "id,venta_id,no_factura,fecha,nombre_cliente,razon_social,poblacion,direccion,vr_factura,total,vendedor,no_afecta_inventario,anulada,motivo_anulacion,fecha_anulacion,anulada_por,cliente_id,telefono,distribuidor_id,descuento_global,subtotal,descuento_total,iva,iva_aplicable,condicion_pago,metodo_pago,devolucion_estado,devolucion_id,vr_devolucion,total_devuelto,nota_credito_aplicada,fecha_nota_credito,created_at",
+    })
     const mappedFacturas = (facturasData || []).map((row: Record<string, unknown>) => ({
       id: row.id as string,
       ventaId: (row.venta_id as string) || "",
@@ -252,7 +255,7 @@ export default function FacturacionPage() {
       clienteId: (row.cliente_id as string) || "",
       telefono: (row.telefono as string) || "",
       distribuidorId: (row.distribuidor_id as string) || "",
-      productos: (row.productos as Record<string, unknown>[]) || [],
+      productos: [] as any[],
       descuentoGlobal: Number(row.descuento_global || 0),
       subtotal: Number(row.subtotal || 0),
       descuentoTotal: Number(row.descuento_total || 0),
@@ -283,6 +286,23 @@ export default function FacturacionPage() {
     })
 
     return { facturas: sortedFacturas, ventasConEntrega: ids }
+  }, [])
+
+  const fetchFacturaProductos = useCallback(async (factura: Factura): Promise<Factura> => {
+    if (factura.productos && factura.productos.length > 0) return factura
+    try {
+      const backend = getBackend()
+      const { data } = await backend.database
+        .from("facturas")
+        .select("productos")
+        .eq("id", factura.id)
+        .limit(1)
+      const productos = ((data as any[])?.[0]?.productos as ProductoFactura[]) || []
+      return { ...factura, productos }
+    } catch (err) {
+      console.warn("[Facturacion] No se pudieron cargar los productos de la factura:", err)
+      return factura
+    }
   }, [])
 
   const { data: realtimeData, loading, refetch } = useRealtimeData(loadFacturasData, ["facturas", "entregas"])
@@ -345,7 +365,11 @@ export default function FacturacionPage() {
   useEffect(() => {
     const backend = getBackend()
     const isVendedor = user?.rol === "Vendedor"
-    let query = backend.database.from("clientes").select().order("created_at", { ascending: false }).limit(10000000)
+    let query = backend.database
+      .from("clientes")
+      .select("id,codigo,poblacion,nombre,negocio,direccion,telefono,nit,vendedor,vendedor_id")
+      .order("created_at", { ascending: false })
+      .limit(50)
     if (isVendedor && user?.id) query = query.eq("vendedor_id", user.id) as any
     query.then(({ data }) => {
       if (data) setEditClientesIniciales(data as any[])
@@ -362,25 +386,25 @@ export default function FacturacionPage() {
       const isVendedor = user?.rol === "Vendedor"
       let query = backend.database
         .from("clientes")
-        .select()
+        .select("id,codigo,poblacion,nombre,negocio,direccion,telefono,nit,vendedor,vendedor_id")
         .or(`nombre.ilike.%${search}%,codigo.ilike.%${search}%,negocio.ilike.%${search}%,nit.ilike.%${search}%`)
-        .limit(10000000)
+        .limit(50)
       if (isVendedor && user?.id) query = query.eq("vendedor_id", user.id)
       const { data } = await query
       const mapped = (data as any[] || [])
         .filter((d: any) => !isVendedor || !user?.id || d.vendedor_id === user.id)
         .map(d => ({
-        id: d.id,
-        codigo: d.codigo || "",
-        poblacion: d.poblacion || "",
-        nombre: d.nombre || "",
-        negocio: d.negocio || "",
-        direccion: d.direccion || "",
-        telefono: d.telefono || "",
-        nit: d.nit || "",
-        vendedor: d.vendedor || "",
-        vendedor_id: d.vendedor_id || "",
-      }))
+          id: d.id,
+          codigo: d.codigo || "",
+          poblacion: d.poblacion || "",
+          nombre: d.nombre || "",
+          negocio: d.negocio || "",
+          direccion: d.direccion || "",
+          telefono: d.telefono || "",
+          nit: d.nit || "",
+          vendedor: d.vendedor || "",
+          vendedor_id: d.vendedor_id || "",
+        }))
       setEditClientesBusqueda(mapped)
     }, 300)
   }, [editClienteSearch, user?.id, user?.rol])
@@ -442,6 +466,8 @@ export default function FacturacionPage() {
     setDetailOpen(true)
     try {
       const backend = getBackend()
+      const fullFactura = await fetchFacturaProductos(factura)
+      setSelectedFactura((prev) => (prev && prev.id === factura.id ? fullFactura : prev))
       const { data } = await backend.database.from("configuracion").select().limit(1)
       if (data && data.length > 0) setCompanyData(data[0])
       // Fetch devolucion data for this factura
@@ -598,8 +624,9 @@ export default function FacturacionPage() {
     })
   }
 
-  const handleOpenAnulacion = (factura: Factura) => {
-    setFacturaToAnular(factura)
+  const handleOpenAnulacion = async (factura: Factura) => {
+    const fullFactura = await fetchFacturaProductos(factura)
+    setFacturaToAnular(fullFactura)
     setMotivoAnulacion("")
     setAnulacionOpen(true)
   }
@@ -814,7 +841,8 @@ export default function FacturacionPage() {
   }
 
   const handleOpenFactura = async (factura: Factura) => {
-    setSelectedFacturaDescarga(factura)
+    const fullFactura = await fetchFacturaProductos(factura)
+    setSelectedFacturaDescarga(fullFactura)
     setFacturaOpen(true)
     setFacturaPreviewUrl("")
     setCargandoVistaPrevia(true)
@@ -823,7 +851,7 @@ export default function FacturacionPage() {
       const { data } = await backend.database.from("configuracion").select().limit(1)
       const configData = data && data.length > 0 ? data[0] : companyData
       if (data && data.length > 0) setCompanyData(data[0])
-      await handleDescargarFacturaPDF("preview", factura, configData)
+      await handleDescargarFacturaPDF("preview", fullFactura, configData)
     } catch (error) {
       console.error("Error loading company data:", error)
       setCargandoVistaPrevia(false)
@@ -931,7 +959,8 @@ export default function FacturacionPage() {
   }
 
   const handleOpenAsignarDistribuidor = async (factura: Factura) => {
-    setFacturaParaEntrega(factura)
+    const fullFactura = await fetchFacturaProductos(factura)
+    setFacturaParaEntrega(fullFactura)
     setDistribuidorSeleccionado("")
     if (distribuidores.length === 0) {
       try {
@@ -1010,12 +1039,13 @@ export default function FacturacionPage() {
     }
   }
 
-  const handleOpenDevolucion = (factura: Factura) => {
-    setFacturaParaDevolucion(factura)
+  const handleOpenDevolucion = async (factura: Factura) => {
+    const fullFactura = await fetchFacturaProductos(factura)
+    setFacturaParaDevolucion(fullFactura)
     setDevolucionMotivoGeneral("")
 
     // Initialize devolucion products
-    const productos = factura.productos || []
+    const productos = fullFactura.productos || []
     const devProds = productos.map((p: any, idx: number) => ({
       productoIdx: idx,
       nombre: p.nombre || p.descripcion || `Producto ${idx + 1}`,
@@ -1189,8 +1219,9 @@ export default function FacturacionPage() {
     }
   }
 
-  const handleOpenNotaCredito = (factura: Factura) => {
-    setFacturaParaNC(factura)
+  const handleOpenNotaCredito = async (factura: Factura) => {
+    const fullFactura = await fetchFacturaProductos(factura)
+    setFacturaParaNC(fullFactura)
     setNotaCreditoOpen(true)
   }
 
@@ -1404,6 +1435,9 @@ export default function FacturacionPage() {
     companyConfig: any = companyData,
   ) => {
     if (!facturaSource) return
+    const facturaConProductos = facturaSource.productos && facturaSource.productos.length > 0
+      ? facturaSource
+      : await fetchFacturaProductos(facturaSource)
 
     try {
       if (mode === "download") {
@@ -1414,10 +1448,10 @@ export default function FacturacionPage() {
 
       const facturaDesign = normalizeFacturaConfig(companyConfig?.factura_config)
       const factura = {
-        ...facturaSource,
-        telefono: facturaDesign.showClientPhone ? facturaSource.telefono : "",
-        vendedor: facturaDesign.showVendor ? facturaSource.vendedor : "",
-        metodoPago: facturaDesign.showPaymentMethod ? facturaSource.metodoPago : "",
+        ...facturaConProductos,
+        telefono: facturaDesign.showClientPhone ? facturaConProductos.telefono : "",
+        vendedor: facturaDesign.showVendor ? facturaConProductos.vendedor : "",
+        metodoPago: facturaDesign.showPaymentMethod ? facturaConProductos.metodoPago : "",
       }
       const customTerms = facturaDesign.showTerms
         ? (facturaDesign.legalNotes || defaultFacturaConfig.legalNotes)
