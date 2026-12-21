@@ -374,6 +374,8 @@ export function resolveImageUrl(value: string | undefined | null): string {
 
   // Ruta relativa
   if (value.startsWith("/")) {
+    // Assets estáticos del frontend (public/) no deben pasar por la API
+    if (value.startsWith("/images/") || value === "/placeholder.svg") return value
     if (value.startsWith("/api/v1/")) {
       return `${getBaseUrl()}${value}`
     }

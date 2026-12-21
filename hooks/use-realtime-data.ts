@@ -25,7 +25,8 @@ import { useRealtime } from "@/contexts/realtime-provider"
 export function useRealtimeData<T>(
   loadFn: () => Promise<T>,
   tables: string[],
-  enabled = true
+  enabled = true,
+  requireAuth = true
 ) {
   const { subscribe, unsubscribe, isConnected } = useRealtime()
   const [data, setData] = useState<T | null>(null)
@@ -38,8 +39,9 @@ export function useRealtimeData<T>(
   // Load data function with queue for pending refetches
   // silent=true: refresca en segundo plano sin tocar `loading` (la tabla no "parpadea")
   const loadData = useCallback(async (silent = false) => {
-    // Sin sesión no hay nada que cargar (evita 401 ruidosos al cerrar sesión)
-    if (typeof window !== "undefined" && !getToken()) {
+    // Sin sesión no hay nada que cargar (evita 401 ruidosos al cerrar sesión).
+    // requireAuth=false permite cargar endpoints públicos, como el branding del login.
+    if (requireAuth && typeof window !== "undefined" && !getToken()) {
       setLoading(false)
       return
     }
@@ -67,7 +69,7 @@ export function useRealtimeData<T>(
         loadData(siguienteSilencioso)
       }
     }
-  }, [loadFn])
+  }, [loadFn, requireAuth])
 
   // Initial load
   useEffect(() => {

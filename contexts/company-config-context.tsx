@@ -69,7 +69,7 @@ export function CompanyConfigProvider({ children }: { children: React.ReactNode 
     return DEFAULTS
   }, [])
 
-  const { data: config, loading } = useRealtimeData(loadConfig, ["configuracion"])
+  const { data: config, loading } = useRealtimeData(loadConfig, ["configuracion"], true, false)
 
   return (
     <CompanyConfigContext.Provider value={{ config: config || DEFAULTS, loading }}>
